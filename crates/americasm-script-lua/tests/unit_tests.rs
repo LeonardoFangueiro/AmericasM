@@ -8417,12 +8417,21 @@ fn client_gearbox_functions_take_net_ids_and_handles_and_check_values() {
         fn read(&self, v: [u64; 2]) -> Option<GearboxState> {
             (v == CAR).then(|| GearboxState {
                 gear: 2,
+                next_gear: 3,
                 high_gear: 5,
                 ratios: vec![-3.5, 3.3, 2.1, 1.4, 1.0, 0.8],
             })
         }
         fn set_gear(&self, v: [u64; 2], gear: u32) -> bool {
             self.0.lock().unwrap().push(format!("gear {gear}"));
+            v == CAR
+        }
+        fn set_current_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("current {gear}"));
+            v == CAR
+        }
+        fn set_next_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("next {gear}"));
             v == CAR
         }
         fn set_high_gear(&self, v: [u64; 2], gear: u32) -> bool {
@@ -8463,6 +8472,9 @@ exports("probe", function()
         negative = SetVehicleGear(88, -1), setHigh = SetVehicleHighGear(h, 4),
         setRatio = SetVehicleGearRatio(88, 1, 4), zero = SetVehicleGearRatio(88, 1, 0),
         huge = SetVehicleGearRatio(88, 1, 1000), other = SetVehicleGear(99, 1),
+        nextGear = GetVehicleNextGear(88), dash = GetVehicleDashboardCurrentGear(h),
+        setCurrent = SetVehicleCurrentGear(88, 4), setNext = SetVehicleNextGear(h, 5),
+        nextFraction = SetVehicleNextGear(88, 0.5), noNext = GetVehicleNextGear(99) == nil,
     }
 end)
 "#,
@@ -8497,9 +8509,11 @@ end)
     assert!(flag("setGear") && flag("setHigh") && flag("setRatio"));
     assert!(!flag("fraction") && !flag("negative") && !flag("zero") && !flag("huge"));
     assert!(!flag("other"), "a car the client does not know");
+    assert_eq!((num("nextGear"), num("dash")), (3.0, 2.0));
+    assert!(flag("setCurrent") && flag("setNext") && !flag("nextFraction") && flag("noNext"));
     assert_eq!(
         *fake.0.lock().unwrap(),
-        ["gear 3", "high 4", "ratio 1 4"],
+        ["gear 3", "high 4", "ratio 1 4", "current 4", "next 5"],
         "only checked values reach the game"
     );
     let _ = fs::remove_dir_all(dir);

@@ -1660,6 +1660,52 @@ function GetVehicleGearRatio(vehicle, gear) end
 ---@return boolean
 function SetVehicleGearRatio(vehicle, gear, ratio) end
 
+--- [client] The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer?
+function GetVehicleNextGear(vehicle) end
+
+--- [client] The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number?
+function GetVehicleDashboardCurrentGear(vehicle) end
+
+--- [client] Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleCurrentGear(vehicle, gear) end
+
+--- [client] Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleNextGear(vehicle, gear) end
+
+--- [client] The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+---@return number
+function GetPedDensityMultiplier() end
+
+--- [client] The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+---@return number
+function GetScenarioPedDensityMultiplier() end
+
+--- [client] The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+---@return number
+function GetVehicleDensityMultiplier() end
+
+--- [client] The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetRandomVehicleDensityMultiplier() end
+
+--- [client] The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetParkedVehicleDensityMultiplier() end
+
+--- [client] How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+---@return number
+function GetAmbientVehicleRangeMultiplier() end
+
 --- [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
 ---@param doorHash integer|string World door hash.
 ---@param locked boolean True to lock the door.

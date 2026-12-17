@@ -88,6 +88,8 @@ pub enum CfxDefault {
     False,
     Zero,
     ZeroF,
+    /// `1.0`, for multipliers the game resets to one every frame.
+    OneF,
     Empty,
     Nil,
 }
@@ -98,6 +100,7 @@ impl CfxDefault {
             CfxDefault::False => ScriptValue::Bool(false),
             CfxDefault::Zero => ScriptValue::Int(0),
             CfxDefault::ZeroF => ScriptValue::Float(0.0),
+            CfxDefault::OneF => ScriptValue::Float(1.0),
             CfxDefault::Empty => ScriptValue::Str(String::new()),
             CfxDefault::Nil => ScriptValue::Null,
         }
@@ -124,6 +127,13 @@ pub const CFX_HOST_NATIVES: &[CfxNativeSpec] = &[
     ("GetWorldCoordFromScreenCoord", "", CfxDefault::Nil),
     // NUI.
     ("GetNuiCursorPosition", "", CfxDefault::Zero),
+    // Population density, as the `*_THIS_FRAME` setters left it this frame.
+    ("GetPedDensityMultiplier", "", CfxDefault::OneF),
+    ("GetScenarioPedDensityMultiplier", "", CfxDefault::OneF),
+    ("GetVehicleDensityMultiplier", "", CfxDefault::OneF),
+    ("GetRandomVehicleDensityMultiplier", "", CfxDefault::OneF),
+    ("GetParkedVehicleDensityMultiplier", "", CfxDefault::OneF),
+    ("GetAmbientVehicleRangeMultiplier", "", CfxDefault::OneF),
 ];
 
 /// The game handle of an entity argument of kind `kind` (`v`, `p` or `e`).
@@ -143,8 +153,16 @@ fn entity_arg(br: &BridgeState, kind: u8, raw: &Value) -> Option<[u64; 2]> {
         _ => return None,
     };
     let handles = &br.entity_handles;
-    let vehicle = || u32::try_from(n).ok().and_then(|id| handles.vehicles.get(&id).copied());
-    let ped = || u16::try_from(n).ok().and_then(|id| handles.peds.get(&id).copied());
+    let vehicle = || {
+        u32::try_from(n)
+            .ok()
+            .and_then(|id| handles.vehicles.get(&id).copied())
+    };
+    let ped = || {
+        u16::try_from(n)
+            .ok()
+            .and_then(|id| handles.peds.get(&id).copied())
+    };
     let h = match kind {
         b'v' => vehicle(),
         b'p' => ped(),

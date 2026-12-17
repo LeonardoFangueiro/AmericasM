@@ -2372,6 +2372,62 @@ declare function GetVehicleGearRatio(vehicle: number | Record<string, any>, gear
 declare function SetVehicleGearRatio(vehicle: number | Record<string, any>, gear: number, ratio: number): boolean;
 
 /**
+ * [client] The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNextGear(vehicle: number | Record<string, any>): number | null;
+
+/**
+ * [client] The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleDashboardCurrentGear(vehicle: number | Record<string, any>): number | null;
+
+/**
+ * [client] Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleCurrentGear(vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * [client] Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleNextGear(vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * [client] The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+ */
+declare function GetPedDensityMultiplier(): number;
+
+/**
+ * [client] The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+ */
+declare function GetScenarioPedDensityMultiplier(): number;
+
+/**
+ * [client] The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+ */
+declare function GetVehicleDensityMultiplier(): number;
+
+/**
+ * [client] The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetRandomVehicleDensityMultiplier(): number;
+
+/**
+ * [client] The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetParkedVehicleDensityMultiplier(): number;
+
+/**
+ * [client] How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+ */
+declare function GetAmbientVehicleRangeMultiplier(): number;
+
+/**
  * [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
  * @param doorHash World door hash.
  * @param locked True to lock the door.

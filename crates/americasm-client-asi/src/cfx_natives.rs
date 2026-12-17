@@ -13,7 +13,11 @@ pub struct GameCfx;
 
 impl CfxHost for GameCfx {
     fn call(&self, name: &str, args: &[CfxArg]) -> Option<Vec<ScriptValue>> {
-        let arg = |i: usize| args.get(i).cloned().unwrap_or(CfxArg::Value(ScriptValue::Null));
+        let arg = |i: usize| {
+            args.get(i)
+                .cloned()
+                .unwrap_or(CfxArg::Value(ScriptValue::Null))
+        };
         match name {
             "MumbleIsActive" => Some(vec![ScriptValue::Bool(crate::runtime::voice_active())]),
             "MumbleSetActive" => {
@@ -41,9 +45,101 @@ impl CfxHost for GameCfx {
                 let (x, y) = cursor_in_game_window()?;
                 Some(vec![ScriptValue::Int(x.into()), ScriptValue::Int(y.into())])
             }
+            "GetPedDensityMultiplier" => density(PED_DENSITY),
+            "GetScenarioPedDensityMultiplier" => density(SCENARIO_PED_DENSITY),
+            "GetRandomVehicleDensityMultiplier" => density(RANDOM_VEHICLE_DENSITY),
+            "GetParkedVehicleDensityMultiplier" => density(PARKED_VEHICLE_DENSITY),
+            "GetAmbientVehicleRangeMultiplier" => density(AMBIENT_VEHICLE_RANGE),
+            "GetVehicleDensityMultiplier" => {
+                // `SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME` lowers both of these.
+                let random = read_game_f32(RANDOM_VEHICLE_DENSITY)?;
+                let parked = read_game_f32(PARKED_VEHICLE_DENSITY)?;
+                Some(vec![ScriptValue::Float(f64::from(random.min(parked)))])
+            }
             _ => None,
         }
     }
+}
+
+/// The game's base address, set once the client attached to the game.
+static GAME_BASE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Records the game's base address for the reads below.
+pub fn set_game_base(base: usize) {
+    GAME_BASE.store(base, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A game global found through the one instruction of a small game function that reads or
+/// writes it: `rva` is the instruction, `opcode` its first four bytes, and a 32-bit offset from
+/// the end of the 8-byte instruction follows. On another build the bytes differ and nothing is
+/// read.
+#[derive(Clone, Copy, Debug)]
+pub struct RipGlobal {
+    pub rva: usize,
+    pub opcode: [u8; 4],
+}
+
+/// `vmovss [rip+x], xmm0`.
+const STORE_XMM0: [u8; 4] = [0xc5, 0xfa, 0x11, 0x05];
+/// `vmovss xmm1, [rip+x]`.
+const LOAD_XMM1: [u8; 4] = [0xc5, 0xfa, 0x10, 0x0d];
+
+/// The ped density multiplier, written by the setter behind
+/// `SET_PED_DENSITY_MULTIPLIER_THIS_FRAME` (0x20E10293D13ADD21).
+pub const PED_DENSITY: RipGlobal = RipGlobal {
+    rva: 0x3B6_D4F0,
+    opcode: STORE_XMM0,
+};
+/// `SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME` (0x5E3FC76785AA9EBC) keeps the lowest.
+pub const SCENARIO_PED_DENSITY: RipGlobal = RipGlobal {
+    rva: 0x3B6_D520,
+    opcode: LOAD_XMM1,
+};
+/// `SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME` (0x6F1E15F3E06E2BBB) keeps the lowest.
+pub const RANDOM_VEHICLE_DENSITY: RipGlobal = RipGlobal {
+    rva: 0x95_C720,
+    opcode: LOAD_XMM1,
+};
+/// `SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME` (0xC729E2B501205689) keeps the lowest.
+pub const PARKED_VEHICLE_DENSITY: RipGlobal = RipGlobal {
+    rva: 0x95_C760,
+    opcode: LOAD_XMM1,
+};
+/// `SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME` (0xFA3FF61B2CBDA50C).
+pub const AMBIENT_VEHICLE_RANGE: RipGlobal = RipGlobal {
+    rva: 0x310_9200,
+    opcode: STORE_XMM0,
+};
+
+/// The global's RVA from the instruction's 8 bytes, or `None` when they are not `g.opcode`.
+pub fn rip_target(g: RipGlobal, insn: [u8; 8]) -> Option<usize> {
+    if insn[..4] != g.opcode {
+        return None;
+    }
+    let rel = i32::from_le_bytes([insn[4], insn[5], insn[6], insn[7]]);
+    (g.rva as i64 + 8 + i64::from(rel)).try_into().ok()
+}
+
+/// The `f32` at global `g` in the running game, when the bytes match and the value is finite.
+fn read_game_f32(g: RipGlobal) -> Option<f32> {
+    use crate::discovery::is_readable_range;
+    let base = GAME_BASE.load(std::sync::atomic::Ordering::Relaxed);
+    if base == 0 || !is_readable_range(base + g.rva, 8) {
+        return None;
+    }
+    // SAFETY: 8 readable bytes of the game's code.
+    let insn = unsafe { ((base + g.rva) as *const [u8; 8]).read_unaligned() };
+    let at = base + rip_target(g, insn)?;
+    if !is_readable_range(at, 4) {
+        return None;
+    }
+    // SAFETY: 4 readable bytes; the game writes this float on the same thread.
+    let v = unsafe { (at as *const f32).read_unaligned() };
+    v.is_finite().then_some(v)
+}
+
+fn density(g: RipGlobal) -> Option<Vec<ScriptValue>> {
+    Some(vec![ScriptValue::Float(f64::from(read_game_f32(g)?))])
 }
 
 /// The mouse cursor in the game window's client area, in pixels (the NUI pages cover it).
@@ -71,7 +167,11 @@ fn cursor_in_game_window() -> Option<(i32, i32)> {
 
 /// A `vector3` for a script.
 fn vec3(v: [f32; 3]) -> ScriptValue {
-    ScriptValue::Array(v.iter().map(|c| ScriptValue::Float(f64::from(*c))).collect())
+    ScriptValue::Array(
+        v.iter()
+            .map(|c| ScriptValue::Float(f64::from(*c)))
+            .collect(),
+    )
 }
 
 /// The inverse of a 4x4 matrix, or `None` when it has none.
@@ -190,17 +290,61 @@ mod tests {
         let m = camera();
         let (o, d) = screen_ray(&m, [1.0, 2.0, 3.0], [0.0, 1.0, 0.0], 0.5, 0.5).unwrap();
         assert_eq!(o, [1.0, 2.0, 3.0]);
-        assert!((d[1] - 1.0).abs() < 1e-4 && d[0].abs() < 1e-4 && d[2].abs() < 1e-4, "{d:?}");
+        assert!(
+            (d[1] - 1.0).abs() < 1e-4 && d[0].abs() < 1e-4 && d[2].abs() < 1e-4,
+            "{d:?}"
+        );
         // A point 10 m along the ray through (0.75, 0.25) projects back to (0.75, 0.25).
         let (o, d) = screen_ray(&m, [1.0, 2.0, 3.0], [0.0, 1.0, 0.0], 0.75, 0.25).unwrap();
         let p = [o[0] + d[0] * 10.0, o[1] + d[1] * 10.0, o[2] + d[2] * 10.0];
         let (sx, sy, _) = crate::overlay_d3d12::world_to_screen(p, &m, 1.0, 1.0).unwrap();
-        assert!((sx - 0.75).abs() < 1e-3 && (sy - 0.25).abs() < 1e-3, "{sx} {sy}");
+        assert!(
+            (sx - 0.75).abs() < 1e-3 && (sy - 0.25).abs() < 1e-3,
+            "{sx} {sy}"
+        );
+    }
+
+    /// The bytes of build 1.0.2.1 point at the density globals the decompiler shows.
+    #[test]
+    fn density_globals_resolve_from_the_game_bytes() {
+        let at = |g, b: [u8; 8]| rip_target(g, b);
+        let store = |r: [u8; 4]| [0xc5, 0xfa, 0x11, 0x05, r[0], r[1], r[2], r[3]];
+        let load = |r: [u8; 4]| [0xc5, 0xfa, 0x10, 0x0d, r[0], r[1], r[2], r[3]];
+        assert_eq!(
+            at(PED_DENSITY, store([0x88, 0x83, 0x26, 0x03])),
+            Some(0x6DD_5880)
+        );
+        assert_eq!(
+            at(SCENARIO_PED_DENSITY, load([0x64, 0x83, 0x26, 0x03])),
+            Some(0x6DD_588C)
+        );
+        assert_eq!(
+            at(RANDOM_VEHICLE_DENSITY, load([0xec, 0xb5, 0xb4, 0x09])),
+            Some(0xA4A_7D14)
+        );
+        assert_eq!(
+            at(PARKED_VEHICLE_DENSITY, load([0xb8, 0xb5, 0xb4, 0x09])),
+            Some(0xA4A_7D20)
+        );
+        assert_eq!(
+            at(AMBIENT_VEHICLE_RANGE, store([0x14, 0xeb, 0x39, 0x07])),
+            Some(0xA4A_7D1C)
+        );
+        // Other bytes (another build) read nothing.
+        assert_eq!(at(PED_DENSITY, load([0x88, 0x83, 0x26, 0x03])), None);
     }
 
     #[test]
     fn a_flat_matrix_gives_no_ray() {
         assert!(screen_ray(&[[0.0; 4]; 4], [0.0; 3], [0.0, 1.0, 0.0], 0.5, 0.5).is_none());
-        assert!(invert4(&[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]).is_some());
+        assert!(
+            invert4(&[
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0]
+            ])
+            .is_some()
+        );
     }
 }

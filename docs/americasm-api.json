@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 297,
+    "functions": 307,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -6172,6 +6172,246 @@
       "returns": "boolean",
       "side": "client",
       "summary": "Sets a gear's ratio: finite, not 0, at most 100 either way, and with the sign the gear has now. false otherwise. Works on the client's own copy of the car: other players do not see the change."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "local nextGear = GetVehicleNextGear(veh)",
+      "name": "GetVehicleNextGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer?",
+      "side": "client",
+      "summary": "The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "local shown = GetVehicleDashboardCurrentGear(veh)",
+      "name": "GetVehicleDashboardCurrentGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number?",
+      "side": "client",
+      "summary": "The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "SetVehicleCurrentGear(veh, 2)",
+      "name": "SetVehicleCurrentGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0 is reverse, 1 the first forward gear.",
+          "name": "gear",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "SetVehicleNextGear(veh, 3)",
+      "name": "SetVehicleNextGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0 is reverse, 1 the first forward gear.",
+          "name": "gear",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetPedDensityMultiplier())",
+      "name": "GetPedDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetScenarioPedDensityMultiplier())",
+      "name": "GetScenarioPedDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetVehicleDensityMultiplier())",
+      "name": "GetVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetRandomVehicleDensityMultiplier())",
+      "name": "GetRandomVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetParkedVehicleDensityMultiplier())",
+      "name": "GetParkedVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetAmbientVehicleRangeMultiplier())",
+      "name": "GetAmbientVehicleRangeMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise)."
     },
     {
       "aliases": [],

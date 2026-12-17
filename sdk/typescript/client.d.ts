@@ -815,6 +815,62 @@ declare function GetVehicleGearRatio(this: void, vehicle: number | Record<string
 declare function SetVehicleGearRatio(this: void, vehicle: number | Record<string, any>, gear: number, ratio: number): boolean;
 
 /**
+ * The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNextGear(this: void, vehicle: number | Record<string, any>): number | undefined;
+
+/**
+ * The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleDashboardCurrentGear(this: void, vehicle: number | Record<string, any>): number | undefined;
+
+/**
+ * Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear - 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleCurrentGear(this: void, vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear - 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleNextGear(this: void, vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+ */
+declare function GetPedDensityMultiplier(this: void): number;
+
+/**
+ * The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+ */
+declare function GetScenarioPedDensityMultiplier(this: void): number;
+
+/**
+ * The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+ */
+declare function GetVehicleDensityMultiplier(this: void): number;
+
+/**
+ * The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetRandomVehicleDensityMultiplier(this: void): number;
+
+/**
+ * The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetParkedVehicleDensityMultiplier(this: void): number;
+
+/**
+ * How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+ */
+declare function GetAmbientVehicleRangeMultiplier(this: void): number;
+
+/**
  * Removes a declarative 3D ground marker previously registered by this resource.
  * @param handle - Handle returned by RegisterWorldMarker.
  */

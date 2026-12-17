@@ -2801,6 +2801,56 @@ A ped's maximum stamina in the game's own units.
 local max = GetPedMaxStamina(PlayerPedId())
 ```
 
+## Population
+
+### `GetPedDensityMultiplier() -> number` (`client`)
+
+The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+
+```lua
+print(GetPedDensityMultiplier())
+```
+
+### `GetScenarioPedDensityMultiplier() -> number` (`client`)
+
+The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+
+```lua
+print(GetScenarioPedDensityMultiplier())
+```
+
+### `GetVehicleDensityMultiplier() -> number` (`client`)
+
+The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+
+```lua
+print(GetVehicleDensityMultiplier())
+```
+
+### `GetRandomVehicleDensityMultiplier() -> number` (`client`)
+
+The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetRandomVehicleDensityMultiplier())
+```
+
+### `GetParkedVehicleDensityMultiplier() -> number` (`client`)
+
+The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetParkedVehicleDensityMultiplier())
+```
+
+### `GetAmbientVehicleRangeMultiplier() -> number` (`client`)
+
+How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+
+```lua
+print(GetAmbientVehicleRangeMultiplier())
+```
+
 ## RPC
 
 ### `RegisterServerCallback(name: string, handler: fun(source: integer, ...: any): any) -> boolean` (`server`)
@@ -3353,6 +3403,56 @@ Sets a gear's ratio: finite, not 0, at most 100 either way, and with the sign th
 
 ```lua
 SetVehicleGearRatio(veh, 1, GetVehicleGearRatio(veh, 1) * 1.2)
+```
+
+### `GetVehicleNextGear(vehicle: integer|table) -> integer?` (`client`)
+
+The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local nextGear = GetVehicleNextGear(veh)
+```
+
+### `GetVehicleDashboardCurrentGear(vehicle: integer|table) -> number?` (`client`)
+
+The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local shown = GetVehicleDashboardCurrentGear(veh)
+```
+
+### `SetVehicleCurrentGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleCurrentGear(veh, 2)
+```
+
+### `SetVehicleNextGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleNextGear(veh, 3)
 ```
 
 ## Voice

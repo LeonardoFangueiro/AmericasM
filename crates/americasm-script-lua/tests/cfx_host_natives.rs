@@ -26,7 +26,10 @@ impl CfxHost for Recorder {
                 CfxArg::Value(v) => format!("{v:?}"),
             })
             .collect();
-        self.0.lock().unwrap().push(format!("{name}({})", parts.join(",")));
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("{name}({})", parts.join(",")));
         if name == "MumbleIsActive" {
             return Some(vec![ScriptValue::Bool(true)]);
         }
@@ -34,7 +37,10 @@ impl CfxHost for Recorder {
     }
 }
 
-fn load(script: &str, host: Option<Arc<Recorder>>) -> (LuaScriptRuntime, InMemoryHostApi, std::path::PathBuf) {
+fn load(
+    script: &str,
+    host: Option<Arc<Recorder>>,
+) -> (LuaScriptRuntime, InMemoryHostApi, std::path::PathBuf) {
     load_with(script, host, "")
 }
 
@@ -110,11 +116,15 @@ fn every_host_native_is_a_client_global() {
 #[test]
 fn without_the_client_every_name_gives_its_default() {
     let (mut rt, api, dir) = load(
-        "exports('probe', function() return { active = MumbleIsActive() } end)",
+        "exports('probe', function() return { active = MumbleIsActive(), \
+         peds = GetPedDensityMultiplier(), range = GetAmbientVehicleRangeMultiplier() } end)",
         None,
     );
     let m = probe(&mut rt, &api);
     assert_eq!(m.get("active"), Some(&ScriptValue::Bool(false)));
+    // Density multipliers answer one (the game's neutral value) without the client.
+    assert_eq!(m.get("peds"), Some(&ScriptValue::Float(1.0)));
+    assert_eq!(m.get("range"), Some(&ScriptValue::Float(1.0)));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -154,7 +164,10 @@ fn nui_zindex_keep_input_and_manual_loading_screen() {
     assert_eq!(m.get("before"), Some(&ScriptValue::Bool(false)));
     assert_eq!(m.get("after"), Some(&ScriptValue::Bool(true)));
     rt.tick(16, &api).unwrap();
-    assert_eq!(api.drain_nui_zindex_updates(), vec![("cfxhost".to_owned(), 7)]);
+    assert_eq!(
+        api.drain_nui_zindex_updates(),
+        vec![("cfxhost".to_owned(), 7)]
+    );
     let ops = api.drain_loading_screen_ops();
     assert!(
         ops.iter()

@@ -37,6 +37,7 @@ GetActivePlayers
 GetAllObjects
 GetAllPeds
 GetAllVehicles
+GetAmbientVehicleRangeMultiplier
 GetConvar
 GetConvarBool
 GetConvarInt
@@ -78,8 +79,10 @@ GetNumPlayerIndices
 GetNumPlayerTokens
 GetNumResourceMetadata
 GetNumResources
+GetParkedVehicleDensityMultiplier
 GetPedArmour
 GetPedCauseOfDeath
+GetPedDensityMultiplier
 GetPedInVehicleSeat
 GetPedMaxHealth
 GetPedRelationshipGroupHash
@@ -98,6 +101,7 @@ GetPlayerServerId
 GetPlayerTimeOnline
 GetPlayerToken
 GetPlayerWantedLevel
+GetRandomVehicleDensityMultiplier
 GetResourceByFindIndex
 GetResourceKvpFloat
 GetResourceKvpInt
@@ -105,11 +109,14 @@ GetResourceKvpString
 GetResourceMetadata
 GetResourcePath
 GetResourceState
+GetScenarioPedDensityMultiplier
 GetSeatPedIsUsing
 GetSelectedPedWeapon
 GetVehicleBodyHealth
 GetVehicleColours
 GetVehicleCurrentGear
+GetVehicleDashboardCurrentGear
+GetVehicleDensityMultiplier
 GetVehicleDirtLevel
 GetVehicleDoorLockStatus
 GetVehicleDoorsLockedForPlayer
@@ -119,6 +126,7 @@ GetVehicleFuelLevel
 GetVehicleGearRatio
 GetVehicleHighGear
 GetVehicleLivery
+GetVehicleNextGear
 GetVehicleNumberPlateText
 GetVehicleNumberPlateTextIndex
 GetVehiclePedIsIn
@@ -238,9 +246,11 @@ SetRoutingBucketEntityLockdownMode
 SetRoutingBucketPopulationEnabled
 SetStateBagValue
 SetTextChatEnabled
+SetVehicleCurrentGear
 SetVehicleFuelLevel
 SetVehicleGearRatio
 SetVehicleHighGear
+SetVehicleNextGear
 ShutdownLoadingScreenNui
 StartFindExternalKvp
 StartFindKvp
