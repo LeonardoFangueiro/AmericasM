@@ -150,6 +150,7 @@ fn check_setup(dpi: u32) {
         display_pct: 65.0,
         status: "Starting the game".into(),
         note: None,
+        warning: None,
         watching: false,
         pending_watch: None,
         error_message: None,

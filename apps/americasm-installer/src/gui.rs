@@ -1833,6 +1833,15 @@ impl WizardWindowState {
                 force,
                 |pct, msg| send(WizardWorkerEvent::Progress(pct, msg.to_owned())),
             );
+            // A check that worked here (Verify & repair included) clears a run of failures; the
+            // launch after Setup skips its own check.
+            if let Some(path) = americasm_installer::update_health::update_check_path() {
+                americasm_installer::update_health::note_update_outcome(
+                    &path,
+                    &update_res,
+                    unix_now(),
+                );
+            }
 
             match update_res {
                 Ok(maybe_report) => {
@@ -3905,6 +3914,8 @@ const SPLASH_CLIENT_H: i32 = 204;
 
 enum SplashWorkerEvent {
     Progress(u8, String),
+    /// Updates have not been checked for a long time; stays on screen while the game starts.
+    Warning(String),
     /// The game runs: its start step in words, and a note on why it can take a while.
     Watching(u8, String, Option<&'static str>),
     Launched,
@@ -3944,6 +3955,8 @@ struct SplashState {
     status: String,
     /// Shown under the bar while the game starts slowly.
     note: Option<&'static str>,
+    /// The stale-updates warning; kept apart from `status` so later progress does not replace it.
+    warning: Option<String>,
     /// The game runs and the window follows its start.
     watching: bool,
     /// Optional pre-spawned game and/or deferred recent-server commit passed from Quick Play.
@@ -3994,6 +4007,7 @@ impl SplashState {
         self.error_message = None;
         self.game_closed = false;
         self.note = None;
+        self.warning = None;
         self.watching = false;
         self.details_copied = false;
         self.hits.clear();
@@ -4090,7 +4104,7 @@ impl SplashState {
                         .map(|report| report.is_some())
                         .map_err(|e| {
                             let applying =
-                                matches!(e, americasm_installer::InstallerError::UpdateApply(_));
+                                americasm_installer::update_health::error_means_check_worked(&e);
                             (applying, e.to_string())
                         })
                     });
@@ -4126,11 +4140,12 @@ impl SplashState {
                             });
                         send(SplashWorkerEvent::Progress(
                             84,
-                            stale.unwrap_or_else(|| {
-                                "Couldn't check for updates. Starting your installed version..."
-                                    .to_owned()
-                            }),
+                            "Couldn't check for updates. Starting your installed version..."
+                                .to_owned(),
                         ));
+                        if let Some(stale) = stale {
+                            send(SplashWorkerEvent::Warning(stale));
+                        }
                     } else if installed_for_offline {
                         // The download was fine but installing it failed. The update undoes
                         // itself; the check before the start shows whether the installed
@@ -4258,7 +4273,7 @@ impl SplashState {
                 },
             );
             // Keep the full width for recovery actions and multi-line notices.
-            let w = if !failed && self.note.is_none() && !self.watching {
+            let w = if !failed && self.note.is_none() && self.warning.is_none() && !self.watching {
                 let edge = w - self.s(172);
                 if cover::draw(hdc, mk_rect(edge, 1, w - edge - 1, h - 2)) {
                     edge
@@ -4370,7 +4385,17 @@ impl SplashState {
                     self.button(hdc, SplashControl::Close, r, "Close", BtnKind::Ghost);
                     note_right = r.left - self.s(8);
                 }
-                if let Some(note) = self.note {
+                // The stale-updates warning outranks the slow-start note.
+                if let Some(warning) = &self.warning {
+                    draw_text(
+                        hdc,
+                        self.fonts.small,
+                        COL_STATUS_WARN,
+                        warning,
+                        mk_rect(pad, self.s(142), (note_right - pad).max(0), self.s(48)),
+                        DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
+                    );
+                } else if let Some(note) = self.note {
                     draw_text(
                         hdc,
                         self.fonts.small,
@@ -4500,6 +4525,7 @@ fn run_splash_window(
             display_pct: 2.0,
             status: "Getting ready...".to_owned(),
             note: None,
+            warning: None,
             watching: false,
             pending_watch,
             error_message: None,
@@ -4745,6 +4771,10 @@ unsafe extern "system" fn splash_wndproc(
                     SplashWorkerEvent::Progress(pct, text) => {
                         st.target_pct = pct;
                         st.status = text;
+                        st.invalidate();
+                    }
+                    SplashWorkerEvent::Warning(text) => {
+                        st.warning = Some(text);
                         st.invalidate();
                     }
                     SplashWorkerEvent::Watching(pct, text, note) => {

@@ -3332,6 +3332,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     .saturating_mul(1000)
                     .min(u64::from(u32::MAX)) as u32;
                 SetTimer(hwnd, TIMER_POLL, poll_ms, None);
+                // A toast made before the window existed (the stale-updates warning) never went
+                // through `toast()`, so nothing would time it out or clean it up.
+                if !st.toasts.is_empty() {
+                    SetTimer(hwnd, TIMER_TOAST, 250, None);
+                }
                 0
             }
             WM_DPICHANGED => {

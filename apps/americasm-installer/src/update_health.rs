@@ -129,6 +129,22 @@ pub fn note_check_result(path: &Path, worked: bool, now: u64) {
     }
 }
 
+/// Whether a failed run of the updater still means the check itself worked: an update that was
+/// downloaded fine but could not be installed is not a failure to check.
+pub fn error_means_check_worked(err: &crate::InstallerError) -> bool {
+    matches!(err, crate::InstallerError::UpdateApply(_))
+}
+
+/// Records the outcome of an updater run made at `now` (used by every caller of the updater, so a
+/// check that worked in Setup clears a run of failures too).
+pub fn note_update_outcome<T>(path: &Path, outcome: &Result<T, crate::InstallerError>, now: u64) {
+    let worked = match outcome {
+        Ok(_) => true,
+        Err(err) => error_means_check_worked(err),
+    };
+    note_check_result(path, worked, now);
+}
+
 /// The stale-updates notice for the record at `path`, if one is due at `now`.
 pub fn notice_at(path: &Path, now: u64) -> Option<String> {
     load(path).stale_notice(now)
@@ -179,6 +195,32 @@ mod tests {
         let healed = rec.with_success(T0 + 10 * D);
         assert_eq!(healed.failing_since_unix, 0);
         assert_eq!(healed.stale_notice(T0 + 40 * D), None);
+    }
+
+    #[test]
+    fn a_setup_run_that_checked_fine_clears_the_failures() {
+        use crate::InstallerError;
+        let dir = std::env::temp_dir().join(format!("americasm-uh-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(UPDATE_CHECK_FILENAME);
+
+        note_check_result(&path, false, T0);
+        let offline: Result<(), InstallerError> = Err(InstallerError::Manifest("offline".into()));
+        note_update_outcome(&path, &offline, T0 + 8 * D);
+        assert!(notice_at(&path, T0 + 8 * D).is_some(), "still failing");
+
+        // Installing failed after a good check: the check worked.
+        let apply: Result<(), InstallerError> = Err(InstallerError::UpdateApply("busy".into()));
+        note_update_outcome(&path, &apply, T0 + 9 * D);
+        assert_eq!(notice_at(&path, T0 + 9 * D), None);
+
+        note_check_result(&path, false, T0 + 10 * D);
+        let ok: Result<Option<()>, InstallerError> = Ok(None);
+        note_update_outcome(&path, &ok, T0 + 20 * D);
+        assert_eq!(load(&path).failing_since_unix, 0);
+        assert_eq!(load(&path).last_success_unix, T0 + 20 * D);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
