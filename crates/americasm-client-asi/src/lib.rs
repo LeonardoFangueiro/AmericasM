@@ -17,6 +17,7 @@ pub mod diag_log;
 pub mod discord_ipc;
 pub mod discovery;
 pub mod dui_place;
+pub mod nui_console;
 pub mod emote_clip;
 pub mod engine_stream;
 pub mod host_abi;

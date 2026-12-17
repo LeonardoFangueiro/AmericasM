@@ -3,7 +3,7 @@
 
 Usage: python3 tools/gen_native_params.py [natives_named.lua] [out.rs]
 
-Every named native gets one row: its hash and three slot masks. Out-values (codes I F B V) must
+Every named native gets one row: its hash and three slot masks. Out-values (codes I F B V E) must
 hold a `PointerValue*()` buffer and strings (code s) a Lua string or nil, so a script can never
 hand those parameters a raw memory address. Untyped parameters (code a) get the client's full
 address check. Hash parameters (code h) are 32-bit names, never addresses, so a value that fits
@@ -26,7 +26,7 @@ def masks(codes):
     for c in "" if codes == "-" else codes:
         if slot >= MAX_SLOTS:
             raise ValueError(f"too many slots in {codes!r}")
-        if c in "IFBV":
+        if c in "IFBVE":
             out_mask |= 1 << slot
         elif c == "s":
             str_mask |= 1 << slot

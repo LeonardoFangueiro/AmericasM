@@ -27,6 +27,7 @@ mod csharp;
 pub use csharp::render_csharp;
 pub mod events;
 pub mod json_api;
+pub mod shapes;
 pub mod named_natives;
 pub mod ts_for_lua;
 
@@ -135,6 +136,11 @@ pub fn generate_docs(out_dir: &Path, resources_dir: Option<&Path>) -> io::Result
     ];
     if !named.is_empty() {
         files.push(("americasm_named_natives.lua", named_lua.as_str()));
+    }
+    // Minified copies for americasm.tech/api/v1/ (not committed; the release deploys them).
+    let published = json_api::publish_files(&api_json);
+    for (name, body) in &published {
+        files.push((*name, body.as_str()));
     }
     let mut written_files = Vec::with_capacity(files.len());
     let ts_dir = out_dir.join(TYPESCRIPT_DIR);
@@ -674,7 +680,7 @@ mod tests {
         assert!(lua.contains("function GetPlayerHealth(playerId) end"));
         assert!(lua.contains("function IsPlayerInVehicle(playerId) end"));
         assert!(lua.contains("function GetCurrentShopZone() end"));
-        assert!(lua.contains("function AddBlipForCoord(x, y, z, label) end"));
+        assert!(lua.contains("function AddBlipForCoord(x, y, z, label, sprite, colour) end"));
         assert!(lua.contains("function RemoveBlip(blipId) end"));
         assert!(lua.contains("function ShowNotification(text) end"));
         assert!(lua.contains("function ShowHelpText(text) end"));
@@ -720,7 +726,7 @@ server = [
         let report = generate_docs(&out_dir, Some(&res_dir)).expect("generate docs");
         assert_eq!(report.resource_count, 1);
         assert_eq!(report.export_count, 2);
-        assert_eq!(report.written_files.len(), 15);
+        assert_eq!(report.written_files.len(), 18);
 
         let lua_meta = fs::read_to_string(out_dir.join("americasm_natives.lua")).expect("read lua");
         assert!(lua_meta.contains("---@class AmericasmExports_sample_bank"));

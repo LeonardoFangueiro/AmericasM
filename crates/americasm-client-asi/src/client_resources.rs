@@ -57,6 +57,8 @@ pub const MAX_TOAST_TITLE_CHARS: usize = 48;
 
 /// Rounds of local events raised by local event handlers delivered in one flush.
 const MAX_LOCAL_EVENT_ROUNDS: usize = 8;
+/// The resource whose `ui/theme.js` and fonts the built-in pages load from its own origin.
+const SHARED_UI_RESOURCE: &str = "americasm-lib";
 
 #[derive(Clone, Debug)]
 pub struct LocalPlayerNativeState {
@@ -178,10 +180,11 @@ fn resource_cache_budget(profile: ServerProfile) -> u64 {
 const CLIENT_LUA_TICK_INTERVAL: Duration = Duration::from_millis(50);
 /// Wall-clock budget per Lua tick. 480 us stopped ordinary resources for good the first time
 /// the OS preempted the game thread (3.4 ms for a few GetEntityCoords calls on a loaded PC).
-/// 4 ms still stops a runaway loop within a quarter frame, and repeated overruns below it
-/// are caught by the strike score in americasm-script-lua.
+/// 4 ms still stopped a busy HUD for good on a fast PC (6.8 ms in one tick at 55 fps while
+/// the game was paging in the world). 12 ms stops a runaway loop within one frame, and
+/// repeated overruns below it are caught by the strike score in americasm-script-lua.
 #[cfg(not(debug_assertions))]
-const CLIENT_LUA_HARD_BUDGET_US: u64 = 4_000;
+const CLIENT_LUA_HARD_BUDGET_US: u64 = 12_000;
 /// Debug builds (and shared 2-vCPU CI runners) run unoptimized Rust and can face
 /// 15-25 ms OS scheduling quanta, so they get a wider budget to avoid false quarantines.
 #[cfg(debug_assertions)]
@@ -1464,8 +1467,30 @@ impl ClientResourceManager {
             return;
         };
         let manual = bundle.manifest.nui.loadscreen_manual_shutdown;
+        // Shared page files the loading page pulls in (theme.js and the fonts of
+        // americasm-lib, plus its declared dependencies) come from other resources of the
+        // batch that have not started yet: serve their verified files now too, or the
+        // early page loads without them.
+        let wanted: Vec<String> = std::iter::once(SHARED_UI_RESOURCE.to_owned())
+            .chain(bundle.manifest.resource.dependencies.iter().map(|d| d.name.clone()))
+            .collect();
+        let extra: Vec<ResourceBundle> = self
+            .ready_batch
+            .iter()
+            .flat_map(|batch| batch.bundles.iter())
+            .filter(|b| {
+                b.name() != name
+                    && wanted.iter().any(|w| w == b.name())
+                    && (b.manifest.resource.api_version < 2 || b.manifest.capabilities.nui)
+                    && self.bundle_matches_manifest(b)
+            })
+            .cloned()
+            .collect();
         // The page's files are served from the bundle map.
         if let Ok(mut guard) = self.shared_bundles.write() {
+            for b in extra {
+                guard.entry(b.name().to_owned()).or_insert(b);
+            }
             guard.insert(name.clone(), bundle);
         }
         let url = format!("{VIRTUAL_HOST_PREFIX}{name}/{ls}");
@@ -1603,25 +1628,63 @@ impl ClientResourceManager {
                     .reply_to_callback(&req.resource, req.req_id, ok, &reply_json);
                 continue;
             }
-            let res_filter = (!req.resource.is_empty()).then_some(req.resource.as_str());
-            let (ok, reply_json) = match self.runtime.dispatch_nui_callback(
-                res_filter,
+            // A page calls its own resource's callbacks; another resource's only where that
+            // resource turned the callback strict mode off.
+            let bundles = &self.active_bundles;
+            let route = self.nui.route_callback(&req, |name| {
+                bundles
+                    .keys()
+                    .find(|k| k.eq_ignore_ascii_case(name))
+                    .cloned()
+            });
+            let target = match route {
+                americasm_nui::NuiCallbackRoute::Dispatch { resource } => resource,
+                americasm_nui::NuiCallbackRoute::Refused { status, log } => {
+                    crate::overlay_d3d12::push_console_log(format!("WARNING: {log}"));
+                    crate::diag_log::log("nui_callback_refused", &log);
+                    self.nui.refuse_callback(&req.resource, req.req_id, status);
+                    continue;
+                }
+            };
+            match self.runtime.dispatch_nui_callback_deferred(
+                Some(target.as_str()),
                 &req.callback,
                 &req.payload_json,
                 &self.host,
+                (req.resource.clone(), req.req_id),
             ) {
-                Ok((ok, json)) => (ok, json),
+                Ok(americasm_script_lua::NuiCallbackOutcome::Reply { ok, json }) => {
+                    let _ = self
+                        .nui
+                        .reply_to_callback(&req.resource, req.req_id, ok, &json);
+                }
+                // The handler calls `cb` later; see `take_ready_nui_replies` below.
+                Ok(americasm_script_lua::NuiCallbackOutcome::Pending) => {}
+                Ok(americasm_script_lua::NuiCallbackOutcome::Unknown) => {
+                    self.nui.refuse_callback(&req.resource, req.req_id, 404);
+                }
                 Err(e) => {
                     self.note_script_error(&e);
-                    (
+                    let _ = self.nui.reply_to_callback(
+                        &req.resource,
+                        req.req_id,
                         false,
-                        r#"{"ok":false,"error":"dispatch_failed"}"#.to_owned(),
-                    )
+                        r#"{"ok":false,"error":"dispatch_failed"}"#,
+                    );
                 }
-            };
-            let _ = self
-                .nui
-                .reply_to_callback(&req.resource, req.req_id, ok, &reply_json);
+            }
+        }
+        self.flush_deferred_nui_replies();
+        for status in self.nui.poll_frame_status() {
+            if matches!(status.event.as_str(), "loaded" | "slow" | "crashed") {
+                crate::diag_log::log(
+                    "nui_frame",
+                    &format!(
+                        "resource={} event={} ms={} rev={}",
+                        status.resource, status.event, status.ms, status.rev
+                    ),
+                );
+            }
         }
 
         if let Err(e) = self.runtime.tick(dt_ms, &self.host) {
@@ -1632,6 +1695,21 @@ impl ClientResourceManager {
         flush.nui_callbacks_processed = nui_callbacks_processed;
         flush.player_block_nui_callbacks = player_block_nui_callbacks;
         flush
+    }
+
+    /// Answers NUI callbacks whose handler called `cb` after returning (or dropped it).
+    fn flush_deferred_nui_replies(&mut self) {
+        for ((resource, req_id), ok, json) in self.runtime.take_ready_nui_replies() {
+            if self.nui.reply_to_callback(&resource, req_id, ok, &json).is_err() {
+                // Too large or not JSON: the page still gets an answer.
+                let _ = self.nui.reply_to_callback(
+                    &resource,
+                    req_id,
+                    false,
+                    r#"{"ok":false,"error":"invalid_reply"}"#,
+                );
+            }
+        }
     }
 
     fn drain_standalone_block_nui_callbacks(&mut self) -> (Vec<(String, PlayerId)>, usize) {
@@ -2062,6 +2140,15 @@ impl ClientResourceManager {
         }
 
         let nui_privacy = bundle.manifest.nui.privacy;
+        // How the page loads (`[nui] lazy`) and who may call its NUI callbacks
+        // (`callback_strict_mode`), set before the page is mounted.
+        self.nui.set_frame_options(
+            &name,
+            americasm_nui::NuiFrameOptions {
+                lazy: bundle.manifest.nui.lazy,
+                callback_strict_mode: bundle.manifest.nui.strict_callbacks(),
+            },
+        );
         let hud_widgets = bundle.manifest.hud.widgets.clone();
         if let Ok(mut guard) = self.shared_bundles.write() {
             guard.insert(name.clone(), bundle.clone());
@@ -2089,7 +2176,8 @@ impl ClientResourceManager {
                         &name,
                         &format!(
                             "no NUI page: this server allows {max} NUI pages at once. \
-                             The server owner can raise it with `setr nui_max_frames <1-256>`."
+                             The server owner can raise it with `setr nui_max_frames <1-256>` \
+                             or remove that setting for no limit."
                         ),
                     ));
                 }
@@ -2548,7 +2636,8 @@ impl ClientResourceManager {
             focus_changed = true;
         }
         for ki in self.host.drain_nui_keep_input_updates() {
-            self.nui.set_nui_focus_keep_input(ki.keep_input);
+            self.nui
+                .set_nui_focus_keep_input_for(&ki.resource, ki.keep_input);
             focus_changed = true;
         }
         if focus_changed {
@@ -3353,6 +3442,8 @@ fn run_sync_job(
                         cursor_allowed: decl.nui.cursor_allowed,
                         privacy: decl.nui.privacy,
                         files: nui_files,
+                        lazy: decl.nui.lazy,
+                        callback_strict_mode: decl.nui.callback_strict_mode,
                     },
                     hud: decl.hud,
                     stream: StreamManifest {
@@ -3393,6 +3484,7 @@ fn run_sync_job(
                         cursor_allowed: false,
                         privacy: americasm_resources::manifest::NuiPrivacyClass::Unclassified,
                         files: nui_files,
+                        ..NuiManifest::default()
                     },
                     hud: americasm_resources::manifest::HudManifest::default(),
                     stream: StreamManifest {

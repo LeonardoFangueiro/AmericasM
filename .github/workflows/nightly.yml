@@ -1,0 +1,53 @@
+name: Nightly
+
+# Nightly tier (docs/GATE.md): the soak and load tests in release mode, where their real
+# performance limits apply. A red night is reported, it doesn't block merges. The PR and merge
+# tiers in ci.yml skip these tests, because a debug build on a shared 3-core runner can't meet a
+# tick-time limit reliably.
+
+on:
+  schedule:
+    # 02:30 UTC, after the evening's merges.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    name: Soak and load (${{ matrix.name }}, release)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-latest
+          - name: macOS arm64
+            os: macos-latest
+          - name: Windows x86_64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: nightly-release
+      - name: Soak and load tests (release build, real limits)
+        run: >-
+          cargo test --locked --release --no-fail-fast -p americasm-server
+          --test v3_wan_soak_128 --test v3_wan_soak_256 --test soak_stability
+          -- --test-threads=1

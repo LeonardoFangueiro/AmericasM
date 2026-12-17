@@ -10,6 +10,9 @@
 //   - fetch() POSTs whose URL host is the resource name and whose path is a callback name
 //     (the usual FiveM page pattern) -> RegisterNUICallback("<callback>", fn) in that resource;
 //     the promise resolves to a Response-like object whose json() / text() return cb's reply.
+//   - The same URLs with another resource's name as host reach that
+//     resource's callback when the server allows it; a refused call resolves with ok false, its
+//     status (403, 404 or 503) and an empty body.
 //   - XMLHttpRequest POSTs to the same URLs (jQuery $.post) work the same way.
 //   - window "message" events keep carrying SendNUIMessage payloads unchanged; the host's
 //     internal reply envelopes are hidden from page listeners.
@@ -31,8 +34,12 @@
 
   window.GetParentResourceName = resourceName;
 
-  // Callback URLs: scheme https, http or nui; host = this resource (or "cfx-nui-" + resource);
-  // path = the callback name.
+  // A bare resource name used as a URL host: one label, no dots.
+  const RESOURCE_HOST = /^[a-z0-9_-]{1,64}$/i;
+
+  // Callback URLs: scheme https, http or nui; host = this resource (also in its prefixed
+  // form checked below) or another resource's name; path = the callback name. Returns
+  // { callback, target }: target is "" for this resource, else the other resource's name.
   function callbackFromUrl(rawUrl) {
     let url;
     try {
@@ -45,11 +52,20 @@
     }
     const host = url.hostname.toLowerCase();
     const own = resourceName().toLowerCase();
+    let target = "";
     if (host !== own && host !== "cfx-nui-" + own) {
+      if (!RESOURCE_HOST.test(host) || host === "localhost") {
+        return null;
+      }
+      target = host;
+    }
+    let name;
+    try {
+      name = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    } catch (_err) {
       return null;
     }
-    const name = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
-    return name.length > 0 ? name : null;
+    return name.length > 0 ? { callback: name, target: target } : null;
   }
 
   function makeAbortError(message) {
@@ -219,7 +235,8 @@
     return true;
   }
 
-  function postCallback(callback, payload, options) {
+  function postCallback(route, payload, options) {
+    const callback = route.callback;
     const opts = options || {};
     const signal = opts.signal || null;
     const timeoutMs =
@@ -236,6 +253,9 @@
       opts.onReqId(reqId);
     }
     const envelope = { callback: callback, reqId: reqId, payload: payload };
+    if (route.target) {
+      envelope.target = route.target;
+    }
     return new Promise(function (resolve, reject) {
       let onAbort = null;
       const cleanup = function () {
@@ -274,6 +294,24 @@
     });
   }
 
+  const STATUS_TEXT = { 403: "Forbidden", 404: "Not Found", 503: "Service Unavailable" };
+
+  // A refused call (strict mode, no such callback, host busy): no body at all, like a real
+  // HTTP error with an empty response.
+  function makeEmptyResponse(status) {
+    return {
+      ok: false,
+      status: status,
+      statusText: STATUS_TEXT[status] || "Error",
+      headers: { get: function () { return null; } },
+      json: function () {
+        return Promise.reject(new SyntaxError("Unexpected end of JSON input"));
+      },
+      text: function () { return Promise.resolve(""); },
+      clone: function () { return makeEmptyResponse(status); },
+    };
+  }
+
   function makeResponse(ok, data) {
     const text = data === undefined || data === null ? "{}" : JSON.stringify(data);
     return {
@@ -287,12 +325,30 @@
     };
   }
 
-  // Replies from the host arrive as `{ __nuiReply: true, reqId, ok, data }`; consume them before
-  // any page listener so FiveM-style message handlers only ever see SendNUIMessage payloads.
+  function responseForReply(msg) {
+    const status = Number(msg.status);
+    if (msg.empty === true && status >= 400 && status <= 599) {
+      return makeEmptyResponse(status);
+    }
+    return makeResponse(Boolean(msg.ok), msg.data);
+  }
+
+  // Replies from the host shell (the parent window, origin HOST_ORIGIN) arrive as
+  // `{ __nuiReply: true, reqId, ok, data }` or, when refused, `{ ..., ok: false, status,
+  // empty: true }`; consume them before any page listener so message handlers only ever see
+  // SendNUIMessage payloads.
   window.addEventListener(
     "message",
     function (event) {
       if (event.source !== window.parent && event.source !== null) {
+        return;
+      }
+      if (
+        event.source === window.parent &&
+        typeof event.origin === "string" &&
+        event.origin !== "" &&
+        event.origin !== HOST_ORIGIN
+      ) {
         return;
       }
       const msg = event.data;
@@ -305,7 +361,7 @@
           if (entry.cleanup) {
             entry.cleanup();
           }
-          entry.resolve(makeResponse(Boolean(msg.ok), msg.data));
+          entry.resolve(responseForReply(msg));
         }
       }
     },
@@ -315,13 +371,14 @@
   const nativeFetch = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = function (input, init) {
     const rawUrl = extractRawUrl(input);
-    const callback = rawUrl !== null ? callbackFromUrl(rawUrl) : null;
-    if (callback === null) {
+    const route = rawUrl !== null ? callbackFromUrl(rawUrl) : null;
+    if (route === null) {
       if (nativeFetch) {
         return nativeFetch(input, init);
       }
       return Promise.reject(new Error("fetch unavailable"));
     }
+    const callback = route.callback;
     const method = normalizeMethod(
       (init && init.method) || (isRequestLike(input) && input.method) || "GET"
     );
@@ -333,7 +390,7 @@
       if (signal && signal.aborted) {
         return Promise.reject(makeAbortError("NUI callback '" + callback + "' aborted"));
       }
-      return postCallback(callback, payload, { signal: signal });
+      return postCallback(route, payload, { signal: signal });
     });
   };
 

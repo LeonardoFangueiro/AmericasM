@@ -6031,15 +6031,56 @@ fn drain_overlay_commands(in_script_tick: bool) {
                     crate::overlay_d3d12::push_console_log(format!("ERROR: storymode: {e}"));
                 }
             },
-            OverlayCommand::NuiDevTools => {
+            OverlayCommand::NuiDevTools(open) => {
                 if let Ok(mut rt) = runtime_lock().lock()
-                    && !rt.resources.nui_mut().open_dev_tools()
+                    && !rt.resources.nui_mut().set_dev_tools(open)
                 {
                     crate::overlay_d3d12::push_console_log(
                         "WARNING: nui_devtools: the page browser (WebView2) is not running"
                             .to_owned(),
                     );
                 }
+            }
+            OverlayCommand::NuiList => {
+                let lines = runtime_lock()
+                    .lock()
+                    .ok()
+                    .map(|rt| crate::nui_console::list_lines(rt.resources.nui()))
+                    .unwrap_or_default();
+                for line in lines {
+                    crate::overlay_d3d12::push_console_log(line);
+                }
+            }
+            OverlayCommand::NuiStats => {
+                let lines = runtime_lock()
+                    .lock()
+                    .ok()
+                    .map(|rt| {
+                        let nui = rt.resources.nui();
+                        // The shell answers asynchronously; this shows its previous report.
+                        let _ = nui.request_shell_stats();
+                        crate::nui_console::stats_lines(
+                            nui,
+                            americasm_nui::last_shell_stats(),
+                            americasm_nui::browser_process_stats(
+                                americasm_nui::browser_process_id(),
+                            ),
+                        )
+                    })
+                    .unwrap_or_default();
+                for line in lines {
+                    crate::overlay_d3d12::push_console_log(line);
+                }
+            }
+            OverlayCommand::NuiReload(resource) => {
+                let reloaded = runtime_lock()
+                    .lock()
+                    .ok()
+                    .and_then(|mut rt| rt.resources.nui_mut().reload_frame(&resource));
+                crate::overlay_d3d12::push_console_log(match reloaded {
+                    Some(rev) => format!("nui_reload: reloading {resource}'s page (rev {rev})"),
+                    None => format!("WARNING: nui_reload: '{resource}' has no page"),
+                });
             }
             OverlayCommand::StreamingReport { by_size, filter } => {
                 let lines = runtime_lock().lock().ok().map(|rt| {
@@ -6726,8 +6767,8 @@ fn show_script_lines(lines: Vec<(String, String)>) {
 /// be encoded (over the 900-byte wire limit). Nothing was queued; no message is added to the
 /// wire, so this works with every server. At most 5 lines a second, so a loop that fires such
 /// events cannot flood the console. Other errors (not connected) stay silent as before.
-/// Applies the server's NUI page limit (`setr nui_max_frames`, default 64) before resources
-/// start, so their pages mount under the server's limit and not the default.
+/// Applies the server's NUI page limit (`setr nui_max_frames`; without it there is no limit)
+/// before resources start, so their pages mount under the server's limit.
 fn apply_server_nui_limit(rt: &mut AsiRuntime) {
     let Some(americasm_proto::state_bag::BagValue::Str(s)) = rt.transport.state_bags().get(
         americasm_proto::state_bag::BagTarget::Global,
@@ -6739,7 +6780,7 @@ fn apply_server_nui_limit(rt: &mut AsiRuntime) {
         return;
     };
     let range = americasm_nui::NUI_FRAME_LIMIT_RANGE;
-    if rt.resources.nui_mut().max_frames() != n.clamp(*range.start(), *range.end()) {
+    if rt.resources.nui_mut().max_frames() != Some(n.clamp(*range.start(), *range.end())) {
         let set = rt.resources.nui_mut().set_max_frames(n);
         crate::diag_log::log("nui_max_frames", &format!("server={n} limit={set}"));
     }
@@ -17064,6 +17105,7 @@ mod f06_production_wiring_tests {
                 callback: "blocks:toggleText".to_owned(),
                 req_id: 42,
                 payload_json: r#"{"playerId":2}"#.to_owned(),
+                target: String::new(),
             })
             .expect("enqueue scoreboard NUI callback");
         let flush = rt.resources.poll_and_tick(
@@ -17247,6 +17289,7 @@ mod f06_production_wiring_tests {
                 callback: "blocks:unblock".to_owned(),
                 req_id: 99,
                 payload_json: r#"{"playerId":2}"#.to_owned(),
+                target: String::new(),
             })
             .expect("enqueue untrusted callback");
         let untrusted_flush = rt.resources.poll_and_tick(

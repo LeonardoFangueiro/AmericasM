@@ -1991,7 +1991,7 @@ impl VehicleDelivery {
                             age < 2 * divisor && phase.is_multiple_of(divisor)
                         }
                 }
-                Self::RelayCapped => false,
+                Self::RelayCapped => phase.is_multiple_of(VEHICLE_MODEL_REFRESH_DIVISOR),
                 Self::Idle => phase.is_multiple_of(IDLE_HEARTBEAT_DIVISOR),
             }
     }
@@ -22009,7 +22009,13 @@ fn send_compact_vehicles_for_client(
         let is_near = lod == LodTier::Near;
         let first_sync = !client.seen_vehicles.contains(raw_vid);
         let phase = server_tick.wrapping_sub(recipient_raw.wrapping_add(raw_vid & 0xFFFF));
-        if matches!(meta.delivery, VehicleDelivery::RelayCapped) && !first_sync {
+        // A car frozen at the relay cap is not resent, except on the 2 s model refresh: the model
+        // only travels in unreliable snapshots, and an observer that lost the first one would
+        // otherwise keep the car with model 0 for good.
+        if matches!(meta.delivery, VehicleDelivery::RelayCapped)
+            && !first_sync
+            && !phase.is_multiple_of(VEHICLE_MODEL_REFRESH_DIVISOR)
+        {
             continue;
         }
         let due = meta.delivery.due(first_sync, tier, phase);
@@ -25218,6 +25224,105 @@ mod tests {
     }
 
     #[test]
+    fn observer_that_lost_a_capped_cars_model_gets_it_on_the_refresh() {
+        let mut server = review_server();
+        let (driver, mut c1) = review_connect(&mut server);
+        let (observer, mut c2) = review_connect(&mut server);
+        let now = server.started_at + Duration::from_secs(1);
+        let model = 0x56c8_a501;
+        // A seated driver at speed, as in `relay_horizon_cap_...`: once the driver stops sending,
+        // the car is frozen at the relay cap.
+        let driver_state = PlayerState {
+            player_id: driver,
+            seq: 1,
+            tick_ms: 1_000,
+            flags: player_flags::IN_VEHICLE,
+            seat_idx: 0,
+            pos: [0.0, 0.0, 10.0],
+            vel: [20.0, 0.0, 0.0],
+            veh_pos: [0.0, 0.0, 10.0],
+            veh_model: model,
+            ..PlayerState::default()
+        };
+        server.handle_local_state(driver, driver_state, now);
+        let (car_id, _) = server.entity_authority.player_seat(driver).unwrap();
+        let car = VehicleState {
+            net_id: car_id,
+            owner: driver,
+            model,
+            pos: [0.0, 0.0, 10.0],
+            vel: [20.0, 0.0, 0.0],
+            ..VehicleState::default()
+        };
+        server.handle_local_vehicle_state(driver, car, 1, now);
+        // The observer's first record (the one that carries the model) was lost: the server has
+        // already marked the car as seen, so only steady records without the model follow.
+        server
+            .clients
+            .get_mut(&observer)
+            .unwrap()
+            .seen_vehicles
+            .insert(car_id.raw());
+
+        // Start one tick after a refresh slot for this observer and car, so the moving ticks
+        // below never land on one.
+        let base = u32::from(observer.raw()).wrapping_add(car_id.raw() & 0xFFFF);
+        let mut tick = base.wrapping_add(1);
+        let pump = |server: &mut Server,
+                    c1: &mut americasm_proto::ClientTransport,
+                    c2: &mut americasm_proto::ClientTransport,
+                    tick: u32,
+                    t: Instant| {
+            server.server_tick = tick;
+            server.broadcast_snapshots_and_vehicles(t);
+            for _ in 0..3 {
+                let _ = c1.poll();
+                let _ = c2.poll();
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        // The driver stops sending: past the relay horizon the car is frozen at the cap.
+        for step in 0..6u64 {
+            pump(
+                &mut server,
+                &mut c1,
+                &mut c2,
+                tick,
+                now + Duration::from_millis(step * 40),
+            );
+            tick = tick.wrapping_add(1);
+        }
+        assert!(
+            server
+                .compact_vehicles
+                .meta
+                .iter()
+                .any(|m| m.net_id_raw == car_id.raw()
+                    && matches!(m.delivery, VehicleDelivery::RelayCapped)),
+            "the car must be frozen at the relay cap for this test to mean anything"
+        );
+        let seen_model =
+            |c2: &americasm_proto::ClientTransport| c2.vehicles().get(&car_id).map(|v| v.model);
+        assert_ne!(
+            seen_model(&c2),
+            Some(model),
+            "the observer must not have the model yet (its first record was lost)"
+        );
+        // Run on to the next refresh slot (phase 60) and a little past it.
+        let mut t = now + Duration::from_millis(6 * 40);
+        while tick.wrapping_sub(base) <= VEHICLE_MODEL_REFRESH_DIVISOR + 2 {
+            pump(&mut server, &mut c1, &mut c2, tick, t);
+            tick = tick.wrapping_add(1);
+            t += Duration::from_millis(33);
+        }
+        assert_eq!(
+            seen_model(&c2),
+            Some(model),
+            "the 2 s model refresh must reach an observer of a car frozen at the relay cap"
+        );
+    }
+
+    #[test]
     fn relay_horizon_cap_does_not_emit_false_occupied_stop_settling_packets() {
         use americasm_proto::net_timeline::{MAX_RELAY_EXTRAPOLATION_MS, resample_vehicle_state};
         let mut server = review_server();
@@ -25286,6 +25391,13 @@ mod tests {
         assert!(first_cap.due(false, crate::interest::InterestTier::Near, 15));
         let held_cap = VehicleDelivery::observe_with_relay_cap(&mut history, &capped, true);
         assert!(!held_cap.due(false, crate::interest::InterestTier::Near, 15));
+        // It still goes out on the model refresh, so an observer that lost the snapshot with the
+        // model recovers it.
+        assert!(held_cap.due(
+            false,
+            crate::interest::InterestTier::Near,
+            VEHICLE_MODEL_REFRESH_DIVISOR
+        ));
         server.shutdown();
     }
 

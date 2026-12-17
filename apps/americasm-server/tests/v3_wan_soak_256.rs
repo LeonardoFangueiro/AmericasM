@@ -27,8 +27,8 @@ use americasm_proto::{
     PlayerState,
 };
 use americasm_server::{
-    BlipMode, DynamicEntityCaps, EVENT_LMP3_HELLO, OneSyncPopulationMode, Server, ServerConfig,
-    encode_lmp3_caps_payload,
+    BlipMode, DynamicEntityCaps, EVENT_LMP3_HELLO, OneSyncPopulationMode, RateLimitPolicy, Server,
+    ServerConfig, encode_lmp3_caps_payload,
 };
 
 fn unique_temp_dir(tag: &str) -> PathBuf {
@@ -72,6 +72,17 @@ fn v3_256_bot_wan_impaired_soak_exit_gates() {
         resources_dir: tmp.join("resources"),
         pcap_dir: tmp.join("netdumps"),
         backup_dir: tmp.join("backups"),
+        // Every bot joins from the one loopback address. The per-address budgets (joins: 12, then
+        // 4 a second; pre-session packets: 320, then 180 a second) are for real players. Here they
+        // still count but never limit: otherwise the handshakes race the batch deadlines on slow
+        // runners, which is not what this soak measures.
+        rate_limit: RateLimitPolicy {
+            handshake_burst: 1_000_000.0,
+            handshakes_per_sec: 1_000_000.0,
+            packet_burst: 1_000_000.0,
+            packets_per_sec: 1_000_000.0,
+            ..RateLimitPolicy::default()
+        },
         ..ServerConfig::default()
     };
     let mut server = Server::bind(cfg).expect("bind 256-bot soak server");

@@ -1,0 +1,202 @@
+//! Remembers when the update check last worked, so a player whose checks keep failing is told.
+//!
+//! A failed check falls back to the installed version (on purpose: offline play must work), but
+//! then nothing says that updates, security fixes included, have not been checked for weeks. This
+//! keeps two times in `<appdata>\update-check.txt`: the last successful check, and since when the
+//! checks have been failing in a row. After [`STALE_AFTER_DAYS`] days of failures a notice is shown.
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::AppDataLayout;
+
+/// File name under the AmericasM app-data folder.
+pub const UPDATE_CHECK_FILENAME: &str = "update-check.txt";
+
+/// Days of failing checks after which the player is told.
+pub const STALE_AFTER_DAYS: u64 = 7;
+
+const DAY_SECS: u64 = 24 * 3600;
+
+/// What is remembered about the update checks.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct UpdateCheckRecord {
+    /// Unix time of the last check that worked (0 = never recorded).
+    pub last_success_unix: u64,
+    /// Unix time of the first failure of the current run of failures (0 = not failing).
+    pub failing_since_unix: u64,
+}
+
+impl UpdateCheckRecord {
+    /// Parses the file text; anything unreadable counts as nothing recorded.
+    pub fn parse(text: &str) -> Self {
+        let mut rec = Self::default();
+        for line in text.lines().take(16) {
+            let Some((key, value)) = line.split_once(':') else {
+                continue;
+            };
+            let value = value.trim().parse::<u64>().unwrap_or(0);
+            match key.trim() {
+                "last-success" => rec.last_success_unix = value,
+                "failing-since" => rec.failing_since_unix = value,
+                _ => {}
+            }
+        }
+        rec
+    }
+
+    pub fn to_text(self) -> String {
+        format!(
+            "last-success: {}\nfailing-since: {}\n",
+            self.last_success_unix, self.failing_since_unix
+        )
+    }
+
+    /// A check worked at `now`.
+    pub fn with_success(self, now: u64) -> Self {
+        Self {
+            last_success_unix: now,
+            failing_since_unix: 0,
+        }
+    }
+
+    /// A check failed at `now`; the start of a run of failures is kept.
+    pub fn with_failure(self, now: u64) -> Self {
+        Self {
+            failing_since_unix: if self.failing_since_unix == 0 {
+                now
+            } else {
+                self.failing_since_unix
+            },
+            ..self
+        }
+    }
+
+    /// The notice to show at `now`, once the checks have failed for [`STALE_AFTER_DAYS`] days.
+    pub fn stale_notice(self, now: u64) -> Option<String> {
+        if self.failing_since_unix == 0 || self.failing_since_unix > now {
+            return None;
+        }
+        let failing_days = (now - self.failing_since_unix) / DAY_SECS;
+        if failing_days < STALE_AFTER_DAYS {
+            return None;
+        }
+        let last = if self.last_success_unix == 0 || self.last_success_unix > now {
+            "No check has worked on this PC yet".to_owned()
+        } else {
+            format!(
+                "The last check that worked was {} days ago",
+                (now - self.last_success_unix) / DAY_SECS
+            )
+        };
+        Some(format!(
+            "Updates have not been checked for {failing_days} days. {last}. You may be missing \
+             fixes: check your internet connection or firewall."
+        ))
+    }
+}
+
+/// `<appdata>\update-check.txt`.
+pub fn update_check_path() -> Option<PathBuf> {
+    AppDataLayout::resolve().map(|l| l.root.join(UPDATE_CHECK_FILENAME))
+}
+
+/// Reads the record at `path` (nothing recorded when it is missing or unreadable).
+pub fn load(path: &Path) -> UpdateCheckRecord {
+    fs::read_to_string(path)
+        .map(|t| UpdateCheckRecord::parse(&t))
+        .unwrap_or_default()
+}
+
+/// Records the outcome of a check made at `now`; best effort, never an error for the caller.
+pub fn note_check_result(path: &Path, worked: bool, now: u64) {
+    let rec = load(path);
+    let next = if worked {
+        rec.with_success(now)
+    } else {
+        rec.with_failure(now)
+    };
+    if next == rec && path.is_file() {
+        return;
+    }
+    if crate::guard_installer_safe_output_path(path).is_ok() {
+        if let Some(dir) = path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = crate::atomic_write(path, next.to_text().as_bytes());
+    }
+}
+
+/// The stale-updates notice for the record at `path`, if one is due at `now`.
+pub fn notice_at(path: &Path, now: u64) -> Option<String> {
+    load(path).stale_notice(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const D: u64 = DAY_SECS;
+    const T0: u64 = 1_800_000_000;
+
+    #[test]
+    fn a_notice_appears_only_after_a_week_of_failures() {
+        let ok = UpdateCheckRecord::default().with_success(T0);
+        assert_eq!(ok.stale_notice(T0 + 30 * D), None, "no failures, no notice");
+
+        let failing = ok.with_failure(T0 + 2 * D);
+        assert_eq!(failing.stale_notice(T0 + 2 * D), None);
+        assert_eq!(failing.stale_notice(T0 + 2 * D + 6 * D), None);
+        let notice = failing
+            .stale_notice(T0 + 2 * D + 7 * D)
+            .expect("a week of failures");
+        assert!(notice.contains("7 days"), "{notice}");
+        assert!(
+            notice.contains("9 days ago"),
+            "last success is named: {notice}"
+        );
+
+        // Never recorded a success: says so.
+        let never = UpdateCheckRecord::default().with_failure(T0);
+        assert!(
+            never
+                .stale_notice(T0 + 8 * D)
+                .unwrap()
+                .contains("No check has worked")
+        );
+    }
+
+    #[test]
+    fn a_run_of_failures_keeps_its_start_and_one_success_clears_it() {
+        let rec = UpdateCheckRecord::default()
+            .with_failure(T0)
+            .with_failure(T0 + 3 * D)
+            .with_failure(T0 + 9 * D);
+        assert_eq!(rec.failing_since_unix, T0);
+        assert!(rec.stale_notice(T0 + 9 * D).is_some());
+        let healed = rec.with_success(T0 + 10 * D);
+        assert_eq!(healed.failing_since_unix, 0);
+        assert_eq!(healed.stale_notice(T0 + 40 * D), None);
+    }
+
+    #[test]
+    fn the_record_round_trips_and_junk_reads_as_nothing() {
+        let rec = UpdateCheckRecord {
+            last_success_unix: 5,
+            failing_since_unix: 9,
+        };
+        assert_eq!(UpdateCheckRecord::parse(&rec.to_text()), rec);
+        assert_eq!(
+            UpdateCheckRecord::parse("garbage\n\u{0}\nfailing-since: x"),
+            UpdateCheckRecord::default()
+        );
+        // A clock set back does not produce a notice or a negative age.
+        let future = UpdateCheckRecord {
+            last_success_unix: 0,
+            failing_since_unix: T0 + 100 * D,
+        };
+        assert_eq!(future.stale_notice(T0), None);
+    }
+}

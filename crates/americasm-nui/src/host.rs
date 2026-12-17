@@ -9,15 +9,34 @@ use americasm_resources::{FileKind, IndexedFile, ResourceBundle, ResourceCatalog
 use crate::NuiError;
 use crate::security::{
     NUI_REFERRER_POLICY, NUI_X_CONTENT_TYPE_OPTIONS, STRICT_NUI_FRAME_CSP, STRICT_NUI_HOST_CSP,
-    STRICT_SVG_NUI_CSP, VIRTUAL_HOST_SHELL_CSS_URL, VIRTUAL_HOST_SHELL_JS_URL,
-    VIRTUAL_HOST_SHELL_URL, audit_nui_asset_csp_for, mime_type_for_path, validate_nui_url,
+    STRICT_NUI_ORIGIN_FRAME_CSP, STRICT_SVG_NUI_CSP, VIRTUAL_HOST_PREFIX,
+    VIRTUAL_HOST_SHELL_CSS_URL, VIRTUAL_HOST_SHELL_JS_URL, VIRTUAL_HOST_SHELL_URL,
+    audit_nui_asset_csp_for, canonical_url_from_frame_origin, mime_type_for_path,
+    validate_nui_url,
 };
 
-/// Default number of concurrently mounted resource NUI iframes inside `__host__.html`. A server
-/// changes it with the replicated convar `nui_max_frames`, within [`NUI_FRAME_LIMIT_RANGE`].
-pub const MAX_ACTIVE_NUI_FRAMES: usize = 64;
-/// The values `nui_max_frames` may take: a server cannot set more than 256 frames.
+/// The values a server's page limit (`nui_max_frames`) may take. Without that setting there is
+/// no limit on resource pages.
 pub const NUI_FRAME_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 1..=256;
+
+/// Serves one browser request: a shared-host URL (`https://americasm-nui.local/...`) as
+/// `resolve` gives it, or a request to a resource's own page origin
+/// (`https://<label>.americasm-nui.local/<resource>/<path>`) as the same verified file with the
+/// page-origin policy [`STRICT_NUI_ORIGIN_FRAME_CSP`]. `None` for anything else (refused).
+pub fn resolve_virtual_request(
+    resolve: &dyn Fn(&str) -> Result<VirtualAssetResponse, NuiError>,
+    uri: &str,
+) -> Option<VirtualAssetResponse> {
+    if uri.starts_with(VIRTUAL_HOST_PREFIX) {
+        return resolve(uri).ok();
+    }
+    let (_resource, canonical) = canonical_url_from_frame_origin(uri)?;
+    let mut asset = resolve(&canonical).ok()?;
+    if asset.csp_header == STRICT_NUI_FRAME_CSP {
+        asset.csp_header = STRICT_NUI_ORIGIN_FRAME_CSP;
+    }
+    Some(asset)
+}
 
 /// Embedded read-only multi-frame host shell HTML (`https://americasm-nui.local/__host__.html`).
 ///
@@ -105,13 +124,26 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
 
 (function () {
   const ORIGIN = "https://americasm-nui.local";
+  const FRAME_HOST_SUFFIX = ".americasm-nui.local";
   const SHELL_PROTOCOL_VERSION = 1;
-  // The Rust host enforces the server's nui_max_frames; this is only the hard ceiling (256).
-  const MAX_FRAMES = 256;
-  const MAX_FRAME_QUEUE = 128;
-  const MAX_FRAME_QUEUE_BYTES = 512 * 1024;
+  // Pages loading at the same time; the rest wait their turn (a pace, not a frame limit).
+  const MAX_CONCURRENT_LOADS = 6;
+  // A page still loading after this long gives its turn to the next one (it keeps loading).
+  const LOAD_SLOT_TIMEOUT_MS = 15000;
+  // Messages held for a page that has not loaded yet.
+  const MAX_FRAME_QUEUE = 2048;
+  const MAX_FRAME_QUEUE_BYTES = 8 * 1024 * 1024;
+  // Callback requests waiting for a reply (each page's own fetch gives up after its timeout).
+  const MAX_PENDING_REPLIES = 8192;
+  const PENDING_REPLY_TTL_MS = 60000;
+  const RESOURCE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
   const frames = new Map();
   const hiddenFrames = new Set();
+  const loadQueue = [];
+  let loadingCount = 0;
+  // Host request id -> { key, reqId, at }: replies go back only to the page that asked.
+  const pendingReplies = new Map();
+  let nextHostReqId = 1;
   let focusOwner = "";
 
   function parseShellGeneration() {
@@ -142,6 +174,61 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     }
   }
 
+  function now() {
+    return typeof performance === "object" && performance && typeof performance.now === "function"
+      ? performance.now()
+      : Date.now();
+  }
+
+  // A page URL is either on the shared host (opaque sandbox) or on its resource's own origin,
+  // a subdomain of the host named by FRAME_HOST_SUFFIX (its own storage). Returns that origin,
+  // or "".
+  function pageOrigin(url) {
+    if (typeof url !== "string") {
+      return "";
+    }
+    if (url.startsWith(ORIGIN + "/")) {
+      return ORIGIN;
+    }
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch (_err) {
+      return "";
+    }
+    const host = parsed.hostname;
+    const label = host.endsWith(FRAME_HOST_SUFFIX)
+      ? host.slice(0, host.length - FRAME_HOST_SUFFIX.length)
+      : "";
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.port !== "" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      !label ||
+      label.indexOf(".") >= 0
+    ) {
+      return "";
+    }
+    return parsed.origin;
+  }
+
+  function reportFrame(entry, event, extra) {
+    const report = {
+      __nuiFrameStatus: true,
+      resource: entry.resource,
+      event: event,
+      rev: entry.rev,
+      ms: entry.loadStarted ? Math.max(0, Math.round(now() - entry.loadStarted)) : 0,
+    };
+    if (extra && typeof extra === "object") {
+      Object.keys(extra).forEach(function (key) {
+        report[key] = extra[key];
+      });
+    }
+    postToNative(report);
+  }
+
   function applyFocusState(hasFocus, hasCursor, owner) {
     const root = getRoot();
     if (!root) {
@@ -152,10 +239,16 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     root.dataset.cursor = hasCursor ? "true" : "false";
     root.dataset.focusOwner = focusOwner;
     frames.forEach(function (entry, res) {
-      entry.iframe.dataset.focusOwner = focusOwner && res === focusOwner ? "true" : "false";
+      if (entry.iframe) {
+        entry.iframe.dataset.focusOwner = focusOwner && res === focusOwner ? "true" : "false";
+      }
     });
-    // Hand keyboard focus to the owning page so its Enter/Esc handlers fire without a click.
     const owned = hasFocus && focusOwner ? frames.get(focusOwner) : null;
+    if (owned && !owned.iframe) {
+      // The page that takes focus loads next.
+      prioritizeLoad(owned);
+    }
+    // Hand keyboard focus to the owning page so its Enter/Esc handlers fire without a click.
     if (owned && owned.iframe) {
       owned.iframe.focus();
       if (owned.iframe.contentWindow) {
@@ -164,11 +257,139 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     }
   }
 
-  function mountFrame(resource, url, layer, zIndex) {
-    if (typeof resource !== "string" || !resource || typeof url !== "string") {
+  function frameSrc(entry) {
+    if (!entry.rev) {
+      return entry.url;
+    }
+    return entry.url.split("?")[0] + "?rev=" + String(entry.rev);
+  }
+
+  function createFrameElement(entry) {
+    const iframe = document.createElement("iframe");
+    iframe.className = "nui-frame";
+    iframe.dataset.resource = entry.resource;
+    iframe.dataset.layer = entry.layer;
+    iframe.dataset.focusOwner = focusOwner && entry.resource === focusOwner ? "true" : "false";
+    iframe.dataset.privacyHidden = hiddenFrames.has(entry.resource) ? "true" : "false";
+    iframe.style.zIndex = String(entry.zIndex);
+    iframe.setAttribute("referrerpolicy", "no-referrer");
+    iframe.setAttribute("allow", "autoplay");
+    if (entry.ownOrigin) {
+      // The page keeps its own origin (its own storage); that origin is not this shell's, so
+      // the page still cannot reach this shell, chrome.webview or another resource's page.
+      iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-same-origin");
+    } else {
+      // Opaque origin: no access to this shell, chrome.webview, sibling frames or storage.
+      iframe.setAttribute("sandbox", "allow-scripts allow-forms");
+    }
+    iframe.addEventListener("load", function () {
+      onFrameLoaded(entry);
+    });
+    entry.iframe = iframe;
+    return iframe;
+  }
+
+  function startLoad(entry) {
+    const root = getRoot();
+    if (!root || frames.get(entry.resource) !== entry) {
       return;
     }
-    if (!url.startsWith(ORIGIN + "/")) {
+    entry.state = "loading";
+    entry.loaded = false;
+    entry.loadStarted = now();
+    loadingCount += 1;
+    if (entry.slotTimer) {
+      window.clearTimeout(entry.slotTimer);
+    }
+    entry.slotTimer = window.setTimeout(function () {
+      entry.slotTimer = null;
+      if (entry.state === "loading") {
+        entry.state = "slow";
+        loadingCount = Math.max(0, loadingCount - 1);
+        reportFrame(entry, "slow");
+        pumpLoads();
+      }
+    }, LOAD_SLOT_TIMEOUT_MS);
+    const iframe = entry.iframe || createFrameElement(entry);
+    iframe.src = frameSrc(entry);
+    if (!iframe.parentElement) {
+      root.appendChild(iframe);
+    }
+    reportFrame(entry, "loading");
+  }
+
+  function onFrameLoaded(entry) {
+    if (frames.get(entry.resource) !== entry) {
+      return;
+    }
+    if (entry.state !== "loading" && entry.state !== "slow") {
+      // The page navigated itself; it is still this resource's page.
+      return;
+    }
+    if (entry.slotTimer) {
+      window.clearTimeout(entry.slotTimer);
+      entry.slotTimer = null;
+    }
+    if (entry.state === "loading") {
+      loadingCount = Math.max(0, loadingCount - 1);
+    }
+    entry.state = "loaded";
+    entry.loaded = true;
+    entry.loads += 1;
+    const pending = entry.queue;
+    entry.queue = [];
+    entry.queueBytes = 0;
+    pending.forEach(function (item) {
+      deliverToFrame(entry, item.data);
+    });
+    reportFrame(entry, "loaded", { flushed: pending.length });
+    pumpLoads();
+  }
+
+  function pumpLoads() {
+    while (loadingCount < MAX_CONCURRENT_LOADS && loadQueue.length > 0) {
+      const entry = loadQueue.shift();
+      if (entry && entry.state === "queued" && frames.get(entry.resource) === entry) {
+        startLoad(entry);
+      }
+    }
+  }
+
+  function queueLoad(entry, first) {
+    entry.state = "queued";
+    const at = loadQueue.indexOf(entry);
+    if (at >= 0) {
+      loadQueue.splice(at, 1);
+    }
+    if (first) {
+      loadQueue.unshift(entry);
+    } else {
+      loadQueue.push(entry);
+    }
+    reportFrame(entry, "queued", { position: first ? 0 : loadQueue.length - 1 });
+    pumpLoads();
+  }
+
+  function prioritizeLoad(entry) {
+    if (entry.state === "queued") {
+      queueLoad(entry, true);
+    }
+  }
+
+  function dropPendingReplies(key) {
+    pendingReplies.forEach(function (route, hostReqId) {
+      if (route.key === key) {
+        pendingReplies.delete(hostReqId);
+      }
+    });
+  }
+
+  function mountFrame(resource, url, layer, zIndex) {
+    if (typeof resource !== "string" || !RESOURCE_NAME.test(resource) || typeof url !== "string") {
+      return;
+    }
+    const origin = pageOrigin(url);
+    if (!origin) {
       return;
     }
     const root = getRoot();
@@ -179,51 +400,39 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (existing) {
       existing.layer = String(layer || "modal");
       existing.zIndex = Number(zIndex || 300);
-      existing.url = url;
-      existing.iframe.style.zIndex = String(existing.zIndex);
-      if (existing.iframe.src !== url) {
-        existing.iframe.src = url;
+      if (existing.iframe) {
+        existing.iframe.style.zIndex = String(existing.zIndex);
+        existing.iframe.dataset.layer = existing.layer;
       }
-      return;
+      if (existing.url !== url) {
+        // Another page (or origin) for the same resource: start it over.
+        unmountFrame(resource);
+      } else {
+        return;
+      }
     }
-    if (frames.size >= MAX_FRAMES) {
-      return;
-    }
-    const iframe = document.createElement("iframe");
-    iframe.className = "nui-frame";
-    iframe.dataset.resource = resource;
-    iframe.dataset.layer = String(layer || "modal");
-    iframe.dataset.focusOwner = focusOwner && resource === focusOwner ? "true" : "false";
-    iframe.dataset.privacyHidden = hiddenFrames.has(resource) ? "true" : "false";
-    iframe.style.zIndex = String(Number(zIndex || 300));
-    iframe.setAttribute("referrerpolicy", "no-referrer");
-    iframe.setAttribute("allow", "");
-    // Opaque origin per frame: no access to this shell, chrome.webview, sibling frames or storage.
-    iframe.setAttribute("sandbox", "allow-scripts allow-forms");
     const entry = {
-      iframe: iframe,
+      resource: resource,
       url: url,
+      origin: origin,
+      ownOrigin: origin !== ORIGIN,
       layer: String(layer || "modal"),
       zIndex: Number(zIndex || 300),
       rev: 0,
-      // Messages sent while the page is still loading (e.g. from the resource's start event)
-      // would reach the blank initial document and be lost: hold them until it has loaded.
+      iframe: null,
+      state: "queued",
+      // Messages sent before the page has loaded (e.g. from the resource's start event) would
+      // reach the blank initial document and be lost: hold them until it has loaded.
       loaded: false,
+      loads: 0,
+      loadStarted: 0,
+      slotTimer: null,
       queue: [],
       queueBytes: 0,
+      dropped: 0,
     };
-    iframe.addEventListener("load", function () {
-      entry.loaded = true;
-      const pending = entry.queue;
-      entry.queue = [];
-      entry.queueBytes = 0;
-      pending.forEach(function (item) {
-        deliverToFrame(entry, item.data);
-      });
-    });
-    iframe.src = url;
-    root.appendChild(iframe);
     frames.set(resource, entry);
+    queueLoad(entry, entry.layer === "loading" || resource === focusOwner);
   }
 
   function unmountFrame(resource) {
@@ -231,16 +440,34 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (!entry) {
       return;
     }
+    if (entry.slotTimer) {
+      window.clearTimeout(entry.slotTimer);
+      entry.slotTimer = null;
+    }
+    if (entry.state === "loading") {
+      loadingCount = Math.max(0, loadingCount - 1);
+    }
+    entry.state = "unloaded";
+    const at = loadQueue.indexOf(entry);
+    if (at >= 0) {
+      loadQueue.splice(at, 1);
+    }
     entry.queue = [];
     entry.queueBytes = 0;
-    if (entry.iframe && entry.iframe.parentElement) {
-      entry.iframe.parentElement.removeChild(entry.iframe);
+    if (entry.iframe) {
+      // Blank the document first so its timers and sounds stop at once.
+      entry.iframe.src = "about:blank";
+      if (entry.iframe.parentElement) {
+        entry.iframe.parentElement.removeChild(entry.iframe);
+      }
+      entry.iframe = null;
     }
     frames.delete(resource);
-    hiddenFrames.delete(resource);
+    dropPendingReplies("f:" + resource);
     if (focusOwner === resource) {
       applyFocusState(false, false, "");
     }
+    pumpLoads();
   }
 
   function setFrameHidden(resource, hidden) {
@@ -267,10 +494,17 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (!entry) {
       return;
     }
-    const base = entry.url.split("?")[0];
     entry.rev = Number(rev || entry.rev + 1);
     entry.loaded = false;
-    entry.iframe.src = base + "?rev=" + String(entry.rev);
+    dropPendingReplies("f:" + resource);
+    if (entry.state === "loading") {
+      entry.loadStarted = now();
+      if (entry.iframe) {
+        entry.iframe.src = frameSrc(entry);
+      }
+      return;
+    }
+    queueLoad(entry, true);
   }
 
   function estimatePayloadBytes(data) {
@@ -298,7 +532,16 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
   // through a CSS matrix3d (a 2D sprite rectangle, or a quad in the world projected on screen).
   const duis = new Map();
   const hiddenDuis = new Set();
-  const MAX_DUIS = 32;
+
+  function resourceOfUrl(url) {
+    try {
+      const parts = new URL(url).pathname.split("/").filter(Boolean);
+      const name = parts.length > 0 ? decodeURIComponent(parts[0]) : "";
+      return RESOURCE_NAME.test(name) ? name : "";
+    } catch (_err) {
+      return "";
+    }
+  }
 
   function applyDuiTransform(entry) {
     if (!entry.rawMatrix) {
@@ -345,7 +588,7 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (!Number.isFinite(id) || typeof url !== "string" || !url.startsWith(ORIGIN + "/")) {
       return;
     }
-    if (duis.has(id) || duis.size >= MAX_DUIS) {
+    if (duis.has(id)) {
       return;
     }
     const root = getRoot();
@@ -365,9 +608,13 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     const entry = {
       iframe: iframe,
       url: url,
+      resource: resourceOfUrl(url),
+      origin: "null",
+      ownOrigin: false,
       loaded: false,
       queue: [],
       queueBytes: 0,
+      dropped: 0,
       rawMatrix: null,
       placed: "",
       shown: false,
@@ -394,10 +641,12 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (!entry) {
       return;
     }
+    entry.iframe.src = "about:blank";
     if (entry.iframe.parentElement) {
       entry.iframe.parentElement.removeChild(entry.iframe);
     }
     duis.delete(id);
+    dropPendingReplies("d:" + String(id));
   }
 
   function setDuiUrl(id, url) {
@@ -407,6 +656,8 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     }
     entry.loaded = false;
     entry.url = url;
+    entry.resource = resourceOfUrl(url);
+    dropPendingReplies("d:" + String(Number(id)));
     entry.iframe.src = url;
   }
 
@@ -439,6 +690,31 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     }
   }
 
+  // Mouse input for a DUI page (`SendDuiMouseMove` and friends). The page's own frame turns it
+  // into pointer, mouse and wheel events at that point (see the document-created script).
+  function duiInput(id, input) {
+    const entry = duis.get(Number(id));
+    if (!entry || !entry.loaded || !entry.iframe.contentWindow || !input) {
+      return;
+    }
+    const kind = String(input.kind || "");
+    if (kind !== "move" && kind !== "down" && kind !== "up" && kind !== "wheel") {
+      return;
+    }
+    entry.iframe.contentWindow.postMessage(
+      {
+        __amDuiInput: true,
+        kind: kind,
+        x: Number(input.x) || 0,
+        y: Number(input.y) || 0,
+        button: Number(input.button) || 0,
+        dx: Number(input.dx) || 0,
+        dy: Number(input.dy) || 0,
+      },
+      "*"
+    );
+  }
+
   window.addEventListener("resize", function () {
     duis.forEach(function (entry) {
       if (entry.rawMatrix) {
@@ -447,19 +723,38 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     });
   });
 
-  // Resource frames are sandboxed (opaque origin), so "*" is the only target origin that reaches
-  // them. The recipient is pinned by the mounted iframe's contentWindow, not by origin.
+  // A page on its own origin only ever receives messages addressed to exactly that origin; an
+  // opaque (sandboxed, shared-host) page is reachable only with "*" and is pinned by its window.
+  function postToPage(entry, data) {
+    if (!entry.iframe || !entry.iframe.contentWindow) {
+      return;
+    }
+    if (entry.ownOrigin) {
+      entry.iframe.contentWindow.postMessage(data, entry.origin);
+    } else {
+      entry.iframe.contentWindow.postMessage(data, "*");
+    }
+  }
+
   function deliverToFrame(entry, data) {
     if (!entry.loaded) {
       const isReply = Boolean(data && typeof data === "object" && data.__nuiReply === true);
       const bytes = estimatePayloadBytes(data);
-      const key = visualCoalesceKey(data);
-      if (key) {
-        for (let i = entry.queue.length - 1; i >= 0; i -= 1) {
-          if (entry.queue[i].key === key) {
-            entry.queueBytes = Math.max(0, entry.queueBytes - entry.queue[i].bytes);
-            entry.queue.splice(i, 1);
-            break;
+      // Over the cap, the oldest message of the same type gives way first (then the oldest of
+      // any type); below it, every message is kept and delivered in order.
+      if (
+        entry.queue.length >= MAX_FRAME_QUEUE ||
+        entry.queueBytes + bytes > MAX_FRAME_QUEUE_BYTES
+      ) {
+        const key = visualCoalesceKey(data);
+        if (key) {
+          for (let i = 0; i < entry.queue.length; i += 1) {
+            if (entry.queue[i].key === key) {
+              entry.queueBytes = Math.max(0, entry.queueBytes - entry.queue[i].bytes);
+              entry.queue.splice(i, 1);
+              entry.dropped += 1;
+              break;
+            }
           }
         }
       }
@@ -476,24 +771,24 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
         }
         if (evictIdx < 0) {
           if (!isReply) {
+            entry.dropped += 1;
             return;
           }
           break;
         }
         entry.queueBytes = Math.max(0, entry.queueBytes - entry.queue[evictIdx].bytes);
         entry.queue.splice(evictIdx, 1);
+        entry.dropped += 1;
       }
-      entry.queue.push({ data: data, bytes: bytes, key: key, isReply: isReply });
+      entry.queue.push({ data: data, bytes: bytes, key: visualCoalesceKey(data), isReply: isReply });
       entry.queueBytes += bytes;
       return;
     }
-    if (entry.iframe && entry.iframe.contentWindow) {
-      entry.iframe.contentWindow.postMessage(data, "*");
-    }
+    postToPage(entry, data);
   }
 
   function forwardToFrame(resource, data) {
-    if (resource && frames.has(resource)) {
+    if (resource) {
       const entry = frames.get(resource);
       if (entry) {
         deliverToFrame(entry, data);
@@ -507,6 +802,19 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     });
   }
 
+  function entryForKey(key) {
+    if (typeof key !== "string") {
+      return null;
+    }
+    if (key.startsWith("f:")) {
+      return frames.get(key.slice(2)) || null;
+    }
+    if (key.startsWith("d:")) {
+      return duis.get(Number(key.slice(2))) || null;
+    }
+    return null;
+  }
+
   // Resource payloads arrive as a JSON string so they can never alter the envelope itself.
   function parseDataJson(raw) {
     if (typeof raw !== "string") {
@@ -517,6 +825,39 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     } catch (_err) {
       return { ok: false, value: null };
     }
+  }
+
+  function deliverReply(msg) {
+    const hostReqId = Number(msg.reqId);
+    const route = pendingReplies.get(hostReqId);
+    if (!route) {
+      return;
+    }
+    pendingReplies.delete(hostReqId);
+    const entry = entryForKey(route.key);
+    if (!entry) {
+      return;
+    }
+    const status = Number(msg.status || 0);
+    if (status >= 400) {
+      // Refused (strict mode or no such callback): a non-ok response with an empty body.
+      deliverToFrame(entry, {
+        __nuiReply: true,
+        reqId: route.reqId,
+        ok: false,
+        status: status,
+        empty: true,
+        data: null,
+      });
+      return;
+    }
+    const parsed = parseDataJson(msg.dataJson);
+    deliverToFrame(entry, {
+      __nuiReply: true,
+      reqId: route.reqId,
+      ok: Boolean(msg.ok) && parsed.ok,
+      data: parsed.ok ? parsed.value : null,
+    });
   }
 
   function handleNativeMessage(msg) {
@@ -543,16 +884,9 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
         }
         break;
       }
-      case "__host:reply": {
-        const parsed = parseDataJson(msg.dataJson);
-        forwardToFrame(msg.resource, {
-          __nuiReply: true,
-          reqId: msg.reqId,
-          ok: Boolean(msg.ok) && parsed.ok,
-          data: parsed.ok ? parsed.value : null,
-        });
+      case "__host:reply":
+        deliverReply(msg);
         break;
-      }
       case "__host:setFocus":
         applyFocusState(Boolean(msg.hasFocus), Boolean(msg.hasCursor), msg.focusOwner || "");
         break;
@@ -579,10 +913,41 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
         }
         break;
       }
+      case "__host:duiInput":
+        duiInput(msg.id, msg.input);
+        break;
+      case "__host:stats":
+        postStats();
+        break;
       default:
         forwardToFrame(msg.resource || "", msg);
         break;
     }
+  }
+
+  function postStats() {
+    let loaded = 0;
+    let queuedMessages = 0;
+    let dropped = 0;
+    frames.forEach(function (entry) {
+      if (entry.state === "loaded") {
+        loaded += 1;
+      }
+      queuedMessages += entry.queue.length;
+      dropped += entry.dropped;
+    });
+    postToNative({
+      __nuiShellStats: true,
+      frames: frames.size,
+      loaded: loaded,
+      loading: loadingCount,
+      waiting: loadQueue.length,
+      queuedMessages: queuedMessages,
+      droppedMessages: dropped,
+      pendingReplies: pendingReplies.size,
+      duis: duis.size,
+      generation: shellGeneration,
+    });
   }
 
   if (window.chrome && window.chrome.webview) {
@@ -607,19 +972,45 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     }
   }
 
-  window.addEventListener("message", function (event) {
-    // Sandboxed resource frames always post from the opaque origin "null"; the sender is then
-    // identified only by which mounted iframe window posted the message.
-    if (event.origin !== "null") {
-      return;
-    }
-    let senderResource = "";
-    frames.forEach(function (entry, res) {
-      if (entry.iframe && entry.iframe.contentWindow === event.source) {
-        senderResource = res;
+  window.setInterval(function () {
+    const cutoff = Date.now() - PENDING_REPLY_TTL_MS;
+    pendingReplies.forEach(function (route, hostReqId) {
+      if (route.at < cutoff) {
+        pendingReplies.delete(hostReqId);
       }
     });
-    if (!senderResource) {
+  }, 10000);
+
+  // The page that posted a message: the frame or DUI whose window it is, and only from that
+  // page's own origin ("null" for an opaque page). Anything else is ignored.
+  function findSender(event) {
+    let found = null;
+    frames.forEach(function (entry, res) {
+      if (!found && entry.iframe && entry.iframe.contentWindow === event.source) {
+        const expected = entry.ownOrigin ? entry.origin : "null";
+        if (event.origin === expected) {
+          found = { key: "f:" + res, resource: res };
+        }
+      }
+    });
+    if (!found) {
+      duis.forEach(function (entry, id) {
+        if (!found && entry.iframe && entry.iframe.contentWindow === event.source) {
+          if (event.origin === "null" && entry.resource) {
+            found = { key: "d:" + String(id), resource: entry.resource };
+          }
+        }
+      });
+    }
+    return found;
+  }
+
+  window.addEventListener("message", function (event) {
+    if (event.source === window || event.origin === ORIGIN) {
+      return;
+    }
+    const sender = findSender(event);
+    if (!sender) {
       return;
     }
     let msg = event.data;
@@ -633,14 +1024,219 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     if (!msg || typeof msg !== "object" || typeof msg.callback !== "string") {
       return;
     }
+    const target =
+      typeof msg.target === "string" && RESOURCE_NAME.test(msg.target) ? msg.target : "";
+    const pageReqId = Number(msg.reqId || 0);
+    if (pendingReplies.size >= MAX_PENDING_REPLIES) {
+      const entry = entryForKey(sender.key);
+      if (entry) {
+        deliverToFrame(entry, {
+          __nuiReply: true,
+          reqId: pageReqId,
+          ok: false,
+          status: 503,
+          empty: true,
+          data: null,
+        });
+      }
+      return;
+    }
+    const hostReqId = nextHostReqId;
+    nextHostReqId += 1;
+    pendingReplies.set(hostReqId, { key: sender.key, reqId: pageReqId, at: Date.now() });
     postToNative({
       __nuiCallback: true,
-      resource: senderResource,
+      resource: sender.resource,
       callback: msg.callback,
-      reqId: Number(msg.reqId || 0),
+      reqId: hostReqId,
+      target: target,
       payload: msg.payload !== undefined ? msg.payload : {},
     });
   });
+})();
+"#;
+
+/// Script run in every page frame before the page's own scripts (WebView2
+/// `AddScriptToExecuteOnDocumentCreated` covers child frames): turns DUI mouse input from the
+/// host shell (`SendDuiMouseMove` and friends) into pointer, mouse and wheel events at that point
+/// of the page, and turns cookies off on the per-resource page origins (they could otherwise be
+/// shared between resources through the parent domain; storage is per origin and stays private).
+pub const FRAME_DOCUMENT_INIT_SCRIPT: &str = r#"(function () {
+  "use strict";
+  if (window.top === window) {
+    return;
+  }
+  var SHELL = "https://americasm-nui.local";
+  var SUFFIX = ".americasm-nui.local";
+  var host = String((window.location && window.location.hostname) || "");
+  if (host.length > SUFFIX.length && host.slice(host.length - SUFFIX.length) === SUFFIX) {
+    // Resource pages share one site; cookies (unlike storage) could be shared between them
+    // through the parent domain, so they are off. Use localStorage instead.
+    try {
+      Object.defineProperty(Document.prototype, "cookie", {
+        configurable: false,
+        get: function () {
+          return "";
+        },
+        set: function () {},
+      });
+    } catch (_err) {}
+    try {
+      Object.defineProperty(window, "cookieStore", {
+        configurable: false,
+        value: undefined,
+      });
+    } catch (_err) {}
+  }
+  var pointer = { x: 0, y: 0, buttons: 0, over: null, down: null };
+  var BUTTON_BITS = [1, 4, 2];
+  function at() {
+    var el = document.elementFromPoint(pointer.x, pointer.y);
+    return el || document.body || document.documentElement;
+  }
+  function init(extra) {
+    var o = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: pointer.x,
+      clientY: pointer.y,
+      screenX: pointer.x,
+      screenY: pointer.y,
+      buttons: pointer.buttons,
+      button: 0,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+    };
+    if (extra) {
+      for (var k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) {
+          o[k] = extra[k];
+        }
+      }
+    }
+    return o;
+  }
+  function fire(el, type, extra) {
+    if (!el) {
+      return true;
+    }
+    var ev;
+    if (type.indexOf("pointer") === 0 && typeof PointerEvent === "function") {
+      ev = new PointerEvent(type, init(extra));
+    } else if (type === "wheel" && typeof WheelEvent === "function") {
+      ev = new WheelEvent(type, init(extra));
+    } else {
+      ev = new MouseEvent(type, init(extra));
+    }
+    return el.dispatchEvent(ev);
+  }
+  function hover(el) {
+    if (el === pointer.over) {
+      return;
+    }
+    var old = pointer.over;
+    if (old) {
+      fire(old, "pointerout", { relatedTarget: el });
+      fire(old, "mouseout", { relatedTarget: el });
+      fire(old, "pointerleave", { bubbles: false, relatedTarget: el });
+      fire(old, "mouseleave", { bubbles: false, relatedTarget: el });
+    }
+    pointer.over = el;
+    if (el) {
+      fire(el, "pointerover", { relatedTarget: old });
+      fire(el, "mouseover", { relatedTarget: old });
+      fire(el, "pointerenter", { bubbles: false, relatedTarget: old });
+      fire(el, "mouseenter", { bubbles: false, relatedTarget: old });
+    }
+  }
+  function focusable(el) {
+    var node = el;
+    while (node && node !== document.body) {
+      if (typeof node.focus === "function" && (node.tabIndex >= 0 || node.isContentEditable)) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+  function scrollable(el, dx, dy) {
+    var node = el;
+    while (node && node !== document.documentElement) {
+      var style = window.getComputedStyle(node);
+      var canY = dy !== 0 && node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(style.overflowY);
+      var canX = dx !== 0 && node.scrollWidth > node.clientWidth && /(auto|scroll)/.test(style.overflowX);
+      if (canY || canX) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  window.addEventListener(
+    "message",
+    function (event) {
+      var d = event.data;
+      if (!d || typeof d !== "object" || d.__amDuiInput !== true) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      if (event.source !== window.parent || event.origin !== SHELL) {
+        return;
+      }
+      var button = d.button === 1 || d.button === 2 ? d.button : 0;
+      if (d.kind === "move") {
+        pointer.x = Number(d.x) || 0;
+        pointer.y = Number(d.y) || 0;
+        var el = at();
+        hover(el);
+        fire(el, "pointermove");
+        fire(el, "mousemove");
+      } else if (d.kind === "down") {
+        pointer.buttons |= BUTTON_BITS[button];
+        var target = at();
+        pointer.down = target;
+        fire(target, "pointerdown", { button: button });
+        if (fire(target, "mousedown", { button: button }) && button === 0) {
+          var f = focusable(target);
+          if (f) {
+            f.focus();
+          } else if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+          }
+        }
+      } else if (d.kind === "up") {
+        pointer.buttons &= ~BUTTON_BITS[button];
+        var upTarget = at();
+        fire(upTarget, "pointerup", { button: button });
+        fire(upTarget, "mouseup", { button: button });
+        var down = pointer.down;
+        pointer.down = null;
+        if (down && (down === upTarget || down.contains(upTarget) || upTarget.contains(down))) {
+          if (button === 0) {
+            fire(upTarget, "click", { button: 0, detail: 1 });
+          } else if (button === 2) {
+            fire(upTarget, "contextmenu", { button: 2 });
+          } else {
+            fire(upTarget, "auxclick", { button: 1 });
+          }
+        }
+      } else if (d.kind === "wheel") {
+        var dx = Number(d.dx) || 0;
+        var dy = Number(d.dy) || 0;
+        var wheelTarget = at();
+        if (fire(wheelTarget, "wheel", { deltaX: dx, deltaY: dy, deltaMode: 0 })) {
+          var s = scrollable(wheelTarget, dx, dy);
+          if (s && typeof s.scrollBy === "function") {
+            s.scrollBy(dx, dy);
+          }
+        }
+      }
+    },
+    true
+  );
 })();
 "#;
 

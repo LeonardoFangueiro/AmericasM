@@ -68,7 +68,10 @@ Developer mode is on when either is true:
 | `devmode` | Says whether developer mode is on. |
 | `strlist [filter]` | Developer. Every streamed asset a resource mounted, and the files the game registered. |
 | `strmem [filter]` | Developer. Streamed assets by size, with a total per resource. |
-| `nui_devtools` | Developer. Opens the WebView2 dev tools of the page browser. |
+| `nui_devtools [1\|0\|true\|false]` | Developer. Opens the page browser's dev tools (with no argument: on), or closes them. |
+| `nui_list` | Every resource page: origin, layer, load stage, load time, messages, callbacks and focus. |
+| `nui_stats` | Page counters, the browser's process count, memory and CPU time. |
+| `nui_reload <resource>` | Developer. Reloads one resource's page (a lazy page loads now). |
 | `devhud [on\|off]` | Position, heading and nearby player counts. |
 | `netdump [start\|stop]` | Records anonymised network frames. |
 | `capture` | Logs every nearby player and car this client holds. |

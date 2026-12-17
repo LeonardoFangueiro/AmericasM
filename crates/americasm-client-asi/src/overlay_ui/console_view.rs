@@ -117,6 +117,8 @@ pub(super) const MENUS: &[(&str, &[MenuItem])] = &[
             cmd("Streamed assets", "strlist", true),
             cmd("Streamed asset sizes", "strmem", true),
             cmd("Page dev tools", "nui_devtools", true),
+            cmd("Resource pages", "nui_list", false),
+            cmd("Page stats", "nui_stats", false),
         ],
     ),
     (

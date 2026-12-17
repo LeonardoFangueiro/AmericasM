@@ -1108,12 +1108,20 @@ declare function DecorSetTime(this: void, entity0: AmericasmEntity, p1: number, 
 declare function DecrementEntityCounter(this: void, entity0: AmericasmEntity): void;
 /** Native 0x7A0E80085CEDF5EC. */
 declare function DeleteAllTrains(this: void): void;
+/** Native 0x42E65B68B32C7387. */
+declare function DeleteEntity(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0x9551F511A302F0F2. */
 declare function DeleteIncident(this: void, p0: number): void;
+/** Native 0x78DD3D9C6CE6EBD9. */
+declare function DeleteObject(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
+/** Native 0x066C9A3A33F10EBF. */
+declare function DeletePed(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0xB2A0083F03883A4B. */
 declare function DeletePerschar(this: void, entity0: AmericasmEntity): void;
 /** Native 0xAA26284BA753E8C5. */
 declare function DeletePropSet(this: void, entity0: AmericasmEntity, p1: boolean, p2: boolean): void;
+/** Native 0x73B58F071DF56F62. */
+declare function DeleteVehicle(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0xA3B9C5ACBC079810. */
 declare function DeleteVolume(this: void, p0: number): void;
 /** Native 0x2802AEBAB1981F49. */
@@ -3278,6 +3286,8 @@ declare function SetEntityAlpha(this: void, entity0: AmericasmEntity, p1: number
 declare function SetEntityAngularVelocity(this: void, entity0: AmericasmEntity, x1: number, y1: number, z1: number): void;
 /** Native 0xF7D1A79123E63D77. */
 declare function SetEntityAsMissionEntity(this: void, entity0: AmericasmEntity, p1: boolean, p2: boolean): void;
+/** Native 0xE9D4698BB68E2D07. */
+declare function SetEntityAsNoLongerNeeded(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0x46F179E0F2F92ADD. */
 declare function SetEntityCanBeDamaged(this: void, entity0: AmericasmEntity, p1: boolean): void;
 /** Native 0x79B61FEAF10E504E. */
@@ -3464,6 +3474,8 @@ declare function SetNextDesiredMoveState(this: void, entity0: AmericasmEntity, p
 declare function SetNoLoadingScreen(this: void, p0: boolean): void;
 /** Native 0x34C22E2DB27629F8. */
 declare function SetObjectAllowLowLodBuoyancy(this: void, entity0: AmericasmEntity, p1: boolean): void;
+/** Native 0xA45A5C19C51DD214. */
+declare function SetObjectAsNoLongerNeeded(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0xE809A77600466002. */
 declare function SetObjectBreakScale(this: void, entity0: AmericasmEntity, p1: number): void;
 /** Native 0x2324453AD86839CC. */
@@ -3520,6 +3532,8 @@ declare function SetPedAmmoByType(this: void, entity0: AmericasmEntity, hash1: n
 declare function SetPedAsGroupLeader(this: void, entity0: AmericasmEntity, entity1: AmericasmEntity, p2: boolean): void;
 /** Native 0x9A24CE4A60CB7F01. */
 declare function SetPedAsGroupMember(this: void, entity0: AmericasmEntity, entity1: AmericasmEntity): void;
+/** Native 0xC9AB631CDA6A22BD. */
+declare function SetPedAsNoLongerNeeded(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0xE734F08A346BFE06. */
 declare function SetPedBlackboardBool(this: void, entity0: AmericasmEntity, p1: number, p2: boolean, p3: number): void;
 /** Native 0xB0141D42BC83F724. */
@@ -3882,6 +3896,8 @@ declare function SetVehicleAlarm(this: void, entity0: AmericasmEntity, p1: boole
 declare function SetVehicleAllowHomingMissleLockon(this: void, entity0: AmericasmEntity, p1: boolean): void;
 /** Native 0x330984446DA4D737. */
 declare function SetVehicleAllowHomingMissleLockonSynced(this: void, entity0: AmericasmEntity, p1: boolean): void;
+/** Native 0xBE729DC69D64058B. */
+declare function SetVehicleAsNoLongerNeeded(this: void, entity0: AmericasmEntity): AmericasmEntityHandle;
 /** Native 0xE326BD21AFECAB6A. */
 declare function SetVehicleAutomaticallyAttaches(this: void, entity0: AmericasmEntity, p1: boolean, p2: boolean): void;
 /** Native 0x0D73985FAA33551B. */

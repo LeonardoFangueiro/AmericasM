@@ -1,0 +1,177 @@
+//! Scheduling, acknowledging or cancelling a persistent task writes to the scheduler's SQLite
+//! store. That time is I/O, like the other database natives, and must not count against the
+//! script's CPU budget: on a slow disk a resource that schedules a task while loading went over
+//! the 20 ms load budget and failed to start (`f12_and_f13_...` failed on the Windows CI runner).
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use americasm_resources::ResourceBundle;
+use americasm_script_lua::sandbox::LuaSandboxConfig;
+use americasm_script_lua::{LuaScriptRuntime, MAX_DB_CALLS_PER_TURN};
+use americasm_scripting::{
+    InMemoryHostApi, JobInspectionView, PersistentJob, PersistentScheduler, PersistentTaskBridge,
+    ScheduleJobRequest, ScriptError, ScriptRuntime, ScriptSide, ScriptValue,
+};
+
+/// An in-memory scheduler whose writes take as long as a slow disk.
+struct SlowStore {
+    inner: Mutex<PersistentScheduler>,
+    write_delay: Duration,
+}
+
+impl PersistentTaskBridge for SlowStore {
+    fn now_utc_ms(&self) -> u64 {
+        1_000
+    }
+
+    fn schedule_job(&self, req: ScheduleJobRequest) -> Result<PersistentJob, ScriptError> {
+        std::thread::sleep(self.write_delay);
+        self.inner.lock().unwrap().schedule_job(req, 1_000)
+    }
+
+    fn ack_job(
+        &self,
+        _owner_resource: &str,
+        _dispatch_id: u64,
+        _ok: bool,
+        _error_msg: Option<&str>,
+    ) -> Result<bool, ScriptError> {
+        std::thread::sleep(self.write_delay);
+        Ok(false)
+    }
+
+    fn cancel_job(
+        &self,
+        owner_resource: &str,
+        job_name: &str,
+        reason: &str,
+    ) -> Result<bool, ScriptError> {
+        std::thread::sleep(self.write_delay);
+        self.inner
+            .lock()
+            .unwrap()
+            .cancel_job(owner_resource, job_name, reason, 1_000)
+    }
+
+    fn get_job(
+        &self,
+        owner_resource: &str,
+        job_name: &str,
+    ) -> Result<Option<JobInspectionView>, ScriptError> {
+        Ok(self
+            .inner
+            .lock()
+            .unwrap()
+            .get_job_view(owner_resource, job_name))
+    }
+
+    fn list_jobs(&self, owner_resource: &str) -> Result<Vec<JobInspectionView>, ScriptError> {
+        Ok(self
+            .inner
+            .lock()
+            .unwrap()
+            .list_jobs_for_resource(owner_resource))
+    }
+
+    fn purge_resource_jobs(&self, _owner_resource: &str) -> usize {
+        0
+    }
+}
+
+fn make_resource(lua_src: &str) -> (PathBuf, ResourceBundle) {
+    let dir = std::env::temp_dir().join(format!(
+        "americasm_task_io_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let res_dir = dir.join("task-io");
+    fs::create_dir_all(&res_dir).unwrap();
+    fs::write(
+        res_dir.join("resource.toml"),
+        "[resource]\napi_version = 2\nname = \"task-io\"\nversion = \"1.0.0\"\n\n[scripts]\nserver = [\"main.lua\"]\n",
+    )
+    .unwrap();
+    fs::write(res_dir.join("main.lua"), lua_src).unwrap();
+    let bundle = ResourceBundle::load_from_dir(&res_dir).unwrap();
+    (dir, bundle)
+}
+
+#[test]
+fn slow_task_store_writes_do_not_count_as_script_cpu() {
+    // Each write takes 60 ms: three times the default 20 ms load budget and thirty times the
+    // 2 ms budget of an export call.
+    let (dir, bundle) = make_resource(
+        r#"
+SchedulePersistentTask("io.boot_job", { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { ok = true })
+exports("runJob", function(_) return true end)
+exports("cancelBoot", function() return CancelPersistentTask("io.boot_job", "test") end)
+exports("ackNothing", function() return AckPersistentTask(1, true) end)
+"#,
+    );
+    let host = InMemoryHostApi::new();
+    host.set_persistent_task_bridge(Some(Arc::new(SlowStore {
+        inner: Mutex::new(PersistentScheduler::new()),
+        write_delay: Duration::from_millis(60),
+    })));
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, LuaSandboxConfig::default());
+    rt.load_resource(&bundle, &host)
+        .expect("a slow task store write while loading must not trip the load budget");
+    rt.call_export("task-io", "cancelBoot", vec![], &host)
+        .expect("a slow cancel must not trip the export budget");
+    rt.call_export("task-io", "ackNothing", vec![], &host)
+        .expect("a slow ack must not trip the export budget");
+    assert!(!rt.is_quarantined("task-io"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_loop_of_task_store_writes_is_capped_like_db_calls() {
+    // The I/O credit is only safe because the calls are capped per turn: a loop of writes must
+    // stop at the DB call budget instead of stalling the tick while the watchdog sees no CPU.
+    let (dir, bundle) = make_resource(
+        r#"
+exports("runJob", function(_) return true end)
+exports("loop", function(n)
+    local ok = 0
+    for i = 1, n do
+        if pcall(SchedulePersistentTask, "io.loop_job", { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { i = i }) then
+            ok = ok + 1
+        end
+    end
+    return ok
+end)
+"#,
+    );
+    let host = InMemoryHostApi::new();
+    host.set_persistent_task_bridge(Some(Arc::new(SlowStore {
+        inner: Mutex::new(PersistentScheduler::new()),
+        write_delay: Duration::from_millis(5),
+    })));
+    // A wide CPU budget: the refused calls still cost a little Lua and parsing each, and this
+    // test is about the call cap, not the CPU watchdog.
+    let mut rt = LuaScriptRuntime::new(
+        ScriptSide::Server,
+        LuaSandboxConfig {
+            hard_budget_us: 200_000,
+            ..LuaSandboxConfig::default()
+        },
+    );
+    rt.load_resource(&bundle, &host).unwrap();
+    let started = std::time::Instant::now();
+    let done = rt
+        .call_export("task-io", "loop", vec![ScriptValue::Int(200)], &host)
+        .unwrap();
+    assert_eq!(done, ScriptValue::Int(MAX_DB_CALLS_PER_TURN as i64));
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "200 writes of 5 ms must not all run in one call ({:?})",
+        started.elapsed()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

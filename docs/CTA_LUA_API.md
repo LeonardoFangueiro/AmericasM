@@ -925,7 +925,7 @@ Shows a DUI texture for this tick as a 2D sprite: centre and size in 0..1 of the
 | `heading` | `number?` | Rotation in degrees. |
 
 ```lua
-DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0, 255, 255, 255, 255)
+DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0)
 ```
 
 ### `SetDuiWorldQuad(dui: integer, x1, y1, z1 ... x4, y4, z4: number) -> boolean` (`client`)
@@ -1243,7 +1243,7 @@ Makes this frame's later text and boxes offsets from a world point (drawn where 
 | `z` | `number` | World Z. |
 
 ```lua
-SetDrawOrigin(c.x, c.y, c.z + 1.0, 0)
+SetDrawOrigin(c.x, c.y, c.z + 1.0)
 SetTextCentre(true)
 BeginTextCommandDisplayText('STRING')
 AddTextComponentString('Hello')

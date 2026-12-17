@@ -60,6 +60,7 @@ pub const BUILTIN_EVENTS: &[BuiltinEvent] = &[
     ev("playerConnecting", Server, true, &[("name", "string"), ("setKickReason", "fun(reason: string)"), ("deferrals", "table")], "A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id."),
     ev("playerJoining", Server, false, &[("source", "integer"), ("name", "string")], "A player has fully joined."),
     ev("playerDropped", Server, false, &[("source", "integer"), ("reason", "string")], "A player left or was kicked."),
+    ev("onNetEventRateLimited", Server, false, &[("player", "integer"), ("eventName", "string")], "A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event."),
     ev("playerDied", Server, false, &[("victimId", "integer"), ("killerId", "integer"), ("weaponHash", "integer"), ("x", "number"), ("y", "number"), ("z", "number")], "The server confirmed a player death."),
     ev("OnWeaponDamage", Server, true, &[("attacker", "integer"), ("victim", "integer"), ("weaponHash", "integer"), ("damage", "number"), ("hitBone", "integer")], "A player hit another player. Cancel to block the damage."),
     ev("weaponDamageEvent", Server, true, &[("sender", "integer"), ("data", "table")], "`OnWeaponDamage` with its details in a table."),

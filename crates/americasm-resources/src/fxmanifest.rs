@@ -1331,6 +1331,12 @@ pub fn convert_fxmanifest(
     manifest.capabilities.kvp_shared = fx
         .last_value(&["kvp_shared"])
         .is_some_and(|v| v.eq_ignore_ascii_case("yes") || v == "true");
+    if let Some(v) = fx.last_value(&["nui_callback_strict_mode"]) {
+        let v = v.trim();
+        manifest.nui.callback_strict_mode = Some(
+            !(v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("no") || v == "0"),
+        );
+    }
     let mut files = expand_entries(&files_raw, &mut walk_cache, root_dir, &mut notes)?;
     let script_set: Vec<String> = manifest
         .scripts
@@ -1497,6 +1503,7 @@ pub fn convert_fxmanifest(
         "loadscreen_manual_shutdown",
         "kvp_shared",
         "loadscreen_cursor",
+        "nui_callback_strict_mode",
         "data_file",
         "dependency",
         "dependencies",
@@ -1655,7 +1662,11 @@ pub fn render_resource_toml(
     out.push_str(&format!("client = {}\n", toml_array(&s.client)));
 
     let n = &manifest.nui;
-    if n.page.is_some() || n.loadscreen.is_some() || !n.files.is_empty() {
+    if n.page.is_some()
+        || n.loadscreen.is_some()
+        || !n.files.is_empty()
+        || n.callback_strict_mode.is_some()
+    {
         out.push_str("\n[nui]\n");
         if let Some(page) = &n.page {
             out.push_str(&format!("page = {}\n", toml_string(page)));
@@ -1669,6 +1680,12 @@ pub fn render_resource_toml(
         }
         out.push_str(&format!("layer = {}\n", toml_string(n.layer.as_str())));
         out.push_str(&format!("cursor_allowed = {}\n", n.cursor_allowed));
+        if let Some(strict) = n.callback_strict_mode {
+            out.push_str(&format!("callback_strict_mode = {strict}\n"));
+        }
+        if n.lazy {
+            out.push_str("lazy = true\n");
+        }
         out.push_str(&format!("files = {}\n", toml_array(&n.files)));
     }
 
@@ -1798,6 +1815,33 @@ dependencies { '/server:5848', 'oxmysql' }
         );
         let data_file = m.all(&["data_file"])[0];
         assert_eq!(data_file.calls.len(), 2);
+    }
+
+    #[test]
+    fn nui_callback_strict_mode_is_read_and_written_back() {
+        let dir = std::env::temp_dir().join(format!("am_fx_nuistrict_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (value, expect) in [("'false'", Some(false)), ("'true'", Some(true))] {
+            let src = format!("fx_version 'cerulean'\ngame 'gta5'\nnui_callback_strict_mode {value}\n");
+            let fx = parse_fxmanifest(&src).unwrap();
+            let conv = convert_fxmanifest(&fx, "provider", &dir, "fxmanifest.lua".into()).unwrap();
+            assert_eq!(conv.manifest.nui.callback_strict_mode, expect);
+            assert!(
+                !conv.notes.iter().any(|n| n.contains("nui_callback_strict_mode")),
+                "the directive is known: {:?}",
+                conv.notes
+            );
+            let text = render_resource_toml(&conv.manifest, conv.runtime, &[]);
+            let back = crate::parse_resource_toml(&text).unwrap();
+            assert_eq!(back.nui.callback_strict_mode, expect);
+        }
+        // Unset: strict mode stays on (the default).
+        let fx = parse_fxmanifest("fx_version 'cerulean'\ngame 'gta5'\n").unwrap();
+        let conv = convert_fxmanifest(&fx, "consumer", &dir, "fxmanifest.lua".into()).unwrap();
+        assert_eq!(conv.manifest.nui.callback_strict_mode, None);
+        assert!(conv.manifest.nui.strict_callbacks());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

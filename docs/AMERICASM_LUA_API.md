@@ -207,9 +207,9 @@ StopAllPlayerSounds(source)
 
 ## Blips
 
-### `AddBlipForCoord(x: number, y: number, z: number, label?: string) -> integer` (`client`)
+### `AddBlipForCoord(x: number, y: number, z: number, label?: string, sprite?: integer|string, colour?: integer|string) -> integer` (`client`)
 
-Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. Optional 5th and 6th arguments set the sprite and colour as SetBlipSprite and SetBlipColour do.
+Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. The optional sprite and colour work as SetBlipSprite and SetBlipColour.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -217,6 +217,8 @@ Creates a resource-owned map blip for a place (shown on the pause map and minima
 | `y` | `number` | World Y coordinate. |
 | `z` | `number` | World Z coordinate. |
 | `label?` | `string` | Name on the map (<= 64 bytes). `BeginTextCommandSetBlipName` sets it too. |
+| `sprite?` | `integer|string` | Blip sprite, as for SetBlipSprite. |
+| `colour?` | `integer|string` | Blip colour, as for SetBlipColour. |
 
 ```lua
 local blip = AddBlipForCoord(298.5, -584.2, 43.3, 'Hospital')
@@ -476,18 +478,6 @@ Starts a blip name. Pass 'STRING' and add the text with `AddTextComponentString`
 
 ```lua
 BeginTextCommandSetBlipName('STRING')
-```
-
-### `AddTextComponentString(text: string) -> nil` (`client`)
-
-Adds text to the text command being built. `AddTextComponentSubstringPlayerName` and `AddTextComponentSubstringPlainText` are the same.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `text` | `string` | Text to add (a name is at most 64 bytes in all). |
-
-```lua
-AddTextComponentString('Garage')
 ```
 
 ### `EndTextCommandSetBlipName(blip: integer) -> boolean` (`client`)
@@ -1037,7 +1027,7 @@ Shows a DUI texture for this tick as a 2D sprite: centre and size in 0..1 of the
 | `heading` | `number?` | Rotation in degrees. |
 
 ```lua
-DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0, 255, 255, 255, 255)
+DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0)
 ```
 
 ### `SetDuiWorldQuad(dui: integer, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, x3: number, y3: number, z3: number, x4: number, y4: number, z4: number) -> boolean` (`client`)
@@ -1074,6 +1064,95 @@ Stops showing a DUI on its world quad.
 
 ```lua
 ClearDuiWorldQuad(dui)
+```
+
+### `SendDuiMouseMove(dui: integer, x: integer, y: integer) -> nil` (`client`)
+
+Moves the mouse over a DUI page of this resource, in the page's own pixels (pointer and mouse move events in the page). The DUI id or its GetDuiHandle string.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `dui` | `integer` | DUI id from CreateDui. |
+| `x` | `integer` | Page x in CSS pixels. |
+| `y` | `integer` | Page y in CSS pixels. |
+
+```lua
+SendDuiMouseMove(dui, 320, 180)
+```
+
+### `SendDuiMouseDown(dui: integer, button?: string) -> nil` (`client`)
+
+Presses a mouse button over a DUI page of this resource at the last SendDuiMouseMove position.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `dui` | `integer` | DUI id from CreateDui. |
+| `button?` | `string` | 'left' (default), 'middle' or 'right'. |
+
+```lua
+SendDuiMouseDown(dui, 'left')
+```
+
+### `SendDuiMouseUp(dui: integer, button?: string) -> nil` (`client`)
+
+Releases a mouse button over a DUI page of this resource (a down then up makes a click).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `dui` | `integer` | DUI id from CreateDui. |
+| `button?` | `string` | 'left' (default), 'middle' or 'right'. |
+
+```lua
+SendDuiMouseUp(dui, 'left')
+```
+
+### `SendDuiMouseWheel(dui: integer, deltaY: integer, deltaX?: integer) -> nil` (`client`)
+
+Scrolls the mouse wheel over a DUI page of this resource, in pixels.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `dui` | `integer` | DUI id from CreateDui. |
+| `deltaY` | `integer` | Vertical scroll in pixels (positive scrolls down). |
+| `deltaX?` | `integer` | Horizontal scroll in pixels. |
+
+```lua
+SendDuiMouseWheel(dui, 120)
+```
+
+### `DrawSpritePoly(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, x3: number, y3: number, z3: number, r: integer, g: integer, b: integer, a: integer, txd: string, name: string, u1: number, v1: number, w1: number, u2: number, v2: number, w2: number, u3: number, v3: number, w3: number) -> nil` (`client`)
+
+Draws one textured world triangle this tick. Only DUI textures for now: two triangles of the same texture whose texture coordinates together reach the four page corners show the page on that quad, projected with the live camera (the page follows the texture coordinates, so a mirrored mesh still reads the right way). Call both triangles every tick (Wait(0) loop). Drawn over the world (no depth test yet).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `x1` | `number` | Vertex 1 world X. |
+| `y1` | `number` | Vertex 1 world Y. |
+| `z1` | `number` | Vertex 1 world Z. |
+| `x2` | `number` | Vertex 2 world X. |
+| `y2` | `number` | Vertex 2 world Y. |
+| `z2` | `number` | Vertex 2 world Z. |
+| `x3` | `number` | Vertex 3 world X. |
+| `y3` | `number` | Vertex 3 world Y. |
+| `z3` | `number` | Vertex 3 world Z. |
+| `r` | `integer` | Red (ignored). |
+| `g` | `integer` | Green (ignored). |
+| `b` | `integer` | Blue (ignored). |
+| `a` | `integer` | Alpha (ignored). |
+| `txd` | `string` | Texture dictionary. |
+| `name` | `string` | Texture name. |
+| `u1` | `number` | Vertex 1 texture U (0..1). |
+| `v1` | `number` | Vertex 1 texture V (0..1). |
+| `w1` | `number` | Vertex 1 texture W (ignored). |
+| `u2` | `number` | Vertex 2 texture U (0..1). |
+| `v2` | `number` | Vertex 2 texture V (0..1). |
+| `w2` | `number` | Vertex 2 texture W (ignored). |
+| `u3` | `number` | Vertex 3 texture U (0..1). |
+| `v3` | `number` | Vertex 3 texture V (0..1). |
+| `w3` | `number` | Vertex 3 texture W (ignored). |
+
+```lua
+DrawSpritePoly(tl.x, tl.y, tl.z, tr.x, tr.y, tr.z, br.x, br.y, br.z, 255, 255, 255, 255, 'my_tv', 'screen', 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0)
 ```
 
 ## Database
@@ -1327,7 +1406,7 @@ BeginTextCommandDisplayText('STRING')
 
 ### `AddTextComponentString(text: string) -> nil` (`client`)
 
-Adds text to the current text command (also `AddTextComponentSubstringPlayerName`; `AddTextComponentSubstringTextLabel(label)` adds a label's text). At most 32 components, 1024 bytes of text.
+Adds text to the current text command: drawn text, or a blip name after `BeginTextCommandSetBlipName` (a name is at most 64 bytes in all). `AddTextComponentSubstringPlayerName`, `AddTextComponentSubstringPlainText`, `AddTextComponentSubstringWebsite` and `AddTextComponentSubstringKeyboardDisplay` are the same; `AddTextComponentSubstringTextLabel(label)` adds a label's text. At most 32 components, 1024 bytes of text.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -1454,7 +1533,7 @@ Makes this frame's later text and boxes offsets from a world point (drawn where 
 | `z` | `number` | World Z. |
 
 ```lua
-SetDrawOrigin(c.x, c.y, c.z + 1.0, 0)
+SetDrawOrigin(c.x, c.y, c.z + 1.0)
 SetTextCentre(true)
 BeginTextCommandDisplayText('STRING')
 AddTextComponentString('Hello')
@@ -2046,7 +2125,7 @@ Registers a client Lua handler invoked when this resource's sandboxed NUI page p
 | Parameter | Type | Description |
 |---|---|---|
 | `name` | `string` | Callback identifier (`[a-zA-Z0-9_:-]`, 1..=64 bytes). |
-| `handler` | `fun(data: table, cb: fun(reply: any))` | Lua handler receiving parsed JSON payload and reply callback `cb(table)`. |
+| `handler` | `fun(data: table, cb: fun(reply: any))` | Lua handler receiving the parsed JSON payload and the reply callback `cb(table)`. Call `cb` once, now or later (for example after a server reply); the page's `fetch` waits for it. If `cb` is never called, the page gets `{}` once `cb` is collected. With callback strict mode on (the default, `[nui] callback_strict_mode`), only this resource's own page can call it; other pages get HTTP 403 with an empty body. |
 
 ```lua
 RegisterNUICallback('ui:close', function(data, cb) SetNuiFocus(false, false); cb({ ok = true }) end)
@@ -2067,49 +2146,53 @@ Calls any game native by its 64-bit hash on the game's script thread and returns
 local hour = InvokeNative('0x47dc2440b1e9ddce')
 ```
 
-### `InvokeNativeFloat(hash: integer|string) -> number, ...` (`client`)
+### `InvokeNativeFloat(hash: integer|string, ...: any) -> number, ...` (`client`)
 
 InvokeNative, with the result read as a float.
 
 | Parameter | Type | Description |
 |---|---|---|
 | `hash` | `integer|string` | Native hash. |
+| `...` | `any` | The native's arguments, as for InvokeNative (at most 24). |
 
 ```lua
 local v = InvokeNativeFloat('0xb6ffecab2549fe11')
 ```
 
-### `InvokeNativeBool(hash: integer|string) -> boolean, ...` (`client`)
+### `InvokeNativeBool(hash: integer|string, ...: any) -> boolean, ...` (`client`)
 
 InvokeNative, with the result read as a boolean.
 
 | Parameter | Type | Description |
 |---|---|---|
 | `hash` | `integer|string` | Native hash. |
+| `...` | `any` | The native's arguments, as for InvokeNative (at most 24). |
 
 ```lua
 local yes = InvokeNativeBool(hash, entity)
 ```
 
-### `InvokeNativeVector(hash: integer|string) -> table, ...` (`client`)
+### `InvokeNativeVector(hash: integer|string, ...: any) -> table, ...` (`client`)
 
 InvokeNative, with the result read as a vector (two slots: x, y then z).
 
 | Parameter | Type | Description |
 |---|---|---|
 | `hash` | `integer|string` | Native hash. |
+| `...` | `any` | The native's arguments, as for InvokeNative (at most 24). |
 
 ```lua
 local pos = InvokeNativeVector(hash, entity) -- pos.x, pos.y, pos.z
 ```
 
-### `InvokeNativeString(hash: integer|string) -> string?, ...` (`client`)
+### `InvokeNativeString(hash: integer|string, ...: any) -> string?, ...` (`client`)
 
 InvokeNative, with the result read as a pointer to text (nil when unreadable).
 
 | Parameter | Type | Description |
 |---|---|---|
 | `hash` | `integer|string` | Native hash. |
+| `...` | `any` | The native's arguments, as for InvokeNative (at most 24). |
 
 ```lua
 local name = InvokeNativeString(hash, ...)
@@ -2131,10 +2214,38 @@ UiPromptSetText(p, 'Pick the lock')
 
 ### `PointerValueInt() -> table` (`client`)
 
-An out-argument for InvokeNative*: the native writes an integer there, returned after the result. PointerValueFloat and PointerValueVector work the same way.
+An out-argument for InvokeNative*: the native writes an integer there, returned after the result. See also PointerValueFloat and PointerValueVector.
 
 ```lua
 local ok, value = InvokeNativeBool(hash, PointerValueInt())
+```
+
+### `PointerValueFloat() -> table` (`client`)
+
+An out-argument for InvokeNative*: the native writes a float there, returned after the result.
+
+```lua
+local ok, z = InvokeNativeBool(hash, x, y, 1000.0, PointerValueFloat(), false)
+```
+
+### `PointerValueVector() -> table` (`client`)
+
+An out-argument for InvokeNative*: the native writes a vector there (x, y, z), returned after the result.
+
+```lua
+local ok, pos = InvokeNativeBool(hash, entity, PointerValueVector())
+```
+
+### `PointerValueHandle(handle: table?) -> table` (`client`)
+
+An entity handle passed by pointer to InvokeNative*, for natives that take an entity and may change it (DELETE_ENTITY clears it). The new handle is returned after the result. Deleting or releasing an entity the multiplayer sync shows is refused.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `handle` | `table?` | An entity handle from InvokeNativeHandle, or nil for an empty one. |
+
+```lua
+local _, cleared = InvokeNative(0x42E65B68B32C7387, PointerValueHandle(prop))
 ```
 
 ### `DoesNativeExist(hash: integer|string) -> boolean` (`client`)

@@ -1,5 +1,6 @@
 //! Client Lua access to every game native by hash: `InvokeNative(hash, ...)` and its typed
-//! variants, `InvokeNativeHandle` for 16-byte entity handles, `PointerValueInt/Float/Vector()` out-arguments, `DoesNativeExist(hash)` and
+//! variants, `InvokeNativeHandle` for 16-byte entity handles, `PointerValueInt/Float/Vector()` out-arguments,
+//! `PointerValueHandle(handle)` in/out entity handles, `DoesNativeExist(hash)` and
 //! `GetNativeCount()`.
 //!
 //! The call itself is the client's job ([`NativeHost`]): it finds the handler for the hash and
@@ -19,6 +20,19 @@ use crate::{LockRecover, LuaScriptRuntime};
 pub const MAX_NATIVE_CALL_ARGS: usize = 24;
 /// Most out-pointer arguments (`PointerValue*()`) in one call.
 pub const MAX_NATIVE_POINTERS: usize = 8;
+/// Natives that delete an entity or hand it back to the game, given a pointer to its handle
+/// (`DELETE_*`, `SET_*_AS_NO_LONGER_NEEDED`). A script may not use them on an entity the
+/// multiplayer sync shows ([`EntityHandles`]): the client still drives it.
+pub const ENTITY_RELEASE_NATIVES: [u64; 8] = [
+    0x42E6_5B68_B32C_7387, // DELETE_ENTITY
+    0x066C_9A3A_33F1_0EBF, // DELETE_PED
+    0x73B5_8F07_1DF5_6F62, // DELETE_VEHICLE
+    0x78DD_3D9C_6CE6_EBD9, // DELETE_OBJECT
+    0xE9D4_698B_B68E_2D07, // SET_ENTITY_AS_NO_LONGER_NEEDED
+    0xC9AB_631C_DA6A_22BD, // SET_PED_AS_NO_LONGER_NEEDED
+    0xBE72_9DC6_9D64_058B, // SET_VEHICLE_AS_NO_LONGER_NEEDED
+    0xA45A_5C19_C51D_D214, // SET_OBJECT_AS_NO_LONGER_NEEDED
+];
 /// Longest string argument passed to a native.
 pub const MAX_NATIVE_STRING_ARG: usize = 4096;
 /// Maximum `InvokeNative*` calls a single client resource may execute per script tick (P1-4).
@@ -90,6 +104,9 @@ pub enum NativeArg {
     OutFloat,
     /// As [`NativeArg::OutInt`], read back as a vector.
     OutVector,
+    /// A pointer to 16 bytes holding this entity handle, which the native may change (a delete
+    /// clears it); read back as a handle.
+    InOutHandle([u64; 2]),
 }
 
 /// What a native call left: its return slots and the 16 bytes behind each out-pointer.
@@ -145,6 +162,19 @@ pub struct EntityHandles {
     pub vehicles: HashMap<u32, [u64; 2]>,
     /// Player server id to the handle of the character the client shows for them.
     pub peds: HashMap<u16, [u64; 2]>,
+    /// Other entities the sync keeps in the world (server characters, world props, weapon
+    /// drops). Scripts get no lookup for them; they are only kept from being released.
+    pub synced_other: Vec<[u64; 2]>,
+}
+
+impl EntityHandles {
+    /// True when `h` is an entity the multiplayer sync shows and drives.
+    pub fn is_synced(&self, h: [u64; 2]) -> bool {
+        h != [0, 0]
+            && (self.vehicles.values().any(|v| *v == h)
+                || self.peds.values().any(|v| *v == h)
+                || self.synced_other.contains(&h))
+    }
 }
 
 /// Marker table key of a `PointerValue*()` argument.
@@ -188,7 +218,11 @@ pub fn pack_args(args: &[NativeArg]) -> (Vec<u64>, Vec<usize>) {
                 slots.push(*lo);
                 slots.push(*hi);
             }
-            NativeArg::Str(_) | NativeArg::OutInt | NativeArg::OutFloat | NativeArg::OutVector => {
+            NativeArg::Str(_)
+            | NativeArg::OutInt
+            | NativeArg::OutFloat
+            | NativeArg::OutVector
+            | NativeArg::InOutHandle(_) => {
                 out_ptrs.push(slots.len());
                 slots.push(0);
             }
@@ -234,6 +268,10 @@ fn lua_arg(lua_v: &Value) -> mlua::Result<NativeArg> {
         Value::Table(t) => {
             if let Ok(kind) = t.raw_get::<String>(POINTER_KEY) {
                 match kind.as_str() {
+                    "handle" => NativeArg::InOutHandle([
+                        t.raw_get::<i64>(1).unwrap_or(0) as u64,
+                        t.raw_get::<i64>(2).unwrap_or(0) as u64,
+                    ]),
                     "int" => NativeArg::OutInt,
                     "float" => NativeArg::OutFloat,
                     _ => NativeArg::OutVector,
@@ -325,13 +363,31 @@ impl LuaScriptRuntime {
                     let pointers = native_args
                         .iter()
                         .filter(|a| {
-                            matches!(a, NativeArg::OutInt | NativeArg::OutFloat | NativeArg::OutVector)
+                            matches!(
+                                a,
+                                NativeArg::OutInt
+                                    | NativeArg::OutFloat
+                                    | NativeArg::OutVector
+                                    | NativeArg::InOutHandle(_)
+                            )
                         })
                         .count();
                     if pointers > MAX_NATIVE_POINTERS {
                         return Err(mlua::Error::RuntimeError(format!(
                             "a native call takes at most {MAX_NATIVE_POINTERS} PointerValue arguments"
                         )));
+                    }
+                    if ENTITY_RELEASE_NATIVES.contains(&hash) {
+                        let br = bridge.lock_recover();
+                        let synced = native_args.iter().any(|a| {
+                            matches!(a, NativeArg::InOutHandle(h) if br.entity_handles.is_synced(*h))
+                        });
+                        if synced {
+                            return Err(mlua::Error::RuntimeError(
+                                "this entity belongs to the multiplayer sync: scripts may not delete or release it"
+                                    .to_owned(),
+                            ));
+                        }
                     }
                     let host = bridge.lock_recover().native_host.clone().ok_or_else(|| {
                         mlua::Error::RuntimeError(
@@ -396,6 +452,16 @@ impl LuaScriptRuntime {
                                 }
                                 None
                             }
+                            NativeArg::InOutHandle(_) => match outs.next() {
+                                Some(o) => {
+                                    let t = lua.create_table()?;
+                                    t.raw_set(HANDLE_KEY, true)?;
+                                    t.raw_set(1, o[0] as i64)?;
+                                    t.raw_set(2, o[1] as i64)?;
+                                    Some(Value::Table(t))
+                                }
+                                None => None,
+                            },
                             _ => None,
                         };
                         if let Some(v) = v {
@@ -420,6 +486,31 @@ impl LuaScriptRuntime {
                 })?,
             )?;
         }
+        // An in/out entity handle: a pointer to 16 bytes that start as `handle` (an
+        // `InvokeNativeHandle` result) and are read back as a handle after the call.
+        globals.set(
+            "PointerValueHandle",
+            lua.create_function(|lua, handle: Value| {
+                let (lo, hi) = match &handle {
+                    Value::Table(h) if h.raw_get::<bool>(HANDLE_KEY).unwrap_or(false) => (
+                        h.raw_get::<i64>(1).unwrap_or(0),
+                        h.raw_get::<i64>(2).unwrap_or(0),
+                    ),
+                    Value::Nil => (0, 0),
+                    _ => {
+                        return Err(mlua::Error::RuntimeError(
+                            "PointerValueHandle takes an entity handle (from InvokeNativeHandle) or nil"
+                                .to_owned(),
+                        ));
+                    }
+                };
+                let t = lua.create_table()?;
+                t.raw_set(POINTER_KEY, "handle")?;
+                t.raw_set(1, lo)?;
+                t.raw_set(2, hi)?;
+                Ok(t)
+            })?,
+        )?;
         {
             let bridge = self.bridge.clone();
             globals.set(

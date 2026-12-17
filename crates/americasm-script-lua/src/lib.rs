@@ -146,6 +146,20 @@ pub const MAX_DB_CALLS_PER_TURN: usize = 8;
 /// Generous startup DB call allowance during `load_resource` (schema init + preload).
 const MAX_DB_CALLS_ON_LOAD: usize = 64;
 
+/// Charges one call against the per-turn DB call budget (`MAX_DB_CALLS_PER_TURN`, or
+/// `MAX_DB_CALLS_ON_LOAD` while loading). Natives whose blocking time is credited to the
+/// watchdog as I/O must be capped like this, or a loop of them would stall the tick unseen.
+fn take_db_call(regs: &Mutex<LocalReg>) -> mlua::Result<()> {
+    let mut r = regs.lock_recover();
+    if r.db_calls_remaining == 0 {
+        return Err(mlua::Error::RuntimeError(format!(
+            "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
+        )));
+    }
+    r.db_calls_remaining -= 1;
+    Ok(())
+}
+
 /// Maximum sleep/timeout duration accepted by `Wait(ms)` and `SetTimeout(ms, fn)` (24 hours).
 const MAX_WAIT_MS: u64 = 86_400_000;
 
@@ -1635,6 +1649,68 @@ pub struct LuaScriptRuntime {
     draw: Arc<Mutex<draw_lua::DrawShared>>,
     /// Monotonic clock source for the rolling single-call watchdog strike window (injectable in tests).
     watchdog_clock: Arc<dyn Fn() -> Instant + Send + Sync>,
+    /// NUI callback requests whose handler has not called `cb` yet (it may call it later, e.g.
+    /// after a server reply).
+    pending_nui: Vec<PendingNuiReply>,
+}
+
+/// What a NUI callback request came to ([`LuaScriptRuntime::dispatch_nui_callback_deferred`]).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NuiCallbackOutcome {
+    /// Answer now: `json` is the reply body.
+    Reply { ok: bool, json: String },
+    /// The handler will call `cb` later; the reply comes from
+    /// [`LuaScriptRuntime::take_ready_nui_replies`].
+    Pending,
+    /// No resource registered a callback of that name.
+    Unknown,
+}
+
+/// A NUI callback still waiting for its handler to call `cb`.
+struct PendingNuiReply {
+    slot: Arc<Mutex<NuiReplySlot>>,
+    reply_to: (String, u64),
+    deadline: Instant,
+}
+
+#[derive(Default)]
+struct NuiReplySlot {
+    reply: Option<ScriptValue>,
+    /// `cb` was garbage-collected without being called.
+    abandoned: bool,
+}
+
+/// Owned by a NUI callback's `cb` function: when Lua collects `cb` unused, the request is
+/// answered with an empty object instead of waiting for nothing.
+struct NuiCbGuard(Arc<Mutex<NuiReplySlot>>);
+
+impl Drop for NuiCbGuard {
+    fn drop(&mut self) {
+        self.0.lock_recover().abandoned = true;
+    }
+}
+
+/// A deferred NUI callback reply is dropped after this long (the page gave up long before).
+const NUI_DEFERRED_REPLY_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// At most this many NUI callbacks wait for `cb` at once; past it the oldest is forgotten.
+const MAX_PENDING_NUI_REPLIES: usize = 1024;
+
+/// The JSON body of a NUI callback reply value (`cb(value)` or `return value`).
+fn nui_reply_json(value: ScriptValue) -> String {
+    match value {
+        ScriptValue::Map(_) | ScriptValue::Array(_) => {
+            value.to_json().unwrap_or_else(|_| "{}".to_owned())
+        }
+        ScriptValue::Null => "{}".to_owned(),
+        other => {
+            let mut map = BTreeMap::new();
+            map.insert("result".to_owned(), other);
+            ScriptValue::Map(map)
+                .to_json()
+                .unwrap_or_else(|_| "{}".to_owned())
+        }
+    }
 }
 
 impl LuaScriptRuntime {
@@ -1657,6 +1733,7 @@ impl LuaScriptRuntime {
             controls: Default::default(),
             draw: Arc::default(),
             watchdog_clock: Arc::new(Instant::now),
+            pending_nui: Vec::new(),
         }
     }
 
@@ -2817,6 +2894,7 @@ impl LuaScriptRuntime {
                 let res = Arc::clone(res_arc);
                 let bridge = self.bridge.clone();
                 let wd = Arc::clone(watchdog);
+                let regs = local_handlers.clone();
                 globals.set(
                     "SchedulePersistentTask",
                     lua.create_function(
@@ -2869,9 +2947,14 @@ impl LuaScriptRuntime {
                                 now_utc_ms,
                             )
                             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                            let job = task_bridge
-                                .schedule_job(req)
-                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                            let job = {
+                                // A SQLite write: like the other DB natives, its time is I/O and
+                                // not script CPU (a slow disk tripped the 20 ms load budget).
+                                take_db_call(&regs)?;
+                                let _io = crate::sandbox::pause_watchdog_for_io();
+                                task_bridge.schedule_job(req)
+                            }
+                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                             wd.check_budget()?;
                             script_to_lua_value(lua, &job.inspection_view().to_script_value())
                         },
@@ -2883,6 +2966,7 @@ impl LuaScriptRuntime {
                 let res = Arc::clone(res_arc);
                 let bridge = self.bridge.clone();
                 let wd = Arc::clone(watchdog);
+                let regs = local_handlers.clone();
                 globals.set(
                     "AckPersistentTask",
                     lua.create_function(
@@ -2929,9 +3013,12 @@ impl LuaScriptRuntime {
                                 }
                             };
                             let ok = ok_opt.unwrap_or(true);
-                            let acked = task_bridge
-                                .ack_job(&res, dispatch_id, ok, err_opt.as_deref())
-                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                            let acked = {
+                                take_db_call(&regs)?;
+                                let _io = crate::sandbox::pause_watchdog_for_io();
+                                task_bridge.ack_job(&res, dispatch_id, ok, err_opt.as_deref())
+                            }
+                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                             wd.check_budget()?;
                             Ok(acked)
                         },
@@ -2943,6 +3030,7 @@ impl LuaScriptRuntime {
                 let res = Arc::clone(res_arc);
                 let bridge = self.bridge.clone();
                 let wd = Arc::clone(watchdog);
+                let regs = local_handlers.clone();
                 globals.set(
                     "CancelPersistentTask",
                     lua.create_function(
@@ -2958,13 +3046,16 @@ impl LuaScriptRuntime {
                                             .to_owned(),
                                     )
                                 })?;
-                            let cancelled = task_bridge
-                                .cancel_job(
+                            let cancelled = {
+                                take_db_call(&regs)?;
+                                let _io = crate::sandbox::pause_watchdog_for_io();
+                                task_bridge.cancel_job(
                                     &res,
                                     &job_name,
                                     reason.as_deref().unwrap_or("cancelled by script"),
                                 )
-                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                            }
+                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                             wd.check_budget()?;
                             Ok(cancelled)
                         },
@@ -8208,6 +8299,69 @@ impl LuaScriptRuntime {
         payload_json: &str,
         host: &dyn ScriptHostApi,
     ) -> Result<(bool, String), ScriptError> {
+        Ok(
+            match self.dispatch_nui_callback_inner(resource, name, payload_json, host, None)? {
+                NuiCallbackOutcome::Reply { ok, json } => (ok, json),
+                NuiCallbackOutcome::Pending => (true, "{}".to_owned()),
+                NuiCallbackOutcome::Unknown => (
+                    false,
+                    r#"{"ok":false,"error":"unknown_nui_callback"}"#.to_owned(),
+                ),
+            },
+        )
+    }
+
+    /// Like [`Self::dispatch_nui_callback`], the way pages expect it: a handler that neither
+    /// calls `cb` nor returns a value answers later, when it calls `cb` (after a server reply,
+    /// a timer, ...). Such requests come back from [`Self::take_ready_nui_replies`] tagged with
+    /// `reply_to`.
+    pub fn dispatch_nui_callback_deferred(
+        &mut self,
+        resource: Option<&str>,
+        name: &str,
+        payload_json: &str,
+        host: &dyn ScriptHostApi,
+        reply_to: (String, u64),
+    ) -> Result<NuiCallbackOutcome, ScriptError> {
+        self.dispatch_nui_callback_inner(resource, name, payload_json, host, Some(reply_to))
+    }
+
+    /// Replies of deferred NUI callbacks that are ready: `(reply_to, ok, json)`. A handler's
+    /// `cb` collected unused answers `{}`; one never called is dropped after a minute.
+    pub fn take_ready_nui_replies(&mut self) -> Vec<((String, u64), bool, String)> {
+        if self.pending_nui.is_empty() {
+            return Vec::new();
+        }
+        let now = self.watchdog_now();
+        let mut ready = Vec::new();
+        self.pending_nui.retain(|p| {
+            let mut slot = p.slot.lock_recover();
+            if let Some(reply) = slot.reply.take() {
+                ready.push((p.reply_to.clone(), true, nui_reply_json(reply)));
+                return false;
+            }
+            if slot.abandoned {
+                ready.push((p.reply_to.clone(), true, "{}".to_owned()));
+                return false;
+            }
+            now < p.deadline
+        });
+        ready
+    }
+
+    /// NUI callbacks still waiting for their handler to call `cb`.
+    pub fn pending_nui_replies(&self) -> usize {
+        self.pending_nui.len()
+    }
+
+    fn dispatch_nui_callback_inner(
+        &mut self,
+        resource: Option<&str>,
+        name: &str,
+        payload_json: &str,
+        host: &dyn ScriptHostApi,
+        reply_to: Option<(String, u64)>,
+    ) -> Result<NuiCallbackOutcome, ScriptError> {
         let payload_val = ScriptValue::from_json(payload_json)?;
         self.bridge.lock_recover().sync_from_host(host);
         self.collect_vms_into_scratch();
@@ -8233,13 +8387,11 @@ impl LuaScriptRuntime {
         self.scratch_vms.clear();
 
         let Some(vm_arc) = target_vm else {
-            return Ok((
-                false,
-                r#"{"ok":false,"error":"unknown_nui_callback"}"#.to_owned(),
-            ));
+            return Ok(NuiCallbackOutcome::Unknown);
         };
 
         let mut to_quarantine: Option<(String, String)> = None;
+        let mut deferred: Option<Arc<Mutex<NuiReplySlot>>> = None;
         let now = self.watchdog_now();
         let outcome: (bool, String) = {
             let mut vm = vm_arc.lock().expect("vm lock");
@@ -8250,38 +8402,39 @@ impl LuaScriptRuntime {
                     .and_then(|k| vm.lua.registry_value::<Function>(k).ok())
             };
             let Some(func) = func_opt else {
-                return Ok((
-                    false,
-                    r#"{"ok":false,"error":"unknown_nui_callback"}"#.to_owned(),
-                ));
+                return Ok(NuiCallbackOutcome::Unknown);
             };
 
             let data_lua = match script_to_lua_value(&vm.lua, &payload_val) {
                 Ok(v) => v,
                 Err(_) => {
-                    return Ok((
-                        false,
-                        r#"{"ok":false,"error":"invalid_payload"}"#.to_owned(),
-                    ));
+                    return Ok(NuiCallbackOutcome::Reply {
+                        ok: false,
+                        json: r#"{"ok":false,"error":"invalid_payload"}"#.to_owned(),
+                    });
                 }
             };
 
-            let reply_slot: Arc<Mutex<Option<ScriptValue>>> = Arc::new(Mutex::new(None));
-            let reply_slot_cb = Arc::clone(&reply_slot);
+            let reply_slot: Arc<Mutex<NuiReplySlot>> = Arc::default();
+            let guard = NuiCbGuard(Arc::clone(&reply_slot));
             let cb_fn = match vm.lua.create_function(move |_, reply: Option<Value>| {
                 let sv = match reply {
                     Some(v) => lua_to_script_value(v, 0)?,
                     None => ScriptValue::Null,
                 };
-                *reply_slot_cb.lock_recover() = Some(sv);
+                // The first call answers; later calls are ignored.
+                let mut slot = guard.0.lock_recover();
+                if slot.reply.is_none() {
+                    slot.reply = Some(sv);
+                }
                 Ok(())
             }) {
                 Ok(f) => f,
                 Err(_) => {
-                    return Ok((
-                        false,
-                        r#"{"ok":false,"error":"callback_setup_failed"}"#.to_owned(),
-                    ));
+                    return Ok(NuiCallbackOutcome::Reply {
+                        ok: false,
+                        json: r#"{"ok":false,"error":"callback_setup_failed"}"#.to_owned(),
+                    });
                 }
             };
 
@@ -8296,28 +8449,23 @@ impl LuaScriptRuntime {
 
             match res {
                 Ok(ret_val) => {
-                    let captured = reply_slot.lock_recover().take();
-                    let final_sv = if let Some(sv) = captured {
-                        sv
+                    let captured = reply_slot.lock_recover().reply.take();
+                    if let Some(sv) = captured {
+                        (true, nui_reply_json(sv))
                     } else if !matches!(ret_val, Value::Nil) {
-                        lua_to_script_value(ret_val, 0).unwrap_or(ScriptValue::Null)
+                        (
+                            true,
+                            nui_reply_json(
+                                lua_to_script_value(ret_val, 0).unwrap_or(ScriptValue::Null),
+                            ),
+                        )
+                    } else if reply_to.is_some() {
+                        // No answer yet: the handler may call `cb` later.
+                        deferred = Some(Arc::clone(&reply_slot));
+                        (true, String::new())
                     } else {
-                        ScriptValue::Map(BTreeMap::new())
-                    };
-                    let json = match final_sv {
-                        ScriptValue::Map(_) | ScriptValue::Array(_) => {
-                            final_sv.to_json().unwrap_or_else(|_| "{}".to_owned())
-                        }
-                        ScriptValue::Null => "{}".to_owned(),
-                        other => {
-                            let mut map = BTreeMap::new();
-                            map.insert("result".to_owned(), other);
-                            ScriptValue::Map(map)
-                                .to_json()
-                                .unwrap_or_else(|_| "{}".to_owned())
-                        }
-                    };
-                    (true, json)
+                        (true, "{}".to_owned())
+                    }
                 }
                 Err(_) if tripped => {
                     let budget = vm.watchdog.hard_us();
@@ -8345,7 +8493,22 @@ impl LuaScriptRuntime {
             self.quarantine_resource_with_history(&q, Some(host), Some(&history));
         }
         self.bridge.lock_recover().flush_to_host(host)?;
-        Ok(outcome)
+        if let (Some(slot), Some(reply_to)) = (deferred, reply_to) {
+            if self.pending_nui.len() >= MAX_PENDING_NUI_REPLIES {
+                // A full backlog: the oldest request's page gave up long ago; forget it.
+                self.pending_nui.remove(0);
+            }
+            self.pending_nui.push(PendingNuiReply {
+                slot,
+                reply_to,
+                deadline: now + NUI_DEFERRED_REPLY_TTL,
+            });
+            return Ok(NuiCallbackOutcome::Pending);
+        }
+        Ok(NuiCallbackOutcome::Reply {
+            ok: outcome.0,
+            json: outcome.1,
+        })
     }
 
     /// Delivers a server `__am:rpc:res` reply `(req_id, ok, payload)` to the waiting client

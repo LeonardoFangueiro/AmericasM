@@ -642,6 +642,7 @@ function SetNetEventRateLimit(eventName, count, windowMs) end
 ---@overload fun(eventName: "playerConnecting", handler: fun(name: string, setKickReason: fun(reason: string), deferrals: table))
 ---@overload fun(eventName: "playerJoining", handler: fun(source: integer, name: string))
 ---@overload fun(eventName: "playerDropped", handler: fun(source: integer, reason: string))
+---@overload fun(eventName: "onNetEventRateLimited", handler: fun(player: integer, eventName: string))
 ---@overload fun(eventName: "playerDied", handler: fun(victimId: integer, killerId: integer, weaponHash: integer, x: number, y: number, z: number))
 ---@overload fun(eventName: "OnWeaponDamage", handler: fun(attacker: integer, victim: integer, weaponHash: integer, damage: number, hitBone: integer))
 ---@overload fun(eventName: "weaponDamageEvent", handler: fun(sender: integer, data: table))
@@ -844,13 +845,15 @@ function GetShopZones() end
 ---@return table?
 function GetCurrentShopZone() end
 
---- [client] Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. Optional 5th and 6th arguments set the sprite and colour as SetBlipSprite and SetBlipColour do.
+--- [client] Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. The optional sprite and colour work as SetBlipSprite and SetBlipColour.
 ---@param x number World X coordinate.
 ---@param y number World Y coordinate.
 ---@param z number World Z coordinate.
 ---@param label? string Name on the map (<= 64 bytes). `BeginTextCommandSetBlipName` sets it too.
+---@param sprite? integer|string Blip sprite, as for SetBlipSprite.
+---@param colour? integer|string Blip colour, as for SetBlipColour.
 ---@return integer
-function AddBlipForCoord(x, y, z, label) end
+function AddBlipForCoord(x, y, z, label, sprite, colour) end
 
 --- [client] Removes a blip this resource made. Pass the id itself.
 ---@param blipId integer Blip id from AddBlipForCoord, AddBlipForEntity or AddBlipForRadius.
@@ -966,10 +969,6 @@ function GetBlipCoords(blip) end
 --- [client] Starts a blip name. Pass 'STRING' and add the text with `AddTextComponentString`; other entries (GTA V labels) are kept as text.
 ---@param entry string Usually 'STRING'.
 function BeginTextCommandSetBlipName(entry) end
-
---- [client] Adds text to the text command being built. `AddTextComponentSubstringPlayerName` and `AddTextComponentSubstringPlainText` are the same.
----@param text string Text to add (a name is at most 64 bytes in all).
-function AddTextComponentString(text) end
 
 --- [client] Gives the built text to a blip as its name on the map.
 ---@param blip integer Blip id from AddBlipForCoord, AddBlipForEntity or AddBlipForRadius.
@@ -1470,7 +1469,7 @@ function SetNuiFocusKeepInput(keepInput) end
 
 --- [client] Registers a client Lua handler invoked when this resource's sandboxed NUI page posts a callback (drained <= 8/tick inside the client tick watchdog budget; auto-disposed on stop/restart).
 ---@param name string Callback identifier (`[a-zA-Z0-9_:-]`, 1..=64 bytes).
----@param handler fun(data: table, cb: fun(reply: any)) Lua handler receiving parsed JSON payload and reply callback `cb(table)`.
+---@param handler fun(data: table, cb: fun(reply: any)) Lua handler receiving the parsed JSON payload and the reply callback `cb(table)`. Call `cb` once, now or later (for example after a server reply); the page's `fetch` waits for it. If `cb` is never called, the page gets `{}` once `cb` is collected. With callback strict mode on (the default, `[nui] callback_strict_mode`), only this resource's own page can call it; other pages get HTTP 403 with an empty body.
 ---@return boolean
 function RegisterNUICallback(name, handler) end
 
@@ -2008,6 +2007,55 @@ function SetDuiWorldQuad(dui, x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4) en
 ---@param dui integer DUI id from CreateDui.
 function ClearDuiWorldQuad(dui) end
 
+--- [client] Moves the mouse over a DUI page of this resource, in the page's own pixels (pointer and mouse move events in the page). The DUI id or its GetDuiHandle string.
+---@param dui integer DUI id from CreateDui.
+---@param x integer Page x in CSS pixels.
+---@param y integer Page y in CSS pixels.
+function SendDuiMouseMove(dui, x, y) end
+
+--- [client] Presses a mouse button over a DUI page of this resource at the last SendDuiMouseMove position.
+---@param dui integer DUI id from CreateDui.
+---@param button? string 'left' (default), 'middle' or 'right'.
+function SendDuiMouseDown(dui, button) end
+
+--- [client] Releases a mouse button over a DUI page of this resource (a down then up makes a click).
+---@param dui integer DUI id from CreateDui.
+---@param button? string 'left' (default), 'middle' or 'right'.
+function SendDuiMouseUp(dui, button) end
+
+--- [client] Scrolls the mouse wheel over a DUI page of this resource, in pixels.
+---@param dui integer DUI id from CreateDui.
+---@param deltaY integer Vertical scroll in pixels (positive scrolls down).
+---@param deltaX? integer Horizontal scroll in pixels.
+function SendDuiMouseWheel(dui, deltaY, deltaX) end
+
+--- [client] Draws one textured world triangle this tick. Only DUI textures for now: two triangles of the same texture whose texture coordinates together reach the four page corners show the page on that quad, projected with the live camera (the page follows the texture coordinates, so a mirrored mesh still reads the right way). Call both triangles every tick (Wait(0) loop). Drawn over the world (no depth test yet).
+---@param x1 number Vertex 1 world X.
+---@param y1 number Vertex 1 world Y.
+---@param z1 number Vertex 1 world Z.
+---@param x2 number Vertex 2 world X.
+---@param y2 number Vertex 2 world Y.
+---@param z2 number Vertex 2 world Z.
+---@param x3 number Vertex 3 world X.
+---@param y3 number Vertex 3 world Y.
+---@param z3 number Vertex 3 world Z.
+---@param r integer Red (ignored).
+---@param g integer Green (ignored).
+---@param b integer Blue (ignored).
+---@param a integer Alpha (ignored).
+---@param txd string Texture dictionary.
+---@param name string Texture name.
+---@param u1 number Vertex 1 texture U (0..1).
+---@param v1 number Vertex 1 texture V (0..1).
+---@param w1 number Vertex 1 texture W (ignored).
+---@param u2 number Vertex 2 texture U (0..1).
+---@param v2 number Vertex 2 texture V (0..1).
+---@param w2 number Vertex 2 texture W (ignored).
+---@param u3 number Vertex 3 texture U (0..1).
+---@param v3 number Vertex 3 texture V (0..1).
+---@param w3 number Vertex 3 texture W (ignored).
+function DrawSpritePoly(x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, a, txd, name, u1, v1, w1, u2, v2, w2, u3, v3, w3) end
+
 --- [client] Font of the next drawn text. Font ids map to the overlay's fonts: 0 Chalet London -> Segoe UI, 1 House Script -> Outfit, 2 monospace -> Consolas, 4 Chalet Comprime -> Segoe UI semibold, 7 Pricedown -> Outfit extra bold, others -> Segoe UI. Text state applies to the next `EndTextCommandDisplayText` and then goes back to the defaults (font 0, scale 0.35, white, left, no outline or shadow).
 ---@param font integer Font id.
 function SetTextFont(font) end
@@ -2047,7 +2095,7 @@ function SetTextDropShadow() end
 ---@param entry string Text entry name, usually `"STRING"`.
 function BeginTextCommandDisplayText(entry) end
 
---- [client] Adds text to the current text command (also `AddTextComponentSubstringPlayerName`; `AddTextComponentSubstringTextLabel(label)` adds a label's text). At most 32 components, 1024 bytes of text.
+--- [client] Adds text to the current text command: drawn text, or a blip name after `BeginTextCommandSetBlipName` (a name is at most 64 bytes in all). `AddTextComponentSubstringPlayerName`, `AddTextComponentSubstringPlainText`, `AddTextComponentSubstringWebsite` and `AddTextComponentSubstringKeyboardDisplay` are the same; `AddTextComponentSubstringTextLabel(label)` adds a label's text. At most 32 components, 1024 bytes of text.
 ---@param text string Text; may hold colour codes.
 function AddTextComponentString(text) end
 
@@ -2118,23 +2166,27 @@ function InvokeNative(hash, ...) end
 
 --- [client] InvokeNative, with the result read as a float.
 ---@param hash integer|string Native hash.
+---@param ... any The native's arguments, as for InvokeNative (at most 24).
 ---@return number, ...
-function InvokeNativeFloat(hash) end
+function InvokeNativeFloat(hash, ...) end
 
 --- [client] InvokeNative, with the result read as a boolean.
 ---@param hash integer|string Native hash.
+---@param ... any The native's arguments, as for InvokeNative (at most 24).
 ---@return boolean, ...
-function InvokeNativeBool(hash) end
+function InvokeNativeBool(hash, ...) end
 
 --- [client] InvokeNative, with the result read as a vector (two slots: x, y then z).
 ---@param hash integer|string Native hash.
+---@param ... any The native's arguments, as for InvokeNative (at most 24).
 ---@return table, ...
-function InvokeNativeVector(hash) end
+function InvokeNativeVector(hash, ...) end
 
 --- [client] InvokeNative, with the result read as a pointer to text (nil when unreadable).
 ---@param hash integer|string Native hash.
+---@param ... any The native's arguments, as for InvokeNative (at most 24).
 ---@return string?, ...
-function InvokeNativeString(hash) end
+function InvokeNativeString(hash, ...) end
 
 --- [client] Sets the label of one of the game's own interaction prompts (made with UiPromptRegisterBegin; set its button, mode and type with the UiPrompt natives, then UiPromptRegisterEnd). Up to 120 bytes, control characters dropped. True when set. Prompts a resource made are deleted when it stops.
 ---@param prompt integer Prompt handle from UiPromptRegisterBegin.
@@ -2142,9 +2194,22 @@ function InvokeNativeString(hash) end
 ---@return boolean
 function UiPromptSetText(prompt, text) end
 
---- [client] An out-argument for InvokeNative*: the native writes an integer there, returned after the result. PointerValueFloat and PointerValueVector work the same way.
+--- [client] An out-argument for InvokeNative*: the native writes an integer there, returned after the result. See also PointerValueFloat and PointerValueVector.
 ---@return table
 function PointerValueInt() end
+
+--- [client] An out-argument for InvokeNative*: the native writes a float there, returned after the result.
+---@return table
+function PointerValueFloat() end
+
+--- [client] An out-argument for InvokeNative*: the native writes a vector there (x, y, z), returned after the result.
+---@return table
+function PointerValueVector() end
+
+--- [client] An entity handle passed by pointer to InvokeNative*, for natives that take an entity and may change it (DELETE_ENTITY clears it). The new handle is returned after the result. Deleting or releasing an entity the multiplayer sync shows is refused.
+---@param handle table? An entity handle from InvokeNativeHandle, or nil for an empty one.
+---@return table
+function PointerValueHandle(handle) end
 
 --- [client] True when the game has a native with this hash.
 ---@param hash integer|string Native hash.
@@ -2164,6 +2229,7 @@ function GetNativeCount() end
 ---| "playerConnecting" # [server] A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id. Cancellable.
 ---| "playerJoining" # [server] A player has fully joined.
 ---| "playerDropped" # [server] A player left or was kicked.
+---| "onNetEventRateLimited" # [server] A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event.
 ---| "playerDied" # [server] The server confirmed a player death.
 ---| "OnWeaponDamage" # [server] A player hit another player. Cancel to block the damage. Cancellable.
 ---| "weaponDamageEvent" # [server] `OnWeaponDamage` with its details in a table. Cancellable.

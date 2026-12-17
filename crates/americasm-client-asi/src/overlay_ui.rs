@@ -1163,8 +1163,15 @@ pub enum OverlayCommand {
     QuitWithReason(String),
     /// F8 `storymode`: leaves the server and restarts the game in story mode.
     StoryMode,
-    /// F8 `nui_devtools`: opens the WebView2 dev tools of the page browser.
-    NuiDevTools,
+    /// F8 `nui_devtools [1|0]`: opens (`true`) or closes (`false`) the WebView2 dev tools of
+    /// the page browser.
+    NuiDevTools(bool),
+    /// F8 `nui_list`: every resource page with its state.
+    NuiList,
+    /// F8 `nui_stats`: page counters, browser processes and memory.
+    NuiStats,
+    /// F8 `nui_reload <resource>`: reloads a resource's page.
+    NuiReload(String),
     /// F8 `strlist [filter]` (`by_size == false`) and `strmem [filter]` (`by_size == true`).
     StreamingReport {
         by_size: bool,

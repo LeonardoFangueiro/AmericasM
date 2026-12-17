@@ -684,7 +684,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         name: "AddBlipForCoord",
         category: "Blips",
         side: "client",
-        summary: "Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. Optional 5th and 6th arguments set the sprite and colour as SetBlipSprite and SetBlipColour do.",
+        summary: "Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. The optional sprite and colour work as SetBlipSprite and SetBlipColour.",
         params: &[
             ApiParamDoc {
                 name: "x",
@@ -705,6 +705,16 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
                 name: "label?",
                 lua_type: "string",
                 description: "Name on the map (<= 64 bytes). `BeginTextCommandSetBlipName` sets it too.",
+            },
+            ApiParamDoc {
+                name: "sprite?",
+                lua_type: "integer|string",
+                description: "Blip sprite, as for SetBlipSprite.",
+            },
+            ApiParamDoc {
+                name: "colour?",
+                lua_type: "integer|string",
+                description: "Blip colour, as for SetBlipColour.",
             },
         ],
         returns: "integer",
@@ -1009,19 +1019,6 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         }],
         returns: "nil",
         example: "BeginTextCommandSetBlipName('STRING')",
-    },
-    ApiDocEntry {
-        name: "AddTextComponentString",
-        category: "Blips",
-        side: "client",
-        summary: "Adds text to the text command being built. `AddTextComponentSubstringPlayerName` and `AddTextComponentSubstringPlainText` are the same.",
-        params: &[ApiParamDoc {
-            name: "text",
-            lua_type: "string",
-            description: "Text to add (a name is at most 64 bytes in all).",
-        }],
-        returns: "nil",
-        example: "AddTextComponentString('Garage')",
     },
     ApiDocEntry {
         name: "EndTextCommandSetBlipName",
@@ -2646,7 +2643,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             ApiParamDoc {
                 name: "handler",
                 lua_type: "fun(data: table, cb: fun(reply: any))",
-                description: "Lua handler receiving parsed JSON payload and reply callback `cb(table)`.",
+                description: "Lua handler receiving the parsed JSON payload and the reply callback `cb(table)`. Call `cb` once, now or later (for example after a server reply); the page's `fetch` waits for it. If `cb` is never called, the page gets `{}` once `cb` is collected. With callback strict mode on (the default, `[nui] callback_strict_mode`), only this resource's own page can call it; other pages get HTTP 403 with an empty body.",
             },
         ],
         returns: "boolean",
@@ -4232,7 +4229,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             },
         ],
         returns: "nil",
-        example: "DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0, 255, 255, 255, 255)",
+        example: "DrawSprite('my_tv', 'screen', 0.8, 0.2, 0.3, 0.3, 0.0)",
     },
     ApiDocEntry {
         name: "SetDuiWorldQuad",
@@ -4313,6 +4310,210 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         params: &[DUI_PARAM],
         returns: "nil",
         example: "ClearDuiWorldQuad(dui)",
+    },
+    ApiDocEntry {
+        name: "SendDuiMouseMove",
+        category: "DUI",
+        side: "client",
+        summary: "Moves the mouse over a DUI page of this resource, in the page's own pixels (pointer and mouse move events in the page). The DUI id or its GetDuiHandle string.",
+        params: &[
+            DUI_PARAM,
+            ApiParamDoc {
+                name: "x",
+                lua_type: "integer",
+                description: "Page x in CSS pixels.",
+            },
+            ApiParamDoc {
+                name: "y",
+                lua_type: "integer",
+                description: "Page y in CSS pixels.",
+            },
+        ],
+        returns: "nil",
+        example: "SendDuiMouseMove(dui, 320, 180)",
+    },
+    ApiDocEntry {
+        name: "SendDuiMouseDown",
+        category: "DUI",
+        side: "client",
+        summary: "Presses a mouse button over a DUI page of this resource at the last SendDuiMouseMove position.",
+        params: &[
+            DUI_PARAM,
+            ApiParamDoc {
+                name: "button?",
+                lua_type: "string",
+                description: "'left' (default), 'middle' or 'right'.",
+            },
+        ],
+        returns: "nil",
+        example: "SendDuiMouseDown(dui, 'left')",
+    },
+    ApiDocEntry {
+        name: "SendDuiMouseUp",
+        category: "DUI",
+        side: "client",
+        summary: "Releases a mouse button over a DUI page of this resource (a down then up makes a click).",
+        params: &[
+            DUI_PARAM,
+            ApiParamDoc {
+                name: "button?",
+                lua_type: "string",
+                description: "'left' (default), 'middle' or 'right'.",
+            },
+        ],
+        returns: "nil",
+        example: "SendDuiMouseUp(dui, 'left')",
+    },
+    ApiDocEntry {
+        name: "SendDuiMouseWheel",
+        category: "DUI",
+        side: "client",
+        summary: "Scrolls the mouse wheel over a DUI page of this resource, in pixels.",
+        params: &[
+            DUI_PARAM,
+            ApiParamDoc {
+                name: "deltaY",
+                lua_type: "integer",
+                description: "Vertical scroll in pixels (positive scrolls down).",
+            },
+            ApiParamDoc {
+                name: "deltaX?",
+                lua_type: "integer",
+                description: "Horizontal scroll in pixels.",
+            },
+        ],
+        returns: "nil",
+        example: "SendDuiMouseWheel(dui, 120)",
+    },
+    ApiDocEntry {
+        name: "DrawSpritePoly",
+        category: "DUI",
+        side: "client",
+        summary: "Draws one textured world triangle this tick. Only DUI textures for now: two triangles of the same texture whose texture coordinates together reach the four page corners show the page on that quad, projected with the live camera (the page follows the texture coordinates, so a mirrored mesh still reads the right way). Call both triangles every tick (Wait(0) loop). Drawn over the world (no depth test yet).",
+        params: &[
+            ApiParamDoc {
+                name: "x1",
+                lua_type: "number",
+                description: "Vertex 1 world X.",
+            },
+            ApiParamDoc {
+                name: "y1",
+                lua_type: "number",
+                description: "Vertex 1 world Y.",
+            },
+            ApiParamDoc {
+                name: "z1",
+                lua_type: "number",
+                description: "Vertex 1 world Z.",
+            },
+            ApiParamDoc {
+                name: "x2",
+                lua_type: "number",
+                description: "Vertex 2 world X.",
+            },
+            ApiParamDoc {
+                name: "y2",
+                lua_type: "number",
+                description: "Vertex 2 world Y.",
+            },
+            ApiParamDoc {
+                name: "z2",
+                lua_type: "number",
+                description: "Vertex 2 world Z.",
+            },
+            ApiParamDoc {
+                name: "x3",
+                lua_type: "number",
+                description: "Vertex 3 world X.",
+            },
+            ApiParamDoc {
+                name: "y3",
+                lua_type: "number",
+                description: "Vertex 3 world Y.",
+            },
+            ApiParamDoc {
+                name: "z3",
+                lua_type: "number",
+                description: "Vertex 3 world Z.",
+            },
+            ApiParamDoc {
+                name: "r",
+                lua_type: "integer",
+                description: "Red (ignored).",
+            },
+            ApiParamDoc {
+                name: "g",
+                lua_type: "integer",
+                description: "Green (ignored).",
+            },
+            ApiParamDoc {
+                name: "b",
+                lua_type: "integer",
+                description: "Blue (ignored).",
+            },
+            ApiParamDoc {
+                name: "a",
+                lua_type: "integer",
+                description: "Alpha (ignored).",
+            },
+            ApiParamDoc {
+                name: "txd",
+                lua_type: "string",
+                description: "Texture dictionary.",
+            },
+            ApiParamDoc {
+                name: "name",
+                lua_type: "string",
+                description: "Texture name.",
+            },
+            ApiParamDoc {
+                name: "u1",
+                lua_type: "number",
+                description: "Vertex 1 texture U (0..1).",
+            },
+            ApiParamDoc {
+                name: "v1",
+                lua_type: "number",
+                description: "Vertex 1 texture V (0..1).",
+            },
+            ApiParamDoc {
+                name: "w1",
+                lua_type: "number",
+                description: "Vertex 1 texture W (ignored).",
+            },
+            ApiParamDoc {
+                name: "u2",
+                lua_type: "number",
+                description: "Vertex 2 texture U (0..1).",
+            },
+            ApiParamDoc {
+                name: "v2",
+                lua_type: "number",
+                description: "Vertex 2 texture V (0..1).",
+            },
+            ApiParamDoc {
+                name: "w2",
+                lua_type: "number",
+                description: "Vertex 2 texture W (ignored).",
+            },
+            ApiParamDoc {
+                name: "u3",
+                lua_type: "number",
+                description: "Vertex 3 texture U (0..1).",
+            },
+            ApiParamDoc {
+                name: "v3",
+                lua_type: "number",
+                description: "Vertex 3 texture V (0..1).",
+            },
+            ApiParamDoc {
+                name: "w3",
+                lua_type: "number",
+                description: "Vertex 3 texture W (ignored).",
+            },
+        ],
+        returns: "nil",
+        example: "DrawSpritePoly(tl.x, tl.y, tl.z, tr.x, tr.y, tr.z, br.x, br.y, br.z, 255, 255, 255, 255, 'my_tv', 'screen', 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0)",
     },
     // ---- Drawing: per-frame HUD text and boxes (client) ----
     ApiDocEntry {
@@ -4459,7 +4660,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         name: "AddTextComponentString",
         category: "Drawing",
         side: "client",
-        summary: "Adds text to the current text command (also `AddTextComponentSubstringPlayerName`; `AddTextComponentSubstringTextLabel(label)` adds a label's text). At most 32 components, 1024 bytes of text.",
+        summary: "Adds text to the current text command: drawn text, or a blip name after `BeginTextCommandSetBlipName` (a name is at most 64 bytes in all). `AddTextComponentSubstringPlayerName`, `AddTextComponentSubstringPlainText`, `AddTextComponentSubstringWebsite` and `AddTextComponentSubstringKeyboardDisplay` are the same; `AddTextComponentSubstringTextLabel(label)` adds a label's text. At most 32 components, 1024 bytes of text.",
         params: &[ApiParamDoc {
             name: "text",
             lua_type: "string",
@@ -4645,7 +4846,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             },
         ],
         returns: "nil",
-        example: "SetDrawOrigin(c.x, c.y, c.z + 1.0, 0)\nSetTextCentre(true)\nBeginTextCommandDisplayText('STRING')\nAddTextComponentString('Hello')\nEndTextCommandDisplayText(0.0, 0.0)\nClearDrawOrigin()",
+        example: "SetDrawOrigin(c.x, c.y, c.z + 1.0)\nSetTextCentre(true)\nBeginTextCommandDisplayText('STRING')\nAddTextComponentString('Hello')\nEndTextCommandDisplayText(0.0, 0.0)\nClearDrawOrigin()",
     },
     ApiDocEntry {
         name: "ClearDrawOrigin",
@@ -4703,11 +4904,18 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         category: "Natives",
         side: "client",
         summary: "InvokeNative, with the result read as a float.",
-        params: &[ApiParamDoc {
-            name: "hash",
-            lua_type: "integer|string",
-            description: "Native hash.",
-        }],
+        params: &[
+            ApiParamDoc {
+                name: "hash",
+                lua_type: "integer|string",
+                description: "Native hash.",
+            },
+            ApiParamDoc {
+                name: "...",
+                lua_type: "any",
+                description: "The native's arguments, as for InvokeNative (at most 24).",
+            },
+        ],
         returns: "number, ...",
         example: "local v = InvokeNativeFloat('0xb6ffecab2549fe11')",
     },
@@ -4716,11 +4924,18 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         category: "Natives",
         side: "client",
         summary: "InvokeNative, with the result read as a boolean.",
-        params: &[ApiParamDoc {
-            name: "hash",
-            lua_type: "integer|string",
-            description: "Native hash.",
-        }],
+        params: &[
+            ApiParamDoc {
+                name: "hash",
+                lua_type: "integer|string",
+                description: "Native hash.",
+            },
+            ApiParamDoc {
+                name: "...",
+                lua_type: "any",
+                description: "The native's arguments, as for InvokeNative (at most 24).",
+            },
+        ],
         returns: "boolean, ...",
         example: "local yes = InvokeNativeBool(hash, entity)",
     },
@@ -4729,11 +4944,18 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         category: "Natives",
         side: "client",
         summary: "InvokeNative, with the result read as a vector (two slots: x, y then z).",
-        params: &[ApiParamDoc {
-            name: "hash",
-            lua_type: "integer|string",
-            description: "Native hash.",
-        }],
+        params: &[
+            ApiParamDoc {
+                name: "hash",
+                lua_type: "integer|string",
+                description: "Native hash.",
+            },
+            ApiParamDoc {
+                name: "...",
+                lua_type: "any",
+                description: "The native's arguments, as for InvokeNative (at most 24).",
+            },
+        ],
         returns: "table, ...",
         example: "local pos = InvokeNativeVector(hash, entity) -- pos.x, pos.y, pos.z",
     },
@@ -4742,11 +4964,18 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         category: "Natives",
         side: "client",
         summary: "InvokeNative, with the result read as a pointer to text (nil when unreadable).",
-        params: &[ApiParamDoc {
-            name: "hash",
-            lua_type: "integer|string",
-            description: "Native hash.",
-        }],
+        params: &[
+            ApiParamDoc {
+                name: "hash",
+                lua_type: "integer|string",
+                description: "Native hash.",
+            },
+            ApiParamDoc {
+                name: "...",
+                lua_type: "any",
+                description: "The native's arguments, as for InvokeNative (at most 24).",
+            },
+        ],
         returns: "string?, ...",
         example: "local name = InvokeNativeString(hash, ...)",
     },
@@ -4774,10 +5003,41 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         name: "PointerValueInt",
         category: "Natives",
         side: "client",
-        summary: "An out-argument for InvokeNative*: the native writes an integer there, returned after the result. PointerValueFloat and PointerValueVector work the same way.",
+        summary: "An out-argument for InvokeNative*: the native writes an integer there, returned after the result. See also PointerValueFloat and PointerValueVector.",
         params: &[],
         returns: "table",
         example: "local ok, value = InvokeNativeBool(hash, PointerValueInt())",
+    },
+    ApiDocEntry {
+        name: "PointerValueFloat",
+        category: "Natives",
+        side: "client",
+        summary: "An out-argument for InvokeNative*: the native writes a float there, returned after the result.",
+        params: &[],
+        returns: "table",
+        example: "local ok, z = InvokeNativeBool(hash, x, y, 1000.0, PointerValueFloat(), false)",
+    },
+    ApiDocEntry {
+        name: "PointerValueVector",
+        category: "Natives",
+        side: "client",
+        summary: "An out-argument for InvokeNative*: the native writes a vector there (x, y, z), returned after the result.",
+        params: &[],
+        returns: "table",
+        example: "local ok, pos = InvokeNativeBool(hash, entity, PointerValueVector())",
+    },
+    ApiDocEntry {
+        name: "PointerValueHandle",
+        category: "Natives",
+        side: "client",
+        summary: "An entity handle passed by pointer to InvokeNative*, for natives that take an entity and may change it (DELETE_ENTITY clears it). The new handle is returned after the result. Deleting or releasing an entity the multiplayer sync shows is refused.",
+        params: &[ApiParamDoc {
+            name: "handle",
+            lua_type: "table?",
+            description: "An entity handle from InvokeNativeHandle, or nil for an empty one.",
+        }],
+        returns: "table",
+        example: "local _, cleared = InvokeNative(0x42E65B68B32C7387, PointerValueHandle(prop))",
     },
     ApiDocEntry {
         name: "DoesNativeExist",

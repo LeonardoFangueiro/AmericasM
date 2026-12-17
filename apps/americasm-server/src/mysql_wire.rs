@@ -78,6 +78,28 @@ impl SslMode {
     }
 }
 
+/// True for a database on this machine, where an unencrypted connection never leaves it.
+fn is_local_db_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Logs once per process that `ssl-mode = preferred` fell back to an unencrypted connection to
+/// another machine (the server did not offer TLS), so the operator learns it from the log.
+fn warn_plaintext_once(host: &str) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!(
+            host,
+            "the MySQL connection is not encrypted: the database server does not offer TLS and ssl-mode is preferred; set ssl-mode = required to refuse it"
+        );
+    }
+}
+
 /// Connection settings for [`MyConn::connect`].
 #[derive(Clone)]
 pub struct MyConfig {
@@ -259,6 +281,9 @@ impl MyConn {
                 true
             }
         };
+        if !use_tls && matches!(cfg.ssl_mode, SslMode::Preferred) && !is_local_db_host(&cfg.host) {
+            warn_plaintext_once(&cfg.host);
+        }
         if use_tls {
             caps |= CLIENT_SSL;
             let mut req = Vec::with_capacity(32);
@@ -957,6 +982,22 @@ fn put_cstr(buf: &mut Vec<u8>, s: &str) -> Result<(), MyError> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_this_machine_counts_as_a_local_database() {
+        for host in ["localhost", "LOCALHOST", "127.0.0.1", "::1", "[::1]"] {
+            assert!(is_local_db_host(host), "{host}");
+        }
+        for host in [
+            "db.example.com",
+            "203.0.113.10",
+            "10.0.0.5",
+            "[2001:db8::1]",
+        ] {
+            assert!(!is_local_db_host(host), "{host}");
+        }
+    }
+
     use super::*;
 
     fn hex(b: &[u8]) -> String {

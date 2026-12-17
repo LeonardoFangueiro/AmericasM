@@ -204,6 +204,22 @@ pub enum DuiOp {
     /// Show the DUI on a world quad: top-left, top-right, bottom-right, bottom-left corners.
     World { id: u32, corners: [[f32; 3]; 4] },
     ClearWorld { id: u32 },
+    /// Mouse input for the DUI page (`SendDuiMouseMove` / `Down` / `Up` / `Wheel`).
+    Mouse { id: u32, input: DuiMouse },
+    /// Show the DUI this tick on a world quad built from two `DrawSpritePoly` triangles. Corners
+    /// are ordered by texture coordinate: (0,0), (1,0), (1,1), (0,1).
+    Poly { id: u32, corners: [[f32; 3]; 4] },
+}
+
+/// Mouse input for a DUI page, in the page's own CSS pixels.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DuiMouse {
+    Move { x: i32, y: i32 },
+    /// `button`: 0 left, 1 middle, 2 right.
+    Down { button: u8 },
+    Up { button: u8 },
+    /// Wheel deltas in pixels (`dy > 0` scrolls down).
+    Wheel { dx: i32, dy: i32 },
 }
 
 /// Snapshot of the local client player's live engine state exposed to client Lua 5.4 natives.

@@ -562,8 +562,33 @@ impl StandaloneOverlayUi {
                 filter: rest.to_owned(),
             }),
             "nui_devtools" => {
-                self.push_console_log("opening the page browser's dev tools...");
-                Some(OverlayCommand::NuiDevTools)
+                let arg = rest.trim();
+                let open = if arg.is_empty() { Some(true) } else { parse_bool(arg) };
+                match open {
+                    Some(true) => {
+                        self.push_console_log("opening the page browser's dev tools...");
+                        Some(OverlayCommand::NuiDevTools(true))
+                    }
+                    Some(false) => {
+                        self.push_console_log("closing the page browser's dev tools...");
+                        Some(OverlayCommand::NuiDevTools(false))
+                    }
+                    None => {
+                        self.push_console_log("USAGE: nui_devtools [1|0|true|false]");
+                        None
+                    }
+                }
+            }
+            "nui_list" => Some(OverlayCommand::NuiList),
+            "nui_stats" => Some(OverlayCommand::NuiStats),
+            "nui_reload" => {
+                let res = rest.trim();
+                if res.is_empty() || res.contains(char::is_whitespace) {
+                    self.push_console_log("USAGE: nui_reload <resource>");
+                    None
+                } else {
+                    Some(OverlayCommand::NuiReload(res.to_owned()))
+                }
             }
             "resmon" => {
                 self.run_resmon(rest);
@@ -712,6 +737,8 @@ mod tests {
             ("strmem", "strmem"),
             ("strlist", "strlist"),
             ("nui_devtools", "nui_devtools"),
+            ("nui_devtools 0", "nui_devtools"),
+            ("nui_reload bank-ui", "nui_reload"),
             ("netobjviewer true", "netobjviewer"),
             ("netEventLog true", "netEventLog"),
             ("strdbg true", "strdbg"),
@@ -743,8 +770,21 @@ mod tests {
         );
         assert_eq!(
             ui.execute_console_command("nui_devtools"),
-            Some(OverlayCommand::NuiDevTools)
+            Some(OverlayCommand::NuiDevTools(true))
         );
+        for (arg, open) in [("1", true), ("true", true), ("0", false), ("false", false)] {
+            assert_eq!(
+                ui.execute_console_command(&format!("nui_devtools {arg}")),
+                Some(OverlayCommand::NuiDevTools(open)),
+                "nui_devtools {arg}"
+            );
+        }
+        assert_eq!(ui.execute_console_command("nui_devtools maybe"), None);
+        assert_eq!(
+            ui.execute_console_command("nui_reload bank-ui"),
+            Some(OverlayCommand::NuiReload("bank-ui".to_owned()))
+        );
+        assert_eq!(ui.execute_console_command("nui_reload"), None);
         ui.execute_console_command("netEventLog true");
         assert_ne!(flags() & FLAG_NET_EVENT_LOG, 0);
         ui.execute_console_command("resmon true");

@@ -258,8 +258,26 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     cmd(
         "nui_devtools",
-        "nui_devtools",
-        "Open the web dev tools of the page browser",
+        "nui_devtools [1|0|true|false]",
+        "Open (1, the default) or close (0) the page browser's web dev tools",
+        true,
+    ),
+    cmd(
+        "nui_list",
+        "nui_list",
+        "List every resource page: state, load time, focus",
+        false,
+    ),
+    cmd(
+        "nui_stats",
+        "nui_stats",
+        "Page counters, browser processes and memory",
+        false,
+    ),
+    cmd(
+        "nui_reload",
+        "nui_reload <resource>",
+        "Reload a resource's page",
         true,
     ),
     cmd(
