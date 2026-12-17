@@ -488,6 +488,28 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end",
     },
     ApiDocEntry {
+        name: "GetNumResources",
+        category: "Resources",
+        side: "shared",
+        summary: "How many resources are loaded on this side, the calling resource included.",
+        params: &[],
+        returns: "integer",
+        example: "for i = 0, GetNumResources() - 1 do print(GetResourceByFindIndex(i)) end",
+    },
+    ApiDocEntry {
+        name: "GetResourceByFindIndex",
+        category: "Resources",
+        side: "shared",
+        summary: "The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.",
+        params: &[ApiParamDoc {
+            name: "index",
+            lua_type: "integer",
+            description: "Position from 0 to `GetNumResources() - 1`.",
+        }],
+        returns: "string|nil",
+        example: "print(GetResourceByFindIndex(0))",
+    },
+    ApiDocEntry {
         name: "GetPlayerIdentifier",
         category: "Players",
         side: "server",

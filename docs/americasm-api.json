@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 26,
-    "functions": 265,
+    "functions": 267,
     "natives": 2116,
     "resources": 46
   },
@@ -931,6 +931,30 @@
       "returns": "integer",
       "side": "shared",
       "summary": "How many values a resource's manifest has for a metadata key (0 when none)."
+    },
+    {
+      "category": "Resources",
+      "example": "for i = 0, GetNumResources() - 1 do print(GetResourceByFindIndex(i)) end",
+      "name": "GetNumResources",
+      "params": [],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "How many resources are loaded on this side, the calling resource included."
+    },
+    {
+      "category": "Resources",
+      "example": "print(GetResourceByFindIndex(0))",
+      "name": "GetResourceByFindIndex",
+      "params": [
+        {
+          "description": "Position from 0 to `GetNumResources() - 1`.",
+          "name": "index",
+          "type": "integer"
+        }
+      ],
+      "returns": "string|nil",
+      "side": "shared",
+      "summary": "The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end."
     },
     {
       "category": "Players",

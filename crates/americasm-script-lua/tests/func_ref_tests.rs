@@ -491,3 +491,26 @@ assert(GetResourceMetadata("mylib", "version", 1) == nil, "index past the end")
     let _ = fs::remove_dir_all(d1);
     let _ = fs::remove_dir_all(d2);
 }
+
+#[test]
+fn resources_can_be_listed_by_index() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config());
+    let (d1, lib) = make("list", "alpha", "", &[]);
+    rt.load_resource(&lib, &host).unwrap();
+    let (d2, user) = make(
+        "list",
+        "beta",
+        r#"
+assert(GetNumResources() == 2, "count " .. tostring(GetNumResources()))
+assert(GetResourceByFindIndex(0) == "alpha", "first")
+assert(GetResourceByFindIndex(1) == "beta", "own, second")
+assert(GetResourceByFindIndex(2) == nil, "past the end")
+assert(GetResourceByFindIndex(-1) == nil, "negative")
+"#,
+        &[],
+    );
+    rt.load_resource(&user, &host).unwrap();
+    let _ = fs::remove_dir_all(d1);
+    let _ = fs::remove_dir_all(d2);
+}

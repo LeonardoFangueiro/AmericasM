@@ -1,6 +1,7 @@
 AddAudioSubmixOutput
 AddStateBagChangeHandler
 AddTextEntry
+AddTextEntryByHash
 CancelEvent
 CreateAudioSubmix
 CreateDui
@@ -57,6 +58,7 @@ GetNumPlayerIdentifiers
 GetNumPlayerIndices
 GetNumPlayerTokens
 GetNumResourceMetadata
+GetNumResources
 GetPedArmour
 GetPedCauseOfDeath
 GetPedInVehicleSeat
@@ -77,6 +79,7 @@ GetPlayerServerId
 GetPlayerTimeOnline
 GetPlayerToken
 GetPlayerWantedLevel
+GetResourceByFindIndex
 GetResourceKvpFloat
 GetResourceKvpInt
 GetResourceKvpString

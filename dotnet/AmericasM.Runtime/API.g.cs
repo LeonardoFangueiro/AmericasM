@@ -94,6 +94,9 @@ public static class ServerNatives
     /// <param name="key">Metadata key, such as "dependency".</param>
     public static long GetNumResourceMetadata(string resource, string key) => Natives.Call<long>("GetNumResourceMetadata", resource, key)!;
 
+    /// <summary>How many resources are loaded on this side, the calling resource included.</summary>
+    public static long GetNumResources() => Natives.Call<long>("GetNumResources")!;
+
     /// <summary>Returns the health of a ped this resource spawned with SpawnServerPed, or nil for any other ped (`ped_damage` capability required on `api_version &gt;= 2`).</summary>
     /// <param name="netId">ServerPed NetEntityId returned by SpawnServerPed.</param>
     public static double? GetPedHealth(long netId) => Natives.Call<double?>("GetPedHealth", netId);
@@ -141,6 +144,10 @@ public static class ServerNatives
 
     /// <summary>Returns the number of currently connected players in the session.</summary>
     public static long GetPlayersCount() => Natives.Call<long>("GetPlayersCount")!;
+
+    /// <summary>The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.</summary>
+    /// <param name="index">Position from 0 to `GetNumResources() - 1`.</param>
+    public static string? GetResourceByFindIndex(long index) => Natives.Call<string>("GetResourceByFindIndex", index);
 
     /// <summary>Reads a persistent floating-point KVP value owned strictly by the calling resource (returns 0.0 if unset).</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>

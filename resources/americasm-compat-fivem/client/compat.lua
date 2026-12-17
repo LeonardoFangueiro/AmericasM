@@ -1304,6 +1304,7 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "IsModelValid", streamedReady },
         { "GetDisplayNameFromVehicleModel", Compat.GetDisplayNameFromVehicleModel },
         { "AddTextEntry", Compat.AddTextEntry },
+        { "AddTextEntryByHash", Compat.AddTextEntryByHash },
         { "GetLabelText", Compat.GetLabelText },
         { "BeginTextCommandThefeedPost", beginTextCommand },
         { "SetNotificationTextEntry", beginTextCommand },

@@ -459,6 +459,15 @@ function Compat.AddTextEntry(key, text)
     Compat.TextEntries[tostring(key)] = tostring(text)
 end
 
+--- Same as AddTextEntry but the label is given as its joaat hash (signed or unsigned).
+function Compat.AddTextEntryByHash(hash, text)
+    if type(hash) ~= "number" or text == nil then
+        return
+    end
+    Compat.TextEntriesByHash = Compat.TextEntriesByHash or {}
+    Compat.TextEntriesByHash[hash % 4294967296] = tostring(text)
+end
+
 --- Text added with AddTextEntry. Vehicle display names without an entry read as their name in
 --- title case; other unknown keys read "NULL", as in FiveM.
 function Compat.GetLabelText(key)
@@ -466,6 +475,13 @@ function Compat.GetLabelText(key)
     local text = Compat.TextEntries[key]
     if text ~= nil then
         return text
+    end
+    local byHash = Compat.TextEntriesByHash
+    if byHash ~= nil and key ~= "" then
+        local text = byHash[Compat.GetHashKey(key) % 4294967296]
+        if text ~= nil then
+            return text
+        end
     end
     local model = displayNames[key]
     if model ~= nil then
@@ -1445,6 +1461,8 @@ function Compat.SelfTest()
             check(Compat.TakeCommandText() == "", "the feed text is taken once")
         end
         check(Compat.GetLabelText("AMSTCAR") == "Selftest Car", "AddTextEntry / GetLabelText")
+        Compat.AddTextEntryByHash(Compat.GetHashKey("AM_HASH_LABEL"), "By hash")
+        check(Compat.GetLabelText("AM_HASH_LABEL") == "By hash", "AddTextEntryByHash / GetLabelText")
         Compat.DataVehicles.amselftestcar = nil
         Compat.TextEntries.AMSTCAR = nil
     end    check(Compat.ModelForAppearance(0x705E61F2) == "mp_m_freemode_01", "freemode hash resolves to its name")

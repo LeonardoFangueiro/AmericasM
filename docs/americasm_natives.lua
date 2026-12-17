@@ -760,6 +760,15 @@ function GetResourceMetadata(resource, key, index) end
 ---@return integer
 function GetNumResourceMetadata(resource, key) end
 
+--- [shared] How many resources are loaded on this side, the calling resource included.
+---@return integer
+function GetNumResources() end
+
+--- [shared] The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+---@param index integer Position from 0 to `GetNumResources() - 1`.
+---@return string|nil
+function GetResourceByFindIndex(index) end
+
 --- [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
 ---@param playerId integer Connected player ID (`1..=65535`); a numeric string is accepted.
 ---@param index? integer Optional 0-based index into the player's identifiers.

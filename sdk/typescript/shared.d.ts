@@ -194,6 +194,17 @@ declare function GetResourceMetadata(this: void, resource: string, key: string, 
 declare function GetNumResourceMetadata(this: void, resource: string, key: string): number;
 
 /**
+ * How many resources are loaded on this side, the calling resource included.
+ */
+declare function GetNumResources(this: void): number;
+
+/**
+ * The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+ * @param index - Position from 0 to `GetNumResources() - 1`.
+ */
+declare function GetResourceByFindIndex(this: void, index: number): string | undefined;
+
+/**
  * Returns a character's display name, or nil until the appearance is available.
  * @param playerId - Connected player ID (`1..=65535`).
  */

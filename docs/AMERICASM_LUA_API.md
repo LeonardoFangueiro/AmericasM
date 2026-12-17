@@ -2551,6 +2551,26 @@ How many values a resource's manifest has for a metadata key (0 when none).
 for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end
 ```
 
+### `GetNumResources() -> integer` (`shared`)
+
+How many resources are loaded on this side, the calling resource included.
+
+```lua
+for i = 0, GetNumResources() - 1 do print(GetResourceByFindIndex(i)) end
+```
+
+### `GetResourceByFindIndex(index: integer) -> string|nil` (`shared`)
+
+The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `index` | `integer` | Position from 0 to `GetNumResources() - 1`. |
+
+```lua
+print(GetResourceByFindIndex(0))
+```
+
 ### `GetCurrentResourceName() -> string` (`shared`)
 
 Returns the canonical name of the currently executing resource VM.

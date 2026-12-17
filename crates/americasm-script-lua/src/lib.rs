@@ -4613,6 +4613,33 @@ impl LuaScriptRuntime {
                 })?,
             )?;
         }
+        // `GetNumResources()` / `GetResourceByFindIndex(i)`: the loaded resources, sorted by name,
+        // counting the calling resource (its VM is not in the map while its script first runs).
+        {
+            let vms = self.vms.clone();
+            let own = resource_name.to_owned();
+            let names = move || -> Vec<String> {
+                let mut all: Vec<String> = vms.lock_recover().keys().cloned().collect();
+                if !all.contains(&own) {
+                    all.push(own.clone());
+                    all.sort();
+                }
+                all
+            };
+            let list = names.clone();
+            globals.set(
+                "GetNumResources",
+                lua.create_function(move |_, ()| Ok(list().len()))?,
+            )?;
+            globals.set(
+                "GetResourceByFindIndex",
+                lua.create_function(move |_, index: i64| {
+                    Ok(usize::try_from(index)
+                        .ok()
+                        .and_then(|i| names().into_iter().nth(i)))
+                })?,
+            )?;
+        }
         // `GetGroundZAt(x, y)` -> the topmost ground surface's z (indoors: the roof), or nil
         // where the world is not loaded or no probe is attached (server side).
         // A point outside the world's coordinate range is refused before the probe is called.
