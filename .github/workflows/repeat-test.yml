@@ -1,0 +1,57 @@
+name: Repeat a test (fork only)
+
+# Runs one test many times on one platform to tell a flaky test from a broken one.
+# Trigger: push a branch named measure/<anything> whose .github/measure.env sets:
+#   OS=windows-latest|ubuntu-latest|macos-15   PKG=<crate>   TARGET=--lib|--test <name>
+#   FILTER=<test name filter>   COUNT=<runs>   EXTRA=<extra cargo test args, optional>
+# The job prints every failure in full and a final "failed X of COUNT" line.
+
+on:
+  push:
+    branches:
+      - "measure/**"
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      os: ${{ steps.read.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: read
+        run: |
+          set -a; . .github/measure.env; set +a
+          echo "os=${OS:-ubuntu-latest}" >> "$GITHUB_OUTPUT"
+
+  repeat:
+    needs: config
+    name: repeat on ${{ needs.config.outputs.os }}
+    runs-on: ${{ needs.config.outputs.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Build the test binary (debug, as in CI)
+        shell: bash
+        run: |
+          set -a; . .github/measure.env; set +a
+          cargo test --locked -p "$PKG" $TARGET --no-run
+      - name: Run it COUNT times
+        shell: bash
+        run: |
+          set -a; . .github/measure.env; set +a
+          f=0
+          for r in $(seq 1 "$COUNT"); do
+            start=$(date +%s%N)
+            out=$(cargo test --locked -q -p "$PKG" $TARGET -- --test-threads=1 --nocapture $EXTRA "$FILTER" 2>&1) && ok=1 || ok=0
+            ms=$(( ($(date +%s%N) - start) / 1000000 ))
+            echo "run $r: ok=$ok ${ms}ms"
+            echo "$out" | grep -E "^MEASURE " | sed "s/^/  /"
+            if [ $ok = 0 ]; then f=$((f+1)); echo "---- run $r FAILED"; echo "$out" | grep -vE "^test .* ok$" | tail -40; fi
+          done
+          echo "$FILTER on ${{ needs.config.outputs.os }}: failed $f of $COUNT"
