@@ -18,6 +18,8 @@ mod hash_literals;
 mod natives_lua;
 mod discord_lua;
 mod gearbox_lua;
+mod cfx_host_lua;
+pub use cfx_host_lua::{CFX_HOST_NATIVES, CfxArg, CfxDefault, CfxHost, CfxNativeSpec};
 mod ped_audio_lua;
 pub use gearbox_lua::{GearboxState, MAX_GEAR_RATIO, VehicleGearboxHost};
 pub use natives_lua::{
@@ -449,6 +451,7 @@ struct BridgeState {
     player_language: Option<String>,
     screen_effects: Option<Arc<dyn ScreenEffectHost>>,
     gearbox: Option<Arc<dyn VehicleGearboxHost>>,
+    cfx_host: Option<Arc<dyn CfxHost>>,
     native_host: Option<NativeHost>,
     prompt_text_host: Option<PromptTextHost>,
     native_lookup: Option<NativeLookup>,
@@ -496,6 +499,10 @@ struct BridgeState {
     nui_focus_holders: Vec<Arc<str>>,
     nui_focus_ops: Vec<(Arc<str>, bool, bool)>,
     nui_keep_input_ops: Vec<(Arc<str>, bool)>,
+    /// `SetNuiZindex` calls waiting for the flush.
+    nui_zindex_ops: Vec<(Arc<str>, u32)>,
+    /// The last `SetNuiFocusKeepInput` of each resource (for `IsNuiFocusKeepingInput`).
+    nui_keep_input: HashMap<Arc<str>, bool>,
     bag_watcher_ops: Vec<BagWatcherOp>,
     logs: Vec<(Arc<str>, String)>,
 }
@@ -554,6 +561,7 @@ impl Default for BridgeState {
             player_language: None,
             screen_effects: None,
             gearbox: None,
+            cfx_host: None,
             native_host: None,
             prompt_text_host: None,
             native_lookup: None,
@@ -594,6 +602,8 @@ impl Default for BridgeState {
             nui_focus_holders: Vec::new(),
             nui_focus_ops: Vec::new(),
             nui_keep_input_ops: Vec::new(),
+            nui_zindex_ops: Vec::new(),
+            nui_keep_input: HashMap::new(),
             bag_watcher_ops: Vec::new(),
             logs: Vec::new(),
         }
@@ -916,6 +926,7 @@ impl BridgeState {
             && self.loading_screen_ops.is_empty()
             && self.nui_focus_ops.is_empty()
             && self.nui_keep_input_ops.is_empty()
+            && self.nui_zindex_ops.is_empty()
             && self.bag_watcher_ops.is_empty()
             && self.outbound_events.is_empty()
         {
@@ -1258,6 +1269,9 @@ impl BridgeState {
         }
         for (res, keep_input) in self.nui_keep_input_ops.drain(..) {
             host.set_nui_focus_keep_input(&res, keep_input)?;
+        }
+        for (res, z) in self.nui_zindex_ops.drain(..) {
+            host.set_nui_zindex(&res, z)?;
         }
         for op in self.bag_watcher_ops.drain(..) {
             match op {
@@ -3966,6 +3980,8 @@ impl LuaScriptRuntime {
             self.install_audio_streams(&globals, lua, &res_arc)?;
             // 8f. A car's gearbox: `GetVehicleGear`, `SetVehicleGearRatio` and friends.
             self.install_gearbox(&globals, lua)?;
+            // 8g. FiveM client natives the client answers from the game: `CFX_HOST_NATIVES`.
+            self.install_cfx_host(&globals, lua)?;
         }
         // 8c. The world clock and weather: `SetWorldTime`, `SetWorldWeather`, `FreezeWorldTime`
         //     (server only), `GetWorldTime`, `GetWorldWeather` (both sides).
@@ -7832,6 +7848,25 @@ impl LuaScriptRuntime {
                 globals.set("ShutdownLoadingScreenNui", shutdown)?;
             }
             {
+                let res = Arc::clone(&res_arc);
+                let bridge = self.bridge.clone();
+                globals.set(
+                    "SetManualShutdownLoadingScreenNui",
+                    lua.create_function(move |_, manual: bool| {
+                        let mut br = bridge.lock_recover();
+                        if br.loading_screen_ops.len()
+                            < americasm_scripting::MAX_LOADING_SCREEN_OPS
+                        {
+                            br.loading_screen_ops.push((
+                                Arc::clone(&res),
+                                americasm_scripting::LoadingScreenOp::SetManual(manual),
+                            ));
+                        }
+                        Ok(())
+                    })?,
+                )?;
+            }
+            {
                 let bridge = self.bridge.clone();
                 globals.set(
                     "IsNuiFocused",
@@ -7879,6 +7914,47 @@ impl LuaScriptRuntime {
                         br.check_capability(&res, ResourceCapability::Nui)?;
                         if br.nui_keep_input_ops.len() < MAX_PENDING_OPS {
                             br.nui_keep_input_ops.push((Arc::clone(&res), keep_input));
+                        }
+                        br.nui_keep_input.insert(Arc::clone(&res), keep_input);
+                        Ok(())
+                    })?,
+                )?;
+            }
+            {
+                // `IsNuiFocusKeepingInput()`: a resource that holds NUI focus (or asked for it
+                // this tick) last called `SetNuiFocusKeepInput(true)`.
+                let bridge = self.bridge.clone();
+                globals.set(
+                    "IsNuiFocusKeepingInput",
+                    lua.create_function(move |_, ()| {
+                        let br = bridge.lock_recover();
+                        let mut holders = br.nui_focus_holders.clone();
+                        for (res, focus, cursor) in &br.nui_focus_ops {
+                            holders.retain(|owner| owner != res);
+                            if *focus || *cursor {
+                                holders.push(Arc::clone(res));
+                            }
+                        }
+                        Ok(holders
+                            .iter()
+                            .any(|h| br.nui_keep_input.get(h).copied().unwrap_or(false)))
+                    })?,
+                )?;
+            }
+            {
+                // `SetNuiZindex(z)`: this resource's page in the stacking order of the
+                // resource pages (higher is in front).
+                let res = Arc::clone(&res_arc);
+                let bridge = self.bridge.clone();
+                globals.set(
+                    "SetNuiZindex",
+                    lua.create_function(move |_, z: i64| {
+                        let mut br = bridge.lock_recover();
+                        br.check_capability(&res, ResourceCapability::Nui)?;
+                        let z = u32::try_from(z.max(0)).unwrap_or(u32::MAX);
+                        br.nui_zindex_ops.retain(|(r, _)| r != &res);
+                        if br.nui_zindex_ops.len() < MAX_PENDING_OPS {
+                            br.nui_zindex_ops.push((Arc::clone(&res), z));
                         }
                         Ok(())
                     })?,

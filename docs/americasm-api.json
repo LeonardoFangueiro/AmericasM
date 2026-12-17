@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 278,
+    "functions": 297,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -5068,6 +5068,236 @@
     {
       "aliases": [],
       "category": "NUI",
+      "example": "SetManualShutdownLoadingScreenNui(true)",
+      "name": "SetManualShutdownLoadingScreenNui",
+      "overloads": [],
+      "params": [
+        {
+          "description": "True to wait for ShutdownLoadingScreenNui.",
+          "name": "manual",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "if IsNuiFocused() and not IsNuiFocusKeepingInput() then print('menu owns the input') end",
+      "name": "IsNuiFocusKeepingInput",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "SetNuiZindex(350)",
+      "name": "SetNuiZindex",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Stacking order, 0..899.",
+          "name": "zIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "local x, y = GetNuiCursorPosition()",
+      "name": "GetNuiCursorPosition",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        },
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer, integer",
+      "side": "client",
+      "summary": "The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet."
+    },
+    {
+      "aliases": [],
+      "category": "Network",
+      "example": "print(GetCurrentServerEndpoint())",
+      "name": "GetCurrentServerEndpoint",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "string",
+          "variadic": false
+        }
+      ],
+      "returns": "string|nil",
+      "side": "client",
+      "summary": "The server this client is connected to, as `host:port`, or nil when not connected."
+    },
+    {
+      "aliases": [],
+      "category": "Chat",
+      "example": "SetTextChatEnabled(false)",
+      "name": "SetTextChatEnabled",
+      "overloads": [],
+      "params": [
+        {
+          "description": "False to keep the chat closed.",
+          "name": "enabled",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "HUD",
+      "example": "SetMpGamerTagsVisibleDistance(50.0)",
+      "name": "SetMpGamerTagsVisibleDistance",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Meters.",
+          "name": "distance",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "Screen",
+      "example": "local from, dir = GetWorldCoordFromScreenCoord(0.5, 0.5)",
+      "name": "GetWorldCoordFromScreenCoord",
+      "overloads": [],
+      "params": [
+        {
+          "description": "0..1 from the left.",
+          "name": "screenX",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "description": "0..1 from the top.",
+          "name": "screenY",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "vector3",
+          "variadic": false
+        },
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "vector3",
+          "variadic": false
+        }
+      ],
+      "returns": "vector3, vector3",
+      "side": "client",
+      "summary": "The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera."
+    },
+    {
+      "aliases": [],
+      "category": "Voice",
+      "example": "if not MumbleIsActive() then print('voice off') end",
+      "name": "MumbleIsActive",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`)."
+    },
+    {
+      "aliases": [],
+      "category": "Voice",
+      "example": "MumbleSetActive(false)",
+      "name": "MumbleSetActive",
+      "overloads": [],
+      "params": [
+        {
+          "description": "False to turn voice off.",
+          "name": "active",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "`false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
       "example": "SetNuiFocus(true, true)",
       "name": "SetNuiFocus",
       "overloads": [],
@@ -7194,6 +7424,249 @@
       "returns": "boolean",
       "side": "client",
       "summary": "Same as `IsControlJustReleased`, also for disabled controls."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyDown(0x12) then print('Alt held') end",
+      "name": "IsRawKeyDown",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyUp(0x10) then print('Shift not held') end",
+      "name": "IsRawKeyUp",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyPressed(0x71) then print('F2') end",
+      "name": "IsRawKeyPressed",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key went down since the last script tick (once per press)."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyReleased(0x71) then print('F2 let go') end",
+      "name": "IsRawKeyReleased",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key was let go since the last script tick."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "DisableRawKeyThisFrame(0x47) if IsDisabledRawKeyDown(0x47) then print('G (hidden from others)') end",
+      "name": "IsDisabledRawKeyDown",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyUp(0x47) then print('G not held') end",
+      "name": "IsDisabledRawKeyUp",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyPressed(0x47) then print('G') end",
+      "name": "IsDisabledRawKeyPressed",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyReleased(0x47) then print('G let go') end",
+      "name": "IsDisabledRawKeyReleased",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "CreateThread(function() while true do DisableRawKeyThisFrame(0x47) Wait(0) end end)",
+      "name": "DisableRawKeyThisFrame",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key."
     },
     {
       "aliases": [],
@@ -65391,6 +65864,36 @@
             }
           ],
           "returns": "string"
+        },
+        {
+          "description": "Calls the client compat function `name` (for tests).",
+          "name": "CallCompat",
+          "parameters": [
+            {
+              "name": "name",
+              "optional": false,
+              "type": "string"
+            },
+            {
+              "name": "...",
+              "optional": false,
+              "type": "any"
+            }
+          ],
+          "params": [
+            "name: string",
+            "...: any"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "any",
+              "variadic": false
+            }
+          ],
+          "returns": "any"
         }
       ],
       "description": "Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically.",

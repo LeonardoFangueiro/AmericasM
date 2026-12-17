@@ -678,6 +678,63 @@ declare function SendLoadingScreenMessage(this: void, message: Record<string, an
 declare function ShutdownLoadingScreenNui(this: void): void;
 
 /**
+ * Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+ * @param manual - True to wait for ShutdownLoadingScreenNui.
+ */
+declare function SetManualShutdownLoadingScreenNui(this: void, manual: boolean): void;
+
+/**
+ * Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+ */
+declare function IsNuiFocusKeepingInput(this: void): boolean;
+
+/**
+ * Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+ * @param zIndex - Stacking order, 0..899.
+ */
+declare function SetNuiZindex(this: void, zIndex: number): void;
+
+/**
+ * The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet.
+ */
+declare function GetNuiCursorPosition(this: void): LuaMultiReturn<[number, number]>;
+
+/**
+ * The server this client is connected to, as `host:port`, or nil when not connected.
+ */
+declare function GetCurrentServerEndpoint(this: void): string | undefined;
+
+/**
+ * Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+ * @param enabled - False to keep the chat closed.
+ */
+declare function SetTextChatEnabled(this: void, enabled: boolean): boolean;
+
+/**
+ * How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+ * @param distance - Meters.
+ */
+declare function SetMpGamerTagsVisibleDistance(this: void, distance: number): void;
+
+/**
+ * The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera.
+ * @param screenX - 0..1 from the left.
+ * @param screenY - 0..1 from the top.
+ */
+declare function GetWorldCoordFromScreenCoord(this: void, screenX: number, screenY: number): LuaMultiReturn<[vector3, vector3]>;
+
+/**
+ * Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+ */
+declare function MumbleIsActive(this: void): boolean;
+
+/**
+ * `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+ * @param active - False to turn voice off.
+ */
+declare function MumbleSetActive(this: void, active: boolean): void;
+
+/**
  * Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
  * @param hasFocus - True to route keyboard input to NUI.
  * @param hasCursor - True to display the cursor and route mouse clicks to NUI.
@@ -857,6 +914,60 @@ declare function IsDisabledControlJustPressed(this: void, group: number, control
  * @param control - Control index 0..360.
  */
 declare function IsDisabledControlJustReleased(this: void, group: number, control: number): boolean;
+
+/**
+ * Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyDown(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyUp(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key went down since the last script tick (once per press).
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyPressed(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key was let go since the last script tick.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyReleased(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyDown(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyUp(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyPressed(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyReleased(this: void, vk: number): boolean;
+
+/**
+ * Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function DisableRawKeyThisFrame(this: void, vk: number): boolean;
 
 /**
  * Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.

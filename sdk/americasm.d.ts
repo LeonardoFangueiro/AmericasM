@@ -137,6 +137,8 @@ interface AmericasmExports_americasm_chat {
 
 /** Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically. (v3.1.0) */
 interface AmericasmExports_americasm_compat_fivem {
+  /** Calls the client compat function `name` (for tests). */
+  CallCompat(name: string, ...args: any[]): any;
   /** Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance). */
   ClientAppearanceAllowed(src: number): boolean;
   /** True while the player is connected. */
@@ -2126,6 +2128,63 @@ declare function SendLoadingScreenMessage(message: Record<string, any> | string)
 declare function ShutdownLoadingScreenNui(): void;
 
 /**
+ * [client] Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+ * @param manual True to wait for ShutdownLoadingScreenNui.
+ */
+declare function SetManualShutdownLoadingScreenNui(manual: boolean): void;
+
+/**
+ * [client] Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+ */
+declare function IsNuiFocusKeepingInput(): boolean;
+
+/**
+ * [client] Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+ * @param zIndex Stacking order, 0..899.
+ */
+declare function SetNuiZindex(zIndex: number): void;
+
+/**
+ * [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet.
+ */
+declare function GetNuiCursorPosition(): [number, number];
+
+/**
+ * [client] The server this client is connected to, as `host:port`, or nil when not connected.
+ */
+declare function GetCurrentServerEndpoint(): string | null;
+
+/**
+ * [client] Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+ * @param enabled False to keep the chat closed.
+ */
+declare function SetTextChatEnabled(enabled: boolean): boolean;
+
+/**
+ * [client] How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+ * @param distance Meters.
+ */
+declare function SetMpGamerTagsVisibleDistance(distance: number): void;
+
+/**
+ * [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera.
+ * @param screenX 0..1 from the left.
+ * @param screenY 0..1 from the top.
+ */
+declare function GetWorldCoordFromScreenCoord(screenX: number, screenY: number): [vector3, vector3];
+
+/**
+ * [client] Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+ */
+declare function MumbleIsActive(): boolean;
+
+/**
+ * [client] `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+ * @param active False to turn voice off.
+ */
+declare function MumbleSetActive(active: boolean): void;
+
+/**
  * [client] Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
  * @param hasFocus True to route keyboard input to NUI.
  * @param hasCursor True to display the cursor and route mouse clicks to NUI.
@@ -2583,6 +2642,60 @@ declare function IsDisabledControlJustPressed(group: number, control: number): b
  * @param control Control index 0..360.
  */
 declare function IsDisabledControlJustReleased(group: number, control: number): boolean;
+
+/**
+ * [client] Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyDown(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyUp(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key went down since the last script tick (once per press).
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyPressed(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key was let go since the last script tick.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyReleased(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyDown(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyUp(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyPressed(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyReleased(vk: number): boolean;
+
+/**
+ * [client] Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function DisableRawKeyThisFrame(vk: number): boolean;
 
 /**
  * [client] Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.

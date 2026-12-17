@@ -144,6 +144,9 @@ pub enum LoadingScreenOp {
     Message(String),
     /// `ShutdownLoadingScreenNui()`: a page with `loadscreen_manual_shutdown` may close.
     Shutdown,
+    /// `SetManualShutdownLoadingScreenNui(manual)`: whether the loading page waits for
+    /// `ShutdownLoadingScreenNui` (as `loadscreen_manual_shutdown` in the manifest).
+    SetManual(bool),
 }
 
 /// Most loading screen requests kept between two client ticks.
@@ -1182,6 +1185,7 @@ struct HostState {
     loading_screen_ops: Vec<(String, LoadingScreenOp)>,
     nui_focus_updates: Vec<NuiFocusUpdate>,
     nui_keep_input_updates: Vec<NuiFocusKeepInputUpdate>,
+    nui_zindex_updates: Vec<(String, u32)>,
     state_bag_watchers: BTreeMap<u64, String>,
     current_resource_name: Option<String>,
     active_origin_player: Option<PlayerId>,
@@ -1294,6 +1298,7 @@ impl InMemoryHostApi {
                 loading_screen_ops: Vec::new(),
                 nui_focus_updates: Vec::new(),
                 nui_keep_input_updates: Vec::new(),
+                nui_zindex_updates: Vec::new(),
                 state_bag_watchers: BTreeMap::new(),
                 current_resource_name: None,
                 active_origin_player: None,
@@ -1425,6 +1430,11 @@ impl InMemoryHostApi {
     /// Drains queued `SetNuiFocusKeepInput` transitions emitted by client Lua scripts.
     pub fn drain_nui_keep_input_updates(&self) -> Vec<NuiFocusKeepInputUpdate> {
         std::mem::take(&mut self.inner.lock().expect("host lock").nui_keep_input_updates)
+    }
+
+    /// Drains queued `SetNuiZindex` changes (resource, z-index) from client Lua scripts.
+    pub fn drain_nui_zindex_updates(&self) -> Vec<(String, u32)> {
+        std::mem::take(&mut self.inner.lock().expect("host lock").nui_zindex_updates)
     }
 
     /// Sets the host-level current resource context name (for non-VM direct host calls).
@@ -3884,6 +3894,16 @@ impl ScriptHostApi for InMemoryHostApi {
                 has_focus,
                 has_cursor,
             });
+        }
+        Ok(())
+    }
+
+    fn set_nui_zindex(&self, resource: &str, z_index: u32) -> Result<(), ScriptError> {
+        self.check_capability(resource, ResourceCapability::Nui)?;
+        let mut st = self.inner.lock().expect("host lock");
+        st.nui_zindex_updates.retain(|(r, _)| r != resource);
+        if st.nui_zindex_updates.len() < 64 {
+            st.nui_zindex_updates.push((resource.to_owned(), z_index));
         }
         Ok(())
     }

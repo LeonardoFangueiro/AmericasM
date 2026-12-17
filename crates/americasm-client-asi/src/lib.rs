@@ -80,6 +80,7 @@ pub mod restart_hold;
 pub mod runtime;
 pub mod screen_effects;
 pub mod vehicle_gearbox;
+pub mod cfx_natives;
 pub mod script_blips;
 mod script_cameras;
 pub mod script_controls;

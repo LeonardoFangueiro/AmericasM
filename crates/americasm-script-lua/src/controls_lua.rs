@@ -14,7 +14,7 @@ use americasm_scripting::ScriptSide;
 use mlua::{Function, Lua, Value};
 
 use crate::controls::{
-    ControlState, distance, distance2, game_timer_ms, heading_from_vector_2d, key_name_vk,
+    ControlState, RawKeyRead, distance, distance2, game_timer_ms, heading_from_vector_2d, key_name_vk,
 };
 
 pub type SharedControls = Arc<Mutex<ControlState>>;
@@ -199,6 +199,36 @@ pub fn install(lua: &Lua, side: ScriptSide, controls: &SharedControls) -> mlua::
             })?,
         )?;
     }
+    // Raw keys by Windows virtual key code (FiveM's `IS_RAW_KEY_*`).
+    for (name, what, honor) in [
+        ("IsRawKeyDown", RawKeyRead::Down, true),
+        ("IsRawKeyUp", RawKeyRead::Up, true),
+        ("IsRawKeyPressed", RawKeyRead::Pressed, true),
+        ("IsRawKeyReleased", RawKeyRead::Released, true),
+        ("IsDisabledRawKeyDown", RawKeyRead::Down, false),
+        ("IsDisabledRawKeyUp", RawKeyRead::Up, false),
+        ("IsDisabledRawKeyPressed", RawKeyRead::Pressed, false),
+        ("IsDisabledRawKeyReleased", RawKeyRead::Released, false),
+    ] {
+        let c = controls.clone();
+        g.set(
+            name,
+            lua.create_function(move |_, vk: Value| {
+                Ok(int_arg(&vk).map_or(what == RawKeyRead::Up, |v| {
+                    lock(&c).raw_key(v, what, honor)
+                }))
+            })?,
+        )?;
+    }
+    {
+        let c = controls.clone();
+        g.set(
+            "DisableRawKeyThisFrame",
+            lua.create_function(move |_, vk: Value| {
+                Ok(int_arg(&vk).is_some_and(|v| lock(&c).disable_raw_key(v)))
+            })?,
+        )?;
+    }
     for name in ["IsInputDisabled", "IsUsingKeyboard"] {
         let c = controls.clone();
         g.set(
@@ -288,6 +318,60 @@ mod tests {
             .eval()
             .unwrap();
         assert!(!again);
+    }
+
+    #[test]
+    fn raw_keys_read_virtual_keys_and_obey_disable() {
+        let (lua, c) = vm(ScriptSide::Client);
+        let t0 = Instant::now();
+        {
+            let mut s = lock(&c);
+            let mut f = ControlFrame::default();
+            // F (0x46) and Numpad 5 (0x65), which no control uses.
+            f.set_key(0x46);
+            f.set_key(0x65);
+            s.feed(&f);
+            s.begin_tick(t0);
+        }
+        let ok: bool = lua
+            .load(
+                r#"
+                assert(IsRawKeyDown(0x65) == true and IsRawKeyPressed(0x65) == true)
+                assert(IsRawKeyUp(0x65) == false and IsRawKeyReleased(0x65) == false)
+                assert(IsRawKeyDown(0x47) == false and IsRawKeyUp(0x47) == true)
+                assert(DisableRawKeyThisFrame(0x46) == true)
+                assert(IsRawKeyDown(0x46) == false and IsRawKeyUp(0x46) == true)
+                assert(IsRawKeyPressed(0x46) == false)
+                assert(IsDisabledRawKeyDown(0x46) == true and IsDisabledRawKeyPressed(0x46) == true)
+                assert(IsDisabledRawKeyUp(0x46) == false)
+                assert(DisableRawKeyThisFrame(0) == false and DisableRawKeyThisFrame(300) == false)
+                assert(IsRawKeyDown(-1) == false and IsRawKeyUp(999) == true)
+                return true
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert!(ok);
+        {
+            let mut s = lock(&c);
+            s.feed(&ControlFrame::default());
+            s.begin_tick(t0 + Duration::from_millis(20));
+        }
+        let ok: bool = lua
+            .load(
+                r#"
+                -- The disable lasted one tick; both keys were let go.
+                assert(IsRawKeyReleased(0x46) == true and IsRawKeyReleased(0x65) == true)
+                assert(IsDisabledRawKeyReleased(0x46) == true)
+                assert(IsRawKeyDown(0x46) == false)
+                return true
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert!(ok);
+        // The raw reads need every virtual key polled.
+        assert_eq!(crate::controls::polled_vks().len(), 254);
     }
 
     #[test]

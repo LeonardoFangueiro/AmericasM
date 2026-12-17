@@ -138,3 +138,58 @@ do
     Test.assertEq(objs.handle, -1, "FindFirstObject with no known objects")
     Test.assertEq(#objs.entities, 0, "no objects listed")
 end
+
+-- Voice channels and the talking override.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local me = call("LocalServerId")
+    local known = call("GetPlayerFromServerId", me) ~= -1
+    Test.assertEq(call("MumbleDoesChannelExist", me), known, "a known player's id is a channel")
+    Test.assertEq(call("MumbleDoesChannelExist", 999), false, "an unknown id is no channel")
+    Test.assertEq(call("MumbleDoesChannelExist", -1), false, "-1 is no channel")
+    call("MumbleSetVoiceChannel", 555)
+    Test.assertEq(call("MumbleDoesChannelExist", 555), true, "our own channel exists")
+    call("MumbleClearVoiceChannel")
+    Test.assertEq(call("MumbleDoesChannelExist", 555), false, "cleared channel is gone")
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), false, "player 7 is quiet")
+    call("SetPlayerTalkingOverride", 7, true)
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), true, "the override makes player 7 talk")
+    call("SetPlayerTalkingOverride", 7, false)
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), false, "override off")
+end
+
+-- NUI callback types and raw NUI callbacks.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local t = call("NuiCallbackProbe", "type", "openMenu", { a = 1 })
+    Test.assertEq(t.registered, true, "RegisterNuiCallbackType registers a NUI callback")
+    local r = call("NuiCallbackProbe", "raw", "rawThing", { x = 5 })
+    Test.assertEq(r.registered, true, "RegisterRawNuiCallback registers a NUI callback")
+    Test.assertEq(r.requests, 1, "the raw handler got one request")
+    Test.assertEq(r.answer.method, "POST", "raw request method")
+    Test.assertEq(r.answer.path, "/rawThing", "raw request path")
+    Test.assertEq(r.answer.echo, '{"x":5}', "raw request body is the posted JSON text")
+    Test.assertEq(r.after.status, 404, "after UnregisterRawNuiCallback the page gets 404")
+end
+
+-- Packed server events (`TriggerServerEventInternal`). Payloads go as hex: binary strings do
+-- not cross exports.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local function unpackHex(hex)
+        return Test.callClientExport("americasm-compat-fivem", "CallCompat", "UnpackHexPayload", hex)
+    end
+    -- MessagePack [1, "hi", true, nil, -3, 2.5, {a=7}]
+    local args = unpackHex("9701a26869c3c0fdcb400400000000000081a16107")
+    Test.assertEq(args.n, 7, "seven arguments")
+    Test.assertEq(args.a1, 1, "positive fixint")
+    Test.assertEq(args.a2, "hi", "fixstr")
+    Test.assertEq(args.a3, true, "true")
+    Test.assertEq(args.a5, -3, "negative fixint")
+    Test.assertEq(args.a6, 2.5, "float64")
+    Test.assertEq(args.a7.a, 7, "fixmap")
+    Test.assertEq(unpackHex("9201"), nil, "a truncated payload is refused")
+    Test.assertEq(unpackHex("c1"), nil, "an unknown type is refused")
+    Test.assertEq(call("SendHexPayload", "x:y", "c1"), false, "bad payload sends nothing")
+    Test.assertEq(call("SendHexPayload", "x:y", "9105"), true, "a packed event is sent")
+end

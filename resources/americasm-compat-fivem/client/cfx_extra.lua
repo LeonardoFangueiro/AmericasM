@@ -58,6 +58,285 @@ Compat.EndFindPickup = endFind
 --- The game this runs in, as FiveM names it.
 Compat.GetCurrentGameName = function() return "gta5" end
 
+-- Packed event arguments. `msgpack.pack_args(...)` keeps the values as they are (as on the
+-- server); a real MessagePack string (from a script's own packer) is decoded here.
+local MAX_PACK_DEPTH = 32
+
+local function mpDecode(s, pos, depth)
+    if depth > MAX_PACK_DEPTH then
+        error("msgpack: nested too deep")
+    end
+    local b = s:byte(pos)
+    if b == nil then
+        error("msgpack: truncated")
+    end
+    local function arr(n, p)
+        local t = {}
+        for i = 1, n do
+            t[i], p = mpDecode(s, p, depth + 1)
+        end
+        return t, p
+    end
+    local function map(n, p)
+        local t = {}
+        for _ = 1, n do
+            local k, v
+            k, p = mpDecode(s, p, depth + 1)
+            v, p = mpDecode(s, p, depth + 1)
+            if k ~= nil then
+                t[k] = v
+            end
+        end
+        return t, p
+    end
+    if b <= 0x7f then return b, pos + 1 end
+    if b >= 0xe0 then return b - 0x100, pos + 1 end
+    if b >= 0x80 and b <= 0x8f then return map(b - 0x80, pos + 1) end
+    if b >= 0x90 and b <= 0x9f then return arr(b - 0x90, pos + 1) end
+    if b >= 0xa0 and b <= 0xbf then
+        local n = b - 0xa0
+        return s:sub(pos + 1, pos + n), pos + 1 + n
+    end
+    if b == 0xc0 then return nil, pos + 1 end
+    if b == 0xc2 then return false, pos + 1 end
+    if b == 0xc3 then return true, pos + 1 end
+    local fmt = ({
+        [0xca] = ">f", [0xcb] = ">d", [0xcc] = ">I1", [0xcd] = ">I2", [0xce] = ">I4", [0xcf] = ">I8",
+        [0xd0] = ">i1", [0xd1] = ">i2", [0xd2] = ">i4", [0xd3] = ">i8",
+    })[b]
+    if fmt then
+        return string.unpack(fmt, s, pos + 1)
+    end
+    local lenFmt = ({ [0xd9] = ">I1", [0xda] = ">I2", [0xdb] = ">I4", [0xc4] = ">I1", [0xc5] = ">I2", [0xc6] = ">I4" })[b]
+    if lenFmt then
+        local n, p = string.unpack(lenFmt, s, pos + 1)
+        if p + n - 1 > #s then
+            error("msgpack: truncated")
+        end
+        return s:sub(p, p + n - 1), p + n
+    end
+    if b == 0xdc or b == 0xdd then
+        local n, p = string.unpack(b == 0xdc and ">I2" or ">I4", s, pos + 1)
+        if n > #s then error("msgpack: bad length") end
+        return arr(n, p)
+    end
+    if b == 0xde or b == 0xdf then
+        local n, p = string.unpack(b == 0xde and ">I2" or ">I4", s, pos + 1)
+        if n > #s then error("msgpack: bad length") end
+        return map(n, p)
+    end
+    error(("msgpack: unsupported type 0x%02x"):format(b))
+end
+
+--- The event arguments of a payload: a `msgpack.pack_args` result or a MessagePack string
+--- holding an array. Returns a packed table (`n` set), or nil for anything else.
+function Compat.UnpackEventPayload(payload, len)
+    if type(payload) == "table" and type(payload.args) == "table" then
+        return payload.args
+    end
+    if type(payload) ~= "string" then
+        return nil
+    end
+    local n = math.tointeger(tonumber(len))
+    if n ~= nil and n >= 0 and n < #payload then
+        payload = payload:sub(1, n)
+    end
+    if payload == "" then
+        return { n = 0 }
+    end
+    local ok, v, next = pcall(mpDecode, payload, 1, 0)
+    if not ok or type(v) ~= "table" or next ~= #payload + 1 then
+        return nil
+    end
+    local count = 0
+    for k in pairs(v) do
+        if math.type(k) ~= "integer" or k < 1 then
+            return nil
+        end
+        if k > count then count = k end
+    end
+    v.n = count
+    return v
+end
+
+--- Bytes from hex text (for tests: binary strings do not cross exports).
+function Compat.FromHex(hex)
+    return (tostring(hex):gsub("%x%x", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+--- Test helpers: decode or send a payload given as hex.
+function Compat.UnpackHexPayload(hex)
+    local b = Compat.FromHex(hex)
+    local args = Compat.UnpackEventPayload(b, #b)
+    if args == nil then
+        return nil
+    end
+    local out = { n = args.n }
+    for i = 1, args.n do
+        out["a" .. i] = args[i]
+    end
+    return out
+end
+
+function Compat.SendHexPayload(name, hex)
+    local b = Compat.FromHex(hex)
+    return Compat.TriggerServerEventInternal(name, b, #b)
+end
+
+if Compat.msgpack == nil then
+    Compat.msgpack = {
+        pack_args = function(...)
+            local packed = table.pack(...)
+            return setmetatable({ args = packed }, {
+                __index = { len = function() return 0 end },
+            })
+        end,
+        unpack_args = function(payload)
+            local args = Compat.UnpackEventPayload(payload)
+            if args then
+                return table.unpack(args, 1, args.n)
+            end
+        end,
+    }
+end
+
+--- `TriggerServerEventInternal(name, payload, length)`: the server event with packed arguments.
+function Compat.TriggerServerEventInternal(eventName, payload, len)
+    local args = Compat.UnpackEventPayload(payload, len)
+    if type(eventName) ~= "string" or args == nil then
+        return false
+    end
+    return Compat.TriggerServerEvent(eventName, table.unpack(args, 1, args.n))
+end
+
+--- `TriggerLatentServerEventInternal(name, payload, length, bps)`: as above; events here are
+--- not rate-limited per call, so `bps` is not used.
+function Compat.TriggerLatentServerEventInternal(eventName, payload, len, _bps)
+    return Compat.TriggerServerEventInternal(eventName, payload, len)
+end
+
+--- How compat registers a NUI callback (tests swap it).
+function Compat._registerNui(name, fn)
+    if type(RegisterNUICallback) == "function" then
+        RegisterNUICallback(name, fn)
+    end
+end
+
+--- `RegisterNuiCallbackType(name)`: NUI posts to `name` raise the local event
+--- `__cfx_nui:<name>` with `(data, cb)`, as FiveM's own `RegisterNUICallback` does.
+function Compat.RegisterNuiCallbackType(name)
+    if type(name) ~= "string" or name == "" then
+        return
+    end
+    Compat._registerNui(name, function(data, cb)
+        if type(TriggerEvent) == "function" then
+            TriggerEvent("__cfx_nui:" .. name, data, cb)
+        end
+    end)
+end
+
+-- Raw NUI callbacks: name -> handler(request, respond). Registered with the host once per
+-- name; unregistering leaves the host's callback answering 404.
+local rawNui = {}
+local rawNuiHosted = {}
+
+local function encodeBody(data)
+    if type(data) == "string" then
+        return data
+    end
+    if data == nil then
+        return ""
+    end
+    if type(json) == "table" and type(json.encode) == "function" then
+        local ok, s = pcall(json.encode, data)
+        if ok and type(s) == "string" then
+            return s
+        end
+    end
+    return ""
+end
+
+local function decodeBody(body)
+    if type(body) ~= "string" or body == "" then
+        return {}
+    end
+    if type(json) == "table" and type(json.decode) == "function" then
+        local ok, v = pcall(json.decode, body)
+        if ok and v ~= nil then
+            return v
+        end
+    end
+    return body
+end
+
+--- `RegisterRawNuiCallback(name, handler)`: `handler(request, respond)` gets the request as
+--- `{ method, path, headers, body }` (body is the posted text) and answers with
+--- `respond({ status, headers, body })`; the page receives `body` (JSON is decoded).
+function Compat.RegisterRawNuiCallback(name, handler)
+    if type(name) ~= "string" or name == "" or type(handler) ~= "function" then
+        return
+    end
+    rawNui[name] = handler
+    if rawNuiHosted[name] then
+        return
+    end
+    rawNuiHosted[name] = true
+    Compat._registerNui(name, function(data, cb)
+        local h = rawNui[name]
+        if h == nil then
+            cb({ ok = false, status = 404 })
+            return
+        end
+        local request = {
+            method = "POST",
+            path = "/" .. name,
+            headers = { ["Content-Type"] = "application/json; charset=UTF-8" },
+            body = encodeBody(data),
+        }
+        h(request, function(response)
+            local r = type(response) == "table" and response or {}
+            cb(decodeBody(r.body))
+        end)
+    end)
+end
+
+--- `UnregisterRawNuiCallback(name)`: the page's posts to `name` get a 404 answer again.
+function Compat.UnregisterRawNuiCallback(name)
+    rawNui[name] = nil
+end
+
+--- Runs a NUI callback that compat registered, as the page would post it (for tests):
+--- returns what the callback answered.
+function Compat.NuiCallbackProbe(kind, name, data)
+    local registered = {}
+    local real = Compat._registerNui
+    Compat._registerNui = function(n, fn) registered[n] = fn end
+    local events = {}
+    if kind == "type" then
+        Compat.RegisterNuiCallbackType(name)
+    elseif kind == "raw" then
+        Compat.RegisterRawNuiCallback(name, function(req, respond)
+            events[#events + 1] = req
+            respond({ status = 200, body = encodeBody({ echo = req.body, method = req.method, path = req.path }) })
+        end)
+    end
+    Compat._registerNui = real
+    local fn = registered[name]
+    if fn == nil then
+        return { registered = false }
+    end
+    local answer
+    fn(data, function(v) answer = v end)
+    if kind == "raw" then
+        Compat.UnregisterRawNuiCallback(name)
+        local after
+        fn(data, function(v) after = v end)
+        rawNuiHosted[name] = nil
+        return { registered = true, answer = answer, after = after, requests = #events }
+    end
+    return { registered = true, answer = answer }
+end
+
 Compat._registerSideInstaller(function(installIfMissing)
     local added = {}
     for _, name in ipairs({
@@ -66,6 +345,8 @@ Compat._registerSideInstaller(function(installIfMissing)
         "FindFirstObject", "FindNextObject", "EndFindObject",
         "FindFirstPickup", "FindNextPickup", "EndFindPickup",
         "GetCurrentGameName",
+        "RegisterNuiCallbackType", "RegisterRawNuiCallback", "UnregisterRawNuiCallback",
+        "TriggerServerEventInternal", "TriggerLatentServerEventInternal", "msgpack",
     }) do
         if installIfMissing(name, Compat[name]) then
             added[#added + 1] = name
@@ -105,4 +386,12 @@ if type(exports) == "function" or type(exports) == "table" then
     exports("FindWalk", Compat.FindWalk)
     exports("OpenFinderCount", Compat.OpenFinderCount)
     exports("GetCurrentGameName", Compat.GetCurrentGameName)
+    -- Any client compat function by name, for the resource's own tests.
+    exports("CallCompat", function(name, ...)
+        local f = Compat[name]
+        if type(f) ~= "function" then
+            error("no compat function " .. tostring(name))
+        end
+        return f(...)
+    end)
 end

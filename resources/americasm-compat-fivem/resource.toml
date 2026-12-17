@@ -62,4 +62,5 @@ client = [
     { name = "FindWalk", params = ["kind: string"], returns = "table", description = "Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests)." },
     { name = "OpenFinderCount", params = [], returns = "integer", description = "Number of entity walks still open (for tests)." },
     { name = "GetCurrentGameName", params = [], returns = "string", description = "Always \"gta5\"." },
+    { name = "CallCompat", params = ["name: string", "...: any"], returns = "any", description = "Calls the client compat function `name` (for tests)." },
 ]
