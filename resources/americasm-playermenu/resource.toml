@@ -1,0 +1,21 @@
+[resource]
+api_version = 2
+name = "americasm-playermenu"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua."
+dependencies = ["americasm-lib", "americasm-vehicles"]
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
+
+[scripts]
+shared = ["shared/config.lua"]
+server = ["server/main.lua"]
+client = ["client/main.lua"]
+
+[exports]
+server = [
+    { name = "GetAllowed", params = ["src: integer"], returns = "table", description = "The menu actions the player may use: { [\"players.goto\"] = true, ... }." },
+    { name = "Act", params = ["src: integer", "action: string", "args?: table"], returns = "table", description = "Runs a menu action for the player after its permission check: { ok, message, data }." },
+]

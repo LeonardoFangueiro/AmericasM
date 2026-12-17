@@ -289,6 +289,10 @@ lib = {}
 ---@field RemovePrincipal fun(src: integer, principal: string): boolean Removes an extra permission principal from a player.
 ---@field SetGroup fun(src: integer, groupName: string): boolean Assigns player to an RP permission group, syncing native ACE principals and SQLite.
 
+---@class AmericasmExports_americasm_playermenu
+---@field Act fun(src: integer, action: string, args?: table): table Runs a menu action for the player after its permission check: { ok, message, data }.
+---@field GetAllowed fun(src: integer): table The menu actions the player may use: { ["players.goto"] = true, ... }.
+
 ---@class AmericasmExports_americasm_polyzone
 ---@field SelfTest fun(): table Runs the zone math checks and returns { ok, checks, failures }.
 
@@ -378,6 +382,8 @@ lib = {}
 ---@field getKnownVehicleCount fun(): integer Returns number of tracked vehicles known to the client.
 ---@field getPlayerVehicle fun(playerId: integer): table? Returns the player's currently spawned personal vehicle record.
 ---@field isVehicleLocked fun(netId: integer): boolean Returns true if the specified vehicle is currently locked.
+---@field listModels fun(): table The curated vehicle catalog: { model, label, class, seats } sorted by label.
+---@field spawnPlayerVehicle fun(playerId: integer, model: string): table Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }.
 
 ---@class AmericasmExports_americasm_voice_ui
 ---@field AcceptCall fun(src: integer): table Answers the call ringing for src; both parties then hear each other at any distance.
@@ -557,6 +563,7 @@ lib = {}
 ---@field ["americasm-mysql"] AmericasmExports_americasm_mysql
 ---@field ["americasm-oxinventory"] AmericasmExports_americasm_oxinventory
 ---@field ["americasm-permissions"] AmericasmExports_americasm_permissions
+---@field ["americasm-playermenu"] AmericasmExports_americasm_playermenu
 ---@field ["americasm-polyzone"] AmericasmExports_americasm_polyzone
 ---@field ["americasm-queue"] AmericasmExports_americasm_queue
 ---@field ["americasm-resmon"] AmericasmExports_americasm_resmon

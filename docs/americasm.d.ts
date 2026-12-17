@@ -515,6 +515,14 @@ interface AmericasmExports_americasm_permissions {
   SetGroup(src: number, groupName: string): boolean;
 }
 
+/** vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua. (v1.0.0) */
+interface AmericasmExports_americasm_playermenu {
+  /** Runs a menu action for the player after its permission check: { ok, message, data }. */
+  Act(src: number, action: string, args?: Record<string, any>): Record<string, any>;
+  /** The menu actions the player may use: { ["players.goto"] = true, ... }. */
+  GetAllowed(src: number): Record<string, any>;
+}
+
 /** Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead. (v1.0.0) */
 interface AmericasmExports_americasm_polyzone {
   /** Runs the zone math checks and returns { ok, checks, failures }. */
@@ -693,6 +701,10 @@ interface AmericasmExports_americasm_vehicles {
   getPlayerVehicle(playerId: number): Record<string, any> | null;
   /** Returns true if the specified vehicle is currently locked. */
   isVehicleLocked(netId: number): boolean;
+  /** The curated vehicle catalog: { model, label, class, seats } sorted by label. */
+  listModels(): Record<string, any>;
+  /** Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }. */
+  spawnPlayerVehicle(playerId: number, model: string): Record<string, any>;
 }
 
 /** Proximity (Whisper/Normal/Shout) & Radio Frequency Voice HUD synchronized via State Bags and Flat Industrial NUI (v2.0.0) */
@@ -1037,6 +1049,7 @@ interface AmericasmExportsTable {
   "americasm-mysql": AmericasmExports_americasm_mysql;
   "americasm-oxinventory": AmericasmExports_americasm_oxinventory;
   "americasm-permissions": AmericasmExports_americasm_permissions;
+  "americasm-playermenu": AmericasmExports_americasm_playermenu;
   "americasm-polyzone": AmericasmExports_americasm_polyzone;
   "americasm-queue": AmericasmExports_americasm_queue;
   "americasm-resmon": AmericasmExports_americasm_resmon;

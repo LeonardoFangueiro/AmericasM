@@ -3789,6 +3789,17 @@ Permission groups (user, mod, admin, owner) with SQLite persistence and the nati
 |---|---|---|---|
 | `exports["americasm-permissions"].GetMyGroup` | `()` | `string` | Returns the local player's synced permission group. |
 
+### `americasm-playermenu` (`v1.0.0`)
+
+vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua.
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-playermenu"].GetAllowed` | `(src: integer)` | `table` | The menu actions the player may use: { ["players.goto"] = true, ... }. |
+| `exports["americasm-playermenu"].Act` | `(src: integer, action: string, args?: table)` | `table` | Runs a menu action for the player after its permission check: { ok, message, data }. |
+
 ### `americasm-polyzone` (`v1.0.0`)
 
 Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead.
@@ -3949,6 +3960,8 @@ Server-authoritative vehicle spawning, seat locking, headlights/engine state, an
 
 | Export | Signature | Returns | Description |
 |---|---|---|---|
+| `exports["americasm-vehicles"].spawnPlayerVehicle` | `(playerId: integer, model: string)` | `table` | Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }. |
+| `exports["americasm-vehicles"].listModels` | `()` | `table` | The curated vehicle catalog: { model, label, class, seats } sorted by label. |
 | `exports["americasm-vehicles"].getPlayerVehicle` | `(playerId: integer)` | `table?` | Returns the player's currently spawned personal vehicle record. |
 | `exports["americasm-vehicles"].isVehicleLocked` | `(netId: integer)` | `boolean` | Returns true if the specified vehicle is currently locked. |
 | `exports["americasm-vehicles"].getActiveVehicleCount` | `()` | `integer` | Returns total active personal vehicles tracked by this resource. |

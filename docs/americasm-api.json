@@ -3,7 +3,7 @@
     "events": 26,
     "functions": 263,
     "natives": 2116,
-    "resources": 44
+    "resources": 45
   },
   "events": [
     {
@@ -46544,6 +46544,32 @@
       "version": "2.0.0"
     },
     {
+      "client": [],
+      "description": "vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua.",
+      "resource": "americasm-playermenu",
+      "server": [
+        {
+          "description": "The menu actions the player may use: { [\"players.goto\"] = true, ... }.",
+          "name": "GetAllowed",
+          "params": [
+            "src: integer"
+          ],
+          "returns": "table"
+        },
+        {
+          "description": "Runs a menu action for the player after its permission check: { ok, message, data }.",
+          "name": "Act",
+          "params": [
+            "src: integer",
+            "action: string",
+            "args?: table"
+          ],
+          "returns": "table"
+        }
+      ],
+      "version": "1.0.0"
+    },
+    {
       "client": [
         {
           "description": "Runs the zone math checks and returns { ok, checks, failures }.",
@@ -47173,6 +47199,21 @@
       "description": "Server-authoritative vehicle spawning, seat locking, headlights/engine state, and owner cleanup (/veh, /dv, /vlock, /seat)",
       "resource": "americasm-vehicles",
       "server": [
+        {
+          "description": "Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }.",
+          "name": "spawnPlayerVehicle",
+          "params": [
+            "playerId: integer",
+            "model: string"
+          ],
+          "returns": "table"
+        },
+        {
+          "description": "The curated vehicle catalog: { model, label, class, seats } sorted by label.",
+          "name": "listModels",
+          "params": [],
+          "returns": "table"
+        },
         {
           "description": "Returns the player's currently spawned personal vehicle record.",
           "name": "getPlayerVehicle",
