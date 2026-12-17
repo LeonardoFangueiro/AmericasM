@@ -134,6 +134,14 @@ pub const CFX_HOST_NATIVES: &[CfxNativeSpec] = &[
     ("GetRandomVehicleDensityMultiplier", "", CfxDefault::OneF),
     ("GetParkedVehicleDensityMultiplier", "", CfxDefault::OneF),
     ("GetAmbientVehicleRangeMultiplier", "", CfxDefault::OneF),
+    // A vehicle's parts, read from the game.
+    ("GetVehicleTypeRaw", "v", CfxDefault::Zero),
+    ("GetVehicleNumberOfWheels", "v", CfxDefault::Zero),
+    ("GetVehicleWheelHealth", "v-", CfxDefault::ZeroF),
+    ("GetVehicleWheelSteeringAngle", "v-", CfxDefault::ZeroF),
+    ("GetVehicleWheelTireColliderSize", "v-", CfxDefault::ZeroF),
+    ("GetVehicleWheelFlags", "v-", CfxDefault::Zero),
+    ("GetVehicleIndicatorLights", "v", CfxDefault::Zero),
 ];
 
 /// The game handle of an entity argument of kind `kind` (`v`, `p` or `e`).

@@ -871,6 +871,52 @@ declare function GetParkedVehicleDensityMultiplier(this: void): number;
 declare function GetAmbientVehicleRangeMultiplier(this: void): number;
 
 /**
+ * The game's own vehicle type number for a vehicle (0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTypeRaw(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * How many wheels the game gives a vehicle (0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNumberOfWheels(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelHealth(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A wheel's steering angle now, in radians (0 for wheels that do not steer).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelSteeringAngle(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A tyre's radius in meters, as the game's wheel uses it.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelTireColliderSize(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelFlags(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleIndicatorLights(this: void, vehicle: number | Record<string, any>): number;
+
+/**
  * Removes a declarative 3D ground marker previously registered by this resource.
  * @param handle - Handle returned by RegisterWorldMarker.
  */

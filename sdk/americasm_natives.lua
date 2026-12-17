@@ -1706,6 +1706,45 @@ function GetParkedVehicleDensityMultiplier() end
 ---@return number
 function GetAmbientVehicleRangeMultiplier() end
 
+--- [client] The game's own vehicle type number for a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleTypeRaw(vehicle) end
+
+--- [client] How many wheels the game gives a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleNumberOfWheels(vehicle) end
+
+--- [client] A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelHealth(vehicle, wheelIndex) end
+
+--- [client] A wheel's steering angle now, in radians (0 for wheels that do not steer).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelSteeringAngle(vehicle, wheelIndex) end
+
+--- [client] A tyre's radius in meters, as the game's wheel uses it.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelTireColliderSize(vehicle, wheelIndex) end
+
+--- [client] A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return integer
+function GetVehicleWheelFlags(vehicle, wheelIndex) end
+
+--- [client] Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleIndicatorLights(vehicle) end
+
 --- [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
 ---@param doorHash integer|string World door hash.
 ---@param locked boolean True to lock the door.

@@ -3333,6 +3333,131 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "print(GetAmbientVehicleRangeMultiplier())",
     },
     ApiDocEntry {
+        name: "GetVehicleTypeRaw",
+        category: "Vehicles",
+        side: "client",
+        summary: "The game's own vehicle type number for a vehicle (0 when it cannot be read).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "integer",
+        example: "print(GetVehicleTypeRaw(veh))",
+    },
+    ApiDocEntry {
+        name: "GetVehicleNumberOfWheels",
+        category: "Vehicles",
+        side: "client",
+        summary: "How many wheels the game gives a vehicle (0 when it cannot be read).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "integer",
+        example: "for i = 0, GetVehicleNumberOfWheels(veh) - 1 do print(GetVehicleWheelHealth(veh, i)) end",
+    },
+    ApiDocEntry {
+        name: "GetVehicleWheelHealth",
+        category: "Vehicles",
+        side: "client",
+        summary: "A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+            ApiParamDoc {
+                name: "wheelIndex",
+                lua_type: "integer",
+                description: "0-based, in the game's wheel order.",
+            },
+        ],
+        returns: "number",
+        example: "if GetVehicleWheelHealth(veh, 0) < 1000.0 then print('front left is burst') end",
+    },
+    ApiDocEntry {
+        name: "GetVehicleWheelSteeringAngle",
+        category: "Vehicles",
+        side: "client",
+        summary: "A wheel's steering angle now, in radians (0 for wheels that do not steer).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+            ApiParamDoc {
+                name: "wheelIndex",
+                lua_type: "integer",
+                description: "0-based, in the game's wheel order.",
+            },
+        ],
+        returns: "number",
+        example: "print(math.deg(GetVehicleWheelSteeringAngle(veh, 0)))",
+    },
+    ApiDocEntry {
+        name: "GetVehicleWheelTireColliderSize",
+        category: "Vehicles",
+        side: "client",
+        summary: "A tyre's radius in meters, as the game's wheel uses it.",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+            ApiParamDoc {
+                name: "wheelIndex",
+                lua_type: "integer",
+                description: "0-based, in the game's wheel order.",
+            },
+        ],
+        returns: "number",
+        example: "print(GetVehicleWheelTireColliderSize(veh, 0))",
+    },
+    ApiDocEntry {
+        name: "GetVehicleWheelFlags",
+        category: "Vehicles",
+        side: "client",
+        summary: "A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+            ApiParamDoc {
+                name: "wheelIndex",
+                lua_type: "integer",
+                description: "0-based, in the game's wheel order.",
+            },
+        ],
+        returns: "integer",
+        example: "local steers = (GetVehicleWheelFlags(veh, 0) & 8) ~= 0",
+    },
+    ApiDocEntry {
+        name: "GetVehicleIndicatorLights",
+        category: "Vehicles",
+        side: "client",
+        summary: "Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "integer",
+        example: "if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end",
+    },
+    ApiDocEntry {
         name: "SetDoorState",
         category: "World",
         side: "server",

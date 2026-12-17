@@ -81,6 +81,7 @@ pub mod runtime;
 pub mod screen_effects;
 pub mod vehicle_gearbox;
 pub mod cfx_natives;
+pub mod cfx_vehicle;
 pub mod script_blips;
 mod script_cameras;
 pub mod script_controls;

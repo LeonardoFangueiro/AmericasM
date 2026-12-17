@@ -2428,6 +2428,52 @@ declare function GetParkedVehicleDensityMultiplier(): number;
 declare function GetAmbientVehicleRangeMultiplier(): number;
 
 /**
+ * [client] The game's own vehicle type number for a vehicle (0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTypeRaw(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] How many wheels the game gives a vehicle (0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNumberOfWheels(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelHealth(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A wheel's steering angle now, in radians (0 for wheels that do not steer).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelSteeringAngle(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A tyre's radius in meters, as the game's wheel uses it.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelTireColliderSize(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelFlags(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleIndicatorLights(vehicle: number | Record<string, any>): number;
+
+/**
  * [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
  * @param doorHash World door hash.
  * @param locked True to lock the door.

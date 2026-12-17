@@ -12114,6 +12114,7 @@ fn run_script_tick_inner(paused: bool) {
                 rt_ref.resources.ensure_screen_effects(addrs);
             }
             crate::cfx_natives::set_game_base(title.base);
+            crate::cfx_vehicle::set_vehicle_access(title.base, title.combat_veh_sync);
             if let Some(addrs) =
                 crate::vehicle_gearbox::GearboxAddrs::new(title.base, &title.combat_veh_sync)
             {

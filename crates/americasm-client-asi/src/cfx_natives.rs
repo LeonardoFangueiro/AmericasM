@@ -56,9 +56,69 @@ impl CfxHost for GameCfx {
                 let parked = read_game_f32(PARKED_VEHICLE_DENSITY)?;
                 Some(vec![ScriptValue::Float(f64::from(random.min(parked)))])
             }
+            "GetVehicleTypeRaw" => vehicle_read(&arg(0), |m, _, _, veh| {
+                m.u8(veh + cv::VEHICLE_TYPE)
+                    .map(|t| ScriptValue::Int(t.into()))
+            }),
+            "GetVehicleNumberOfWheels" => vehicle_read(&arg(0), |m, t, _, veh| {
+                cv::wheels(m, t, veh).map(|w| ScriptValue::Int(w.len() as i64))
+            }),
+            "GetVehicleWheelHealth" => {
+                let i = arg(1).int()?;
+                vehicle_read(&arg(0), |m, t, _, veh| {
+                    cv::tyre_health(m, cv::wheel(m, t, veh, i)?).map(float)
+                })
+            }
+            "GetVehicleWheelSteeringAngle" => wheel_f32(&arg(0), arg(1).int()?, cv::WHEEL_STEER),
+            "GetVehicleWheelTireColliderSize" => {
+                wheel_f32(&arg(0), arg(1).int()?, cv::WHEEL_RADIUS)
+            }
+            "GetVehicleWheelFlags" => {
+                let i = arg(1).int()?;
+                vehicle_read(&arg(0), |m, t, _, veh| {
+                    let w = cv::wheel(m, t, veh, i)?;
+                    m.u64(w + cv::WHEEL_FLAGS)
+                        .map(|f| ScriptValue::Int(f as i64))
+                })
+            }
+            "GetVehicleIndicatorLights" => vehicle_read(&arg(0), |_, _, a, veh| {
+                use americasm_proto::sync::vehicle_flags::{INDICATOR_LEFT, INDICATOR_RIGHT};
+                // SAFETY: the script tick thread, with the live vehicle under the script lock.
+                let flags =
+                    unsafe { crate::world_sync::read_vehicle_light_keys(a.base, &a.cv, veh) }?;
+                let mut out = 0;
+                if flags & INDICATOR_LEFT != 0 {
+                    out |= 1;
+                }
+                if flags & INDICATOR_RIGHT != 0 {
+                    out |= 2;
+                }
+                Some(ScriptValue::Int(out))
+            }),
             _ => None,
         }
     }
+}
+
+use crate::cfx_vehicle::{self as cv, CompTables, GameMem, Mem, VehicleAccess};
+
+fn float(v: f32) -> ScriptValue {
+    ScriptValue::Float(f64::from(v))
+}
+
+/// One value read from the vehicle given as argument `a`.
+fn vehicle_read(
+    a: &CfxArg,
+    f: impl FnOnce(&GameMem, CompTables, &VehicleAccess, usize) -> Option<ScriptValue>,
+) -> Option<Vec<ScriptValue>> {
+    cv::with_vehicle(a.entity()?, f).map(|v| vec![v])
+}
+
+/// A finite `f32` at `off` in wheel `index` of the vehicle given as argument `a`.
+fn wheel_f32(a: &CfxArg, index: i64, off: usize) -> Option<Vec<ScriptValue>> {
+    vehicle_read(a, |m, t, _, veh| {
+        cv::finite(m.f32(cv::wheel(m, t, veh, index)? + off)).map(float)
+    })
 }
 
 /// The game's base address, set once the client attached to the game.

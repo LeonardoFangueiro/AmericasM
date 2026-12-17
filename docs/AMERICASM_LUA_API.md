@@ -3455,6 +3455,94 @@ Sets only the gear a car is shifting to; the gearbox then shifts there. false fo
 SetVehicleNextGear(veh, 3)
 ```
 
+### `GetVehicleTypeRaw(vehicle: integer|table) -> integer` (`client`)
+
+The game's own vehicle type number for a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTypeRaw(veh))
+```
+
+### `GetVehicleNumberOfWheels(vehicle: integer|table) -> integer` (`client`)
+
+How many wheels the game gives a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+for i = 0, GetVehicleNumberOfWheels(veh) - 1 do print(GetVehicleWheelHealth(veh, i)) end
+```
+
+### `GetVehicleWheelHealth(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+if GetVehicleWheelHealth(veh, 0) < 1000.0 then print('front left is burst') end
+```
+
+### `GetVehicleWheelSteeringAngle(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A wheel's steering angle now, in radians (0 for wheels that do not steer).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(math.deg(GetVehicleWheelSteeringAngle(veh, 0)))
+```
+
+### `GetVehicleWheelTireColliderSize(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's radius in meters, as the game's wheel uses it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(GetVehicleWheelTireColliderSize(veh, 0))
+```
+
+### `GetVehicleWheelFlags(vehicle: integer|table, wheelIndex: integer) -> integer` (`client`)
+
+A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+local steers = (GetVehicleWheelFlags(veh, 0) & 8) ~= 0
+```
+
+### `GetVehicleIndicatorLights(vehicle: integer|table) -> integer` (`client`)
+
+Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end
+```
+
 ## Voice
 
 ### `MumbleIsActive() -> boolean` (`client`)
