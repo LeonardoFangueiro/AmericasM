@@ -639,3 +639,39 @@ dependency 'PolyZone'
             .any(|d| d.name == "americasm-polyzone")
     );
 }
+
+#[test]
+fn qbx_core_imports_load_the_framework_bridge() {
+    let root = unique_temp_dir("qbx");
+    write(
+        &root,
+        "fxmanifest.lua",
+        r#"
+fx_version 'cerulean'
+game 'gta5'
+shared_scripts { '@ox_lib/init.lua', '@qbx_core/modules/lib.lua' }
+client_scripts { '@qbx_core/modules/playerdata.lua', 'client.lua' }
+server_scripts { 'server.lua' }
+dependencies { 'ox_lib', 'qbx_core' }
+"#,
+    );
+    write(&root, "client.lua", "print(QBX.PlayerData.job)");
+    write(&root, "server.lua", "local p = exports.qbx_core:GetPlayer(source)");
+    let conv = convert_fxmanifest_dir(&root, "qbxjob").unwrap();
+    let m = &conv.manifest;
+    let framework = "@americasm-compat-framework/shared/framework.lua".to_owned();
+    assert_eq!(
+        m.imports.shared.iter().filter(|i| **i == framework).count(),
+        1,
+        "{:?}",
+        m.imports.shared
+    );
+    assert!(m.imports.client.contains(&framework), "{:?}", m.imports.client);
+    assert!(
+        m.resource
+            .dependencies
+            .iter()
+            .any(|d| d.name == "americasm-compat-framework")
+    );
+    assert!(!m.resource.dependencies.iter().any(|d| d.name == "qbx_core"));
+}

@@ -56,6 +56,14 @@ const DEPENDENCY_ALIASES: &[(&str, &str, &[(&str, &str)])] = &[
         &[("shared/locale.lua", "shared/locale.lua")],
     ),
     (
+        "qbx_core",
+        FRAMEWORK_BRIDGE_RESOURCE,
+        &[
+            ("modules/lib.lua", "shared/framework.lua"),
+            ("modules/playerdata.lua", "shared/framework.lua"),
+        ],
+    ),
+    (
         "oxmysql",
         MYSQL_BRIDGE_RESOURCE,
         &[("lib/MySQL.lua", "lib/MySQL.lua")],
@@ -946,6 +954,7 @@ fn scripts_reference_framework(
         &[
             "es_extended",
             "qb-core",
+            "qbx_core",
             "esx:getSharedObject",
             "QBCore:GetObject",
             "GetCoreObject",

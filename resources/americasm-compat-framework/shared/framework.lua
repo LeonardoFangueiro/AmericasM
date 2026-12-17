@@ -5,6 +5,9 @@
 -- importing resource's own VM, because functions and objects cannot cross resources here; the
 -- player data itself lives in americasm-compat-framework and is reached through plain-value exports.
 --
+-- Also answers `exports.qbx_core` (Qbox) and defines its `qbx` helpers and client `QBX.PlayerData`
+-- (`@qbx_core/modules/lib.lua` and `@qbx_core/modules/playerdata.lua` imports load this file).
+--
 -- Covered: getSharedObject / GetCoreObject (export and legacy event forms), players, money and
 -- accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications and the
 -- usual player events. Not covered: menus, ESX.Game/QBCore.Functions spawn helpers, MySQL.
@@ -220,6 +223,7 @@ if IS_SERVER then
     local nativeRegisterServerCallback = RegisterServerCallback
     local nativeRegisterCommand = RegisterCommand
     local usable = {}
+    AmFramework.usable = usable
     local warnedAsync = {}
 
     local function registerCallback(name, handler)
@@ -612,6 +616,9 @@ end
 if not IS_SERVER then
     local nativeTriggerServerCallback = TriggerServerCallback
 
+    QBX = QBX or {}
+    QBX.PlayerData = QBX.PlayerData or {}
+
     ESX.PlayerData = ESX.PlayerData or {}
     ESX.PlayerLoaded = false
     QBCore.PlayerData = QBCore.PlayerData or {}
@@ -641,6 +648,7 @@ if not IS_SERVER then
         ESX.PlayerData = AmFramework.esxPlayerData(data)
         ESX.PlayerLoaded = true
         QBCore.PlayerData = AmFramework.qbPlayerData(data)
+        QBX.PlayerData = QBCore.PlayerData
     end
     if type(RegisterNetEvent) == "function" then
         RegisterNetEvent("amfw:client:playerData", onPlayerData)
@@ -713,3 +721,373 @@ if not IS_SERVER then
         return countIn(AmFramework.raw, items) >= amount
     end
 end
+
+-- Qbox (qbx_core) ----------------------------------------------------------------------------
+-- `exports.qbx_core:Fn(...)` on both sides, the `qbx` helper table from modules/lib.lua and the
+-- client `QBX.PlayerData` from modules/playerdata.lua. Jobs and gangs come from the bridge's single
+-- job; a player has no gang ("none").
+
+qbx = qbx or {}
+qbx.string = qbx.string or {}
+qbx.math = qbx.math or {}
+qbx.table = qbx.table or {}
+qbx.array = qbx.array or {}
+
+function qbx.string.trim(str)
+    str = tostring(str)
+    local first = str:find("%S")
+    if first == nil then
+        return ""
+    end
+    local last = #str
+    while str:sub(last, last):find("%s") do
+        last = last - 1
+    end
+    return str:sub(first, last)
+end
+
+function qbx.string.capitalize(str)
+    return (tostring(str):gsub("^%l", string.upper))
+end
+
+function qbx.math.round(num, decimalPlaces)
+    local mult = 10 ^ (decimalPlaces or 0)
+    return math.floor(num * mult + 0.5) / mult
+end
+
+function qbx.math.isFinite(value)
+    return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+function qbx.table.size(tbl)
+    local n = 0
+    for _ in pairs(tbl or {}) do
+        n = n + 1
+    end
+    return n
+end
+
+function qbx.table.mapBySubfield(tbl, subfield)
+    local out = {}
+    for _, v in pairs(tbl or {}) do
+        local key = type(v) == "table" and v[subfield] or nil
+        if key ~= nil then
+            out[key] = out[key] or {}
+            table.insert(out[key], v)
+        end
+    end
+    return out
+end
+
+function qbx.array.contains(arr, val)
+    for _, v in ipairs(arr or {}) do
+        if v == val then
+            return true
+        end
+    end
+    return false
+end
+
+function qbx.getVehiclePlate(vehicle)
+    if not vehicle or vehicle == 0 or type(GetVehicleNumberPlateText) ~= "function" then
+        return nil
+    end
+    return qbx.string.trim(GetVehicleNumberPlateText(vehicle) or "")
+end
+
+function qbx.generateRandomPlate(pattern)
+    pattern = tostring(pattern or "........")
+    local out, i = {}, 1
+    while i <= #pattern and #out < 8 do
+        local ch = pattern:sub(i, i)
+        if ch == "^" and i < #pattern then
+            i = i + 1
+            out[#out + 1] = pattern:sub(i, i)
+        elseif ch == "1" then
+            out[#out + 1] = tostring(math.random(0, 9))
+        elseif ch == "A" then
+            out[#out + 1] = string.char(math.random(65, 90))
+        elseif ch == "." then
+            out[#out + 1] = math.random() < 0.5 and tostring(math.random(0, 9)) or string.char(math.random(65, 90))
+        else
+            out[#out + 1] = ch
+        end
+        i = i + 1
+    end
+    return table.concat(out):upper()
+end
+
+function qbx.getCardinalDirection(entity)
+    if type(GetEntityHeading) ~= "function" then
+        return "North"
+    end
+    local h = (GetEntityHeading(entity) or 0) % 360
+    if h < 45 or h >= 315 then
+        return "North"
+    elseif h < 135 then
+        return "West"
+    elseif h < 225 then
+        return "South"
+    end
+    return "East"
+end
+
+local function qbxGroups(pd)
+    local groups = {}
+    if type(pd) ~= "table" then
+        return groups
+    end
+    if pd.job and pd.job.name and pd.job.name ~= "unemployed" then
+        groups[pd.job.name] = pd.job.grade and pd.job.grade.level or 0
+    end
+    if pd.gang and pd.gang.name and pd.gang.name ~= "none" then
+        groups[pd.gang.name] = pd.gang.grade and pd.gang.grade.level or 0
+    end
+    return groups
+end
+
+-- filter: "police" | { "police", "ems" } | { police = 2 } (minimum grade).
+local function qbxHasGroup(pd, filter, primaryOnly)
+    local groups = qbxGroups(pd)
+    if primaryOnly then
+        local only = {}
+        if pd and pd.job and groups[pd.job.name] then
+            only[pd.job.name] = groups[pd.job.name]
+        end
+        if pd and pd.gang and groups[pd.gang.name] then
+            only[pd.gang.name] = groups[pd.gang.name]
+        end
+        groups = only
+    end
+    if type(filter) == "string" then
+        local grade = groups[filter]
+        return grade ~= nil, grade
+    end
+    if type(filter) == "table" then
+        for k, v in pairs(filter) do
+            if type(k) == "number" then
+                if groups[v] ~= nil then
+                    return true, groups[v]
+                end
+            elseif groups[k] ~= nil and groups[k] >= (tonumber(v) or 0) then
+                return true, groups[k]
+            end
+        end
+    end
+    return false
+end
+AmFramework.qbxHasGroup = qbxHasGroup
+
+local function vehiclesBy(field)
+    return function(_)
+        local out = {}
+        for name, v in pairs(QBCore.Shared.Vehicles or {}) do
+            if field == "hash" then
+                local hash = v.hash or (type(GetHashKey) == "function" and GetHashKey(name)) or name
+                out[hash] = v
+            else
+                out[name] = v
+            end
+        end
+        return out
+    end
+end
+
+local qbxApi = {
+    GetCoreVersion = function()
+        return "1.24.1-americasm"
+    end,
+    GetJobs = function()
+        return QBCore.Shared.Jobs or {}
+    end,
+    GetJob = function(name)
+        return (QBCore.Shared.Jobs or {})[name]
+    end,
+    GetGangs = function()
+        return QBCore.Shared.Gangs or {}
+    end,
+    GetGang = function(name)
+        return (QBCore.Shared.Gangs or {})[name]
+    end,
+    GetVehiclesByName = vehiclesBy("name"),
+    GetVehiclesByHash = vehiclesBy("hash"),
+    GetWeapons = function()
+        return QBCore.Shared.Weapons or {}
+    end,
+    GetLocations = function()
+        return QBCore.Shared.Locations or {}
+    end,
+}
+
+if IS_SERVER then
+    local function resolveSource(id)
+        if type(id) == "number" then
+            return id
+        end
+        local n = tonumber(id)
+        if n ~= nil then
+            return n
+        end
+        return safeBridge("GetPlayerByIdentifier", id)
+    end
+    local function playerData(id)
+        local src = resolveSource(id)
+        local data = src and safeBridge("GetPlayerData", src)
+        return src, data and AmFramework.qbPlayerData(data) or nil
+    end
+    local function moneyCall(op)
+        return function(id, kind, amount, _reason)
+            local src = resolveSource(id)
+            if src == nil then
+                return false
+            end
+            return safeBridge(op, src, kind or "cash", amount) == true
+        end
+    end
+
+    qbxApi.GetPlayer = function(id)
+        local src = resolveSource(id)
+        return src and QBCore.Functions.GetPlayer(src) or nil
+    end
+    qbxApi.GetPlayerByCitizenId = QBCore.Functions.GetPlayerByCitizenId
+    qbxApi.GetPlayerByLicense = QBCore.Functions.GetPlayerByCitizenId
+    qbxApi.GetPlayerByUserId = function()
+        return nil
+    end
+    qbxApi.GetPlayerByPhone = function()
+        return nil
+    end
+    qbxApi.GetOfflinePlayer = function()
+        return nil
+    end
+    qbxApi.GetSource = function(identifier)
+        return safeBridge("GetPlayerByIdentifier", identifier) or 0
+    end
+    qbxApi.GetPlayers = QBCore.Functions.GetPlayers
+    qbxApi.GetQBPlayers = QBCore.Functions.GetQBPlayers
+    qbxApi.GetPlayersData = function()
+        local out = {}
+        for _, src in ipairs(QBCore.Functions.GetPlayers()) do
+            local _, pd = playerData(src)
+            out[#out + 1] = pd
+        end
+        return out
+    end
+    qbxApi.Notify = function(src, text, kind, duration)
+        if type(text) == "table" then
+            text = text.text or text.description or text.title or ""
+        end
+        QBCore.Functions.Notify(src, text, kind, duration)
+    end
+    qbxApi.GetMoney = function(id, kind)
+        local src = resolveSource(id)
+        return src and safeBridge("GetMoney", src, kind or "cash") or 0
+    end
+    qbxApi.AddMoney = moneyCall("AddMoney")
+    qbxApi.RemoveMoney = moneyCall("RemoveMoney")
+    qbxApi.SetMoney = moneyCall("SetMoney")
+    qbxApi.SetMetadata = function(id, key, value)
+        local src = resolveSource(id)
+        return src ~= nil and safeBridge("SetMetadata", src, key, value) == true
+    end
+    qbxApi.GetMetadata = function(id, key)
+        local src = resolveSource(id)
+        return src and safeBridge("GetMetadata", src, key) or nil
+    end
+    qbxApi.HasGroup = function(src, filter)
+        local _, pd = playerData(src)
+        return qbxHasGroup(pd, filter, false)
+    end
+    qbxApi.HasPrimaryGroup = function(src, filter)
+        local _, pd = playerData(src)
+        return qbxHasGroup(pd, filter, true)
+    end
+    qbxApi.GetGroups = function(src)
+        local _, pd = playerData(src)
+        return qbxGroups(pd)
+    end
+    qbxApi.IsGradeBoss = function()
+        return false
+    end
+    qbxApi.SetPlayerPrimaryJob = function(id, name)
+        local src = resolveSource(id)
+        local _, pd = playerData(src)
+        local grade = pd and pd.job and pd.job.name == name and pd.job.grade.level or 0
+        return src ~= nil and safeBridge("SetJob", src, name, grade) == true
+    end
+    qbxApi.AddPlayerToJob = function(id, name, grade)
+        local src = resolveSource(id)
+        return src ~= nil and safeBridge("SetJob", src, name, tonumber(grade) or 0) == true
+    end
+    qbxApi.RemovePlayerFromJob = function(id, name)
+        local src = resolveSource(id)
+        local _, pd = playerData(src)
+        if src == nil or not pd or pd.job.name ~= name then
+            return false
+        end
+        return safeBridge("SetJob", src, "unemployed", 0) == true
+    end
+    qbxApi.SetJob = qbxApi.AddPlayerToJob
+    qbxApi.SetJobDuty = function(id, onDuty)
+        local src = resolveSource(id)
+        return src ~= nil and safeBridge("SetDuty", src, onDuty == true) == true
+    end
+    qbxApi.GetDutyCountJob = function(name)
+        local count, list = 0, {}
+        for _, src in ipairs(QBCore.Functions.GetPlayers()) do
+            local _, pd = playerData(src)
+            if pd and pd.job.name == name and pd.job.onduty then
+                count = count + 1
+                list[#list + 1] = src
+            end
+        end
+        return count, list
+    end
+    qbxApi.GetDutyCountType = function()
+        return 0, {}
+    end
+    qbxApi.IsWhitelisted = function(src)
+        return QBCore.Functions.HasPermission(src, "command")
+    end
+    qbxApi.IsPlayerBanned = function()
+        return false
+    end
+    qbxApi.CreateUseableItem = QBCore.Functions.CreateUseableItem
+    qbxApi.CanUseItem = function(item)
+        return AmFramework.usable ~= nil and AmFramework.usable[tostring(item)] or nil
+    end
+    qbxApi.UseItem = QBCore.Functions.UseItem
+    qbxApi.Login = function()
+        return false
+    end
+    qbxApi.Logout = function() end
+else
+    qbxApi.GetPlayerData = function()
+        return QBX.PlayerData
+    end
+    qbxApi.Notify = function(text, kind, duration)
+        QBCore.Functions.Notify(text, kind, duration)
+    end
+    qbxApi.HasGroup = function(filter)
+        return qbxHasGroup(QBX.PlayerData, filter, false)
+    end
+    qbxApi.HasPrimaryGroup = function(filter)
+        return qbxHasGroup(QBX.PlayerData, filter, true)
+    end
+    qbxApi.GetGroups = function()
+        return qbxGroups(QBX.PlayerData)
+    end
+    qbxApi.HasItem = QBCore.Functions.HasItem
+end
+
+-- `exports.qbx_core:Fn(a)` passes the proxy as `self`; `exports.qbx_core.Fn(a)` does not.
+local qbxProxy = {}
+for name, fn in pairs(qbxApi) do
+    qbxProxy[name] = function(first, ...)
+        if first == qbxProxy then
+            return fn(...)
+        end
+        return fn(first, ...)
+    end
+end
+aliasProxies.qbx_core = qbxProxy

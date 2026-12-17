@@ -58,6 +58,29 @@ exports("SelfTest", function(src)
         check(p.Functions.SetMetaData("hunger", 80) and p.Functions.GetMetaData("hunger") == 80, "Player.Functions.SetMetaData")
     end
 
+    local qbx_ = exports.qbx_core
+    local qp = qbx_:GetPlayer(src)
+    check(qp ~= nil and qp.PlayerData.source == src, "exports.qbx_core:GetPlayer returns a Player")
+    check(exports.qbx_core.GetPlayer(src) ~= nil, "exports.qbx_core.GetPlayer (dot call)")
+    check(qbx_:HasGroup(src, "mechanic") == true, "qbx HasGroup by name")
+    check(qbx_:HasGroup(src, { mechanic = 1 }) == true and qbx_:HasGroup(src, { mechanic = 3 }) == false,
+        "qbx HasGroup by minimum grade")
+    check(qbx_:GetGroups(src).mechanic == 1, "qbx GetGroups")
+    local qcash2 = qbx_:GetMoney(src, "cash")
+    check(qbx_:AddMoney(src, "cash", 5, "test") and qbx_:GetMoney(src, "cash") == qcash2 + 5, "qbx AddMoney")
+    check(qbx_:SetJobDuty(src, true) and select(1, qbx_:GetDutyCountJob("mechanic")) >= 1, "qbx SetJobDuty / GetDutyCountJob")
+    check(qbx_:SetMetadata(src, "stress", 10) and qbx_:GetMetadata(src, "stress") == 10, "qbx SetMetadata/GetMetadata")
+    local ident = qp and qp.PlayerData.citizenid
+    check(ident ~= nil and qbx_:GetSource(ident) == src, "qbx GetSource by citizenid")
+    check(ident ~= nil and qbx_:AddMoney(ident, "bank", 1) == true, "qbx AddMoney by citizenid")
+    check(qbx_:AddPlayerToJob(src, "police", 3) and qbx_:HasPrimaryGroup(src, "police"), "qbx AddPlayerToJob")
+    check(qbx_:RemovePlayerFromJob(src, "police") and not qbx_:HasGroup(src, "police"), "qbx RemovePlayerFromJob")
+    qbx_:CreateUseableItem("qbx_test_item", function() end)
+    check(type(qbx_:CanUseItem("qbx_test_item")) == "function", "qbx CreateUseableItem / CanUseItem")
+    check(qbx.string.trim("  a b ") == "a b" and qbx.math.round(1.256, 2) == 1.26, "qbx string/math helpers")
+    check(#qbx.generateRandomPlate("11AA^X...") == 8, "qbx.generateRandomPlate")
+    check(qbx.table.size({ a = 1, b = 2 }) == 2 and qbx.array.contains({ 1, 2 }, 2), "qbx table/array helpers")
+
     check(type(ESX.RegisterServerCallback) == "function", "ESX.RegisterServerCallback exists")
     check(type(QBCore.Functions.CreateCallback) == "function", "QBCore.Functions.CreateCallback exists")
 
