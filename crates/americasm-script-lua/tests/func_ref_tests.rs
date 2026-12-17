@@ -466,3 +466,28 @@ end)
     let _ = fs::remove_dir_all(d1);
     let _ = fs::remove_dir_all(d2);
 }
+
+#[test]
+fn resource_metadata_comes_from_the_manifest() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config());
+    let (d1, lib) = make("meta", "mylib", "", &[]);
+    rt.load_resource(&lib, &host).unwrap();
+    let (d2, user) = make(
+        "meta",
+        "user",
+        r#"
+assert(GetResourceMetadata(GetCurrentResourceName(), "version", 0) == "1.0.0", "own version")
+assert(GetResourceMetadata("mylib", "version") == "1.0.0", "other version")
+assert(GetResourceMetadata("mylib", "author", 0) == nil, "empty author")
+assert(GetResourceMetadata("nope", "version", 0) == nil, "unknown resource")
+assert(GetNumResourceMetadata("mylib", "version") == 1, "count")
+assert(GetResourceMetadata("mylib", "version", 1) == nil, "index past the end")
+"#,
+        &[],
+    );
+    rt.load_resource(&user, &host).unwrap();
+    rt.unload_resource("mylib").unwrap();
+    let _ = fs::remove_dir_all(d1);
+    let _ = fs::remove_dir_all(d2);
+}

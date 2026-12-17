@@ -1212,6 +1212,21 @@ declare function GetResourceState(resourceName: string): string;
 declare function LoadResourceModule(path: string, resource?: string): any;
 
 /**
+ * [shared] Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+ * @param resource Resource name (a name another resource provides works too).
+ * @param key Metadata key, such as "version".
+ * @param index Which value, from 0, for keys with several values (dependency). Default 0.
+ */
+declare function GetResourceMetadata(resource: string, key: string, index?: number): string | null;
+
+/**
+ * [shared] How many values a resource's manifest has for a metadata key (0 when none).
+ * @param resource Resource name.
+ * @param key Metadata key, such as "dependency".
+ */
+declare function GetNumResourceMetadata(resource: string, key: string): number;
+
+/**
  * [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
  * @param playerId Connected player ID (`1..=65535`); a numeric string is accepted.
  * @param index Optional 0-based index into the player's identifiers.

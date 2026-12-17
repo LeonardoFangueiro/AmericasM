@@ -2504,6 +2504,33 @@ Runs a .lua file of this resource (listed in its scripts or files) and returns w
 local utils = LoadResourceModule('modules/utils.lua')
 ```
 
+### `GetResourceMetadata(resource: string, key: string, index: integer?) -> string?` (`shared`)
+
+Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name (a name another resource provides works too). |
+| `key` | `string` | Metadata key, such as "version". |
+| `index` | `integer?` | Which value, from 0, for keys with several values (dependency). Default 0. |
+
+```lua
+local version = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)
+```
+
+### `GetNumResourceMetadata(resource: string, key: string) -> integer` (`shared`)
+
+How many values a resource's manifest has for a metadata key (0 when none).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name. |
+| `key` | `string` | Metadata key, such as "dependency". |
+
+```lua
+for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end
+```
+
 ### `GetCurrentResourceName() -> string` (`shared`)
 
 Returns the canonical name of the currently executing resource VM.

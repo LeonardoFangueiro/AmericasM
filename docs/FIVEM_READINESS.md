@@ -45,7 +45,7 @@ How many of the natives and globals popular FiveM resources call exist here, mea
 
 The corpus is pinned to the commits below and kept in `tools/americasm-cli/tests/fixtures/fivem-corpus.json` (names only, no code). A test fails if the mapped share goes down. Refresh it with `tools/compat-corpus.sh`.
 
-Whole corpus (2026-12-17): **55.3% mapped** (1,670 of 3,020 called names), 74.4% with raw natives, 773 missing.
+Whole corpus (2026-12-17): **55.8% mapped** (1,685 of 3,020 called names), 74.9% with raw natives, 758 missing. The table below is the first run (55.3%); `tools/compat-corpus.sh` refreshes it.
 
 | Repository | Resource | Mapped | Mapped + raw | Missing names |
 |---|---|---|---|---|

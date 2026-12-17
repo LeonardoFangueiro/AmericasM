@@ -1509,6 +1509,35 @@ impl ResourceVm {
 type SharedVmMap = Arc<Mutex<BTreeMap<String, Arc<Mutex<ResourceVm>>>>>;
 /// `provides` aliases of loaded resources: alias -> resource that provides it.
 type SharedAliases = Arc<Mutex<HashMap<String, String>>>;
+/// Manifest values `GetResourceMetadata` reads: resource -> key -> values in order.
+type SharedMetadata = Arc<Mutex<HashMap<String, HashMap<String, Vec<String>>>>>;
+
+/// The FiveM metadata keys a resource's manifest answers for (`version`, `author`, ...).
+fn resource_metadata(res: &ResourceBundle) -> HashMap<String, Vec<String>> {
+    let meta = &res.manifest.resource;
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for (key, value) in [
+        ("name", &meta.name),
+        ("version", &meta.version),
+        ("author", &meta.author),
+        ("description", &meta.description),
+    ] {
+        if !value.is_empty() {
+            out.insert(key.to_owned(), vec![value.clone()]);
+        }
+    }
+    let deps: Vec<String> = meta.dependencies.iter().map(|d| d.name.clone()).collect();
+    if !deps.is_empty() {
+        out.insert("dependency".to_owned(), deps.clone());
+        out.insert("dependencies".to_owned(), deps);
+    }
+    if !meta.provides.is_empty() {
+        out.insert("provide".to_owned(), meta.provides.clone());
+    }
+    out.insert("fx_version".to_owned(), vec!["cerulean".to_owned()]);
+    out.insert("lua54".to_owned(), vec!["yes".to_owned()]);
+    out
+}
 
 /// The loaded resource a script means by `name`: the resource of that name, else the one that
 /// provides it (a stand-in such as `americasm-target` for `ox_target`).
@@ -1558,6 +1587,8 @@ pub struct LuaScriptRuntime {
     func_refs: func_ref::SharedFuncRefs,
     /// Names loaded resources provide for others (`[resource] provides`).
     aliases: SharedAliases,
+    /// Manifest values of loaded resources for `GetResourceMetadata`.
+    metadata: SharedMetadata,
     scratch_vms: Vec<Arc<Mutex<ResourceVm>>>,
     /// While set, an event dispatch reaches only this resource (see `settings_changed`).
     event_target: Option<String>,
@@ -1584,6 +1615,7 @@ impl LuaScriptRuntime {
             export_call_depth: Arc::new(AtomicUsize::new(0)),
             func_refs: Arc::default(),
             aliases: Arc::default(),
+            metadata: Arc::default(),
             scratch_vms: Vec::new(),
             event_target: None,
             typed_events: TypedEventRegistry::new(),
@@ -1833,6 +1865,7 @@ impl LuaScriptRuntime {
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         let final_metrics = removed
             .map(|arc| {
                 let mut vm = arc.lock().expect("vm lock");
@@ -1921,6 +1954,7 @@ impl LuaScriptRuntime {
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         if let Some(vm_arc) = removed {
             let mut vm = vm_arc.lock().expect("vm lock");
             // The resource's assemblies stop before its Lua state goes.
@@ -4509,6 +4543,39 @@ impl LuaScriptRuntime {
                         || vms.lock_recover().contains_key(&name)
                         || aliases.lock_recover().contains_key(&name);
                     Ok(if loaded { "started" } else { "missing" })
+                })?,
+            )?;
+        }
+        // `GetResourceMetadata(resource, key[, index])` / `GetNumResourceMetadata(resource, key)`:
+        // the manifest's name, version, author, description, dependency and provide entries.
+        {
+            let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
+            let metadata = self.metadata.clone();
+            globals.set(
+                "GetResourceMetadata",
+                lua.create_function(
+                    move |_, (res, key, index): (String, String, Option<i64>)| {
+                        let name = resolve_resource_name(&vms.lock_recover(), &aliases, &res);
+                        let index = usize::try_from(index.unwrap_or(0)).ok();
+                        Ok(metadata.lock_recover().get(&name).and_then(|m| {
+                            m.get(&key).and_then(|v| index.and_then(|i| v.get(i).cloned()))
+                        }))
+                    },
+                )?,
+            )?;
+            let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
+            let metadata = self.metadata.clone();
+            globals.set(
+                "GetNumResourceMetadata",
+                lua.create_function(move |_, (res, key): (String, String)| {
+                    let name = resolve_resource_name(&vms.lock_recover(), &aliases, &res);
+                    Ok(metadata
+                        .lock_recover()
+                        .get(&name)
+                        .and_then(|m| m.get(&key))
+                        .map_or(0, Vec::len))
                 })?,
             )?;
         }
@@ -8885,6 +8952,9 @@ impl ScriptRuntime for LuaScriptRuntime {
         host: &dyn ScriptHostApi,
     ) -> Result<(), ScriptError> {
         let name = res.name().to_owned();
+        self.metadata
+            .lock_recover()
+            .insert(name.clone(), resource_metadata(res));
         // Two names that normalise to the same `res_<clean>__` DB prefix (e.g. `a-b`, `a_b`,
         // `A--B`) would share each other's SQL tables; the first one loaded keeps the namespace.
         let db_prefix = resource_db_table_prefix(&name);
@@ -9106,6 +9176,7 @@ impl ScriptRuntime for LuaScriptRuntime {
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         let Some(vm_arc) = removed else {
             return Err(ScriptError::ResourceNotLoaded(name.to_owned()));
         };

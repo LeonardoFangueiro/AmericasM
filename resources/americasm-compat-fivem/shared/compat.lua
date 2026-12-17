@@ -1112,6 +1112,71 @@ function Compat.norm(v)
 end
 
 -- ============================================================================
+-- Citizen.InvokeNative (FiveM call shape over InvokeNative*)
+-- `Citizen.InvokeNative(hash, args..., Citizen.ResultAsFloat())`: result markers choose the
+-- InvokeNative* variant, pointer markers become PointerValue* out arguments.
+
+local RESULT_MARK = {}
+local POINTER_MARK = {}
+local resultInvoker = { i = "InvokeNative", f = "InvokeNativeFloat", s = "InvokeNativeString", v = "InvokeNativeVector", b = "InvokeNativeBool" }
+local pointerMaker = { i = "PointerValueInt", f = "PointerValueFloat", v = "PointerValueVector" }
+
+local function resultMarker(kind)
+    return function()
+        return setmetatable({ kind = kind }, RESULT_MARK)
+    end
+end
+
+local function pointerMarker(kind)
+    return function()
+        return setmetatable({ kind = kind }, POINTER_MARK)
+    end
+end
+
+Compat.ResultAsInteger = resultMarker("i")
+Compat.ResultAsLong = resultMarker("i")
+Compat.ReturnResultAnyway = resultMarker("i")
+Compat.ResultAsFloat = resultMarker("f")
+Compat.ResultAsString = resultMarker("s")
+Compat.ResultAsVector = resultMarker("v")
+Compat.PointerValueInt = pointerMarker("i")
+Compat.PointerValueIntInitialized = pointerMarker("i")
+Compat.PointerValueFloat = pointerMarker("f")
+Compat.PointerValueFloatInitialized = pointerMarker("f")
+Compat.PointerValueVector = pointerMarker("v")
+
+function Compat.InvokeNative(hash, ...)
+    if type(hash) == "string" then
+        hash = tonumber(hash)
+    end
+    if type(hash) ~= "number" then
+        error("Citizen.InvokeNative needs a native hash", 2)
+    end
+    local invoker = "InvokeNative"
+    local args = {}
+    local given = table.pack(...)
+    for i = 1, given.n do
+        local v = given[i]
+        local mt = type(v) == "table" and getmetatable(v) or nil
+        if mt == RESULT_MARK then
+            invoker = resultInvoker[v.kind] or invoker
+        elseif mt == POINTER_MARK then
+            local make = rawget(_G, pointerMaker[v.kind])
+            if type(make) ~= "function" then
+                error("Citizen.InvokeNative: out arguments are not available on this side", 2)
+            end
+            args[#args + 1] = make()
+        else
+            args[#args + 1] = v
+        end
+    end
+    local fn = rawget(_G, invoker)
+    if type(fn) ~= "function" then
+        error("Citizen.InvokeNative: game natives are not available on this side", 2)
+    end
+    return fn(hash, table.unpack(args))
+end
+
 -- Promises (promise.new / Citizen.Await)
 -- ============================================================================
 
@@ -1411,6 +1476,23 @@ function Compat.SelfTest()
     check(type(bigDecoded) == "table" and bigDecoded.n == -1250, "json number exponents")
     check(Compat.json.decode("-") == nil, "json rejects a bare minus")
 
+    -- Citizen.InvokeNative picks the InvokeNative* variant from its result marker
+    do
+        local savedF, savedP = rawget(_G, "InvokeNativeFloat"), rawget(_G, "PointerValueInt")
+        local seen
+        _G.InvokeNativeFloat = function(hash, ...)
+            seen = { hash = hash, args = table.pack(...) }
+            return 1.5
+        end
+        _G.PointerValueInt = function()
+            return "ptr"
+        end
+        local okCall, res = pcall(Compat.InvokeNative, "0x10", 7, Compat.PointerValueInt(), Compat.ResultAsFloat())
+        check(okCall and res == 1.5 and seen and seen.hash == 16 and seen.args.n == 2 and seen.args[2] == "ptr",
+            "Citizen.InvokeNative with ResultAsFloat and a pointer")
+        _G.InvokeNativeFloat, _G.PointerValueInt = savedF, savedP
+    end
+
     -- vectors
     local v = Compat.vector3(3, 4, 0)
     check(near(#v, 5), "#vector3 is its length")
@@ -1534,6 +1616,18 @@ function Compat.InstallGlobals()
             end,
             CreateThreadNow = Compat.CreateThread,
             SetTimeout = Compat.SetTimeout,
+            InvokeNative = Compat.InvokeNative,
+            ResultAsInteger = Compat.ResultAsInteger,
+            ResultAsLong = Compat.ResultAsLong,
+            ReturnResultAnyway = Compat.ReturnResultAnyway,
+            ResultAsFloat = Compat.ResultAsFloat,
+            ResultAsString = Compat.ResultAsString,
+            ResultAsVector = Compat.ResultAsVector,
+            PointerValueInt = Compat.PointerValueInt,
+            PointerValueIntInitialized = Compat.PointerValueIntInitialized,
+            PointerValueFloat = Compat.PointerValueFloat,
+            PointerValueFloatInitialized = Compat.PointerValueFloatInitialized,
+            PointerValueVector = Compat.PointerValueVector,
         }
         for k, v in pairs(citizenExtras) do
             if rawget(Citizen, k) == nil then

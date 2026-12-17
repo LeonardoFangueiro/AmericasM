@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 26,
-    "functions": 261,
+    "functions": 263,
     "natives": 2116,
     "resources": 44
   },
@@ -886,6 +886,51 @@
       "returns": "any",
       "side": "shared",
       "summary": "Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use."
+    },
+    {
+      "category": "Resources",
+      "example": "local version = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)",
+      "name": "GetResourceMetadata",
+      "params": [
+        {
+          "description": "Resource name (a name another resource provides works too).",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "Metadata key, such as \"version\".",
+          "name": "key",
+          "type": "string"
+        },
+        {
+          "description": "Which value, from 0, for keys with several values (dependency). Default 0.",
+          "name": "index",
+          "type": "integer?"
+        }
+      ],
+      "returns": "string?",
+      "side": "shared",
+      "summary": "Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown."
+    },
+    {
+      "category": "Resources",
+      "example": "for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end",
+      "name": "GetNumResourceMetadata",
+      "params": [
+        {
+          "description": "Resource name.",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "Metadata key, such as \"dependency\".",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "How many values a resource's manifest has for a metadata key (0 when none)."
     },
     {
       "category": "Players",

@@ -443,6 +443,51 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "local utils = LoadResourceModule('modules/utils.lua')",
     },
     ApiDocEntry {
+        name: "GetResourceMetadata",
+        category: "Resources",
+        side: "shared",
+        summary: "Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Resource name (a name another resource provides works too).",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "Metadata key, such as \"version\".",
+            },
+            ApiParamDoc {
+                name: "index",
+                lua_type: "integer?",
+                description: "Which value, from 0, for keys with several values (dependency). Default 0.",
+            },
+        ],
+        returns: "string?",
+        example: "local version = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)",
+    },
+    ApiDocEntry {
+        name: "GetNumResourceMetadata",
+        category: "Resources",
+        side: "shared",
+        summary: "How many values a resource's manifest has for a metadata key (0 when none).",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Resource name.",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "Metadata key, such as \"dependency\".",
+            },
+        ],
+        returns: "integer",
+        example: "for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end",
+    },
+    ApiDocEntry {
         name: "GetPlayerIdentifier",
         category: "Players",
         side: "server",
