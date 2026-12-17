@@ -1705,7 +1705,18 @@ function IsUsingKeyboard(padIndex) end
 ---@return boolean
 function IsInputDisabled(padIndex) end
 
---- [client] Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+--- [shared] Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+---@param name string What the span measures, shown in the saved trace.
+function ProfilerEnterScope(name) end
+
+--- [shared] Ends the span the last ProfilerEnterScope started.
+function ProfilerExitScope() end
+
+--- [shared] True while `profiler record` runs, so a script can add detail only then.
+---@return boolean
+function ProfilerIsRecording() end
+
+--- [client] Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
 ---@return number
 function GetFrameTime() end
 

@@ -907,7 +907,7 @@ declare function IsUsingKeyboard(this: void, padIndex: number): boolean;
 declare function IsInputDisabled(this: void, padIndex: number): boolean;
 
 /**
- * Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+ * Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
  */
 declare function GetFrameTime(this: void): number;
 

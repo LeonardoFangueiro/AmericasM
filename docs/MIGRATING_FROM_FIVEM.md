@@ -308,6 +308,10 @@ script runtime error in 'garage': garage/client/main.lua:42: attempt to index a 
 
 Lua errors always carry the line. JavaScript syntax errors carry the line. C# errors carry the file and line when the resource ships its `.pdb` next to the `.dll`.
 
+### Profiler
+
+`profiler record 5` in the server console or the client F8 console records every Lua script call for 5 seconds (up to 60). `profiler view` prints the time each resource took; `profiler save` writes a Chrome trace (server: `profiles/` beside the config, client: `%LOCALAPPDATA%\AmericasM\profiles`) that opens in [ui.perfetto.dev](https://ui.perfetto.dev) with one row per resource. Scripts mark their own spans with `ProfilerEnterScope(name)` / `ProfilerExitScope()`, as in FiveM.
+
 ## 14. Not supported
 
 - Node.js and npm packages (see [section 9](#9-languages)).

@@ -2325,7 +2325,23 @@ declare function IsUsingKeyboard(padIndex: number): boolean;
 declare function IsInputDisabled(padIndex: number): boolean;
 
 /**
- * [client] Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+ * [shared] Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+ * @param name What the span measures, shown in the saved trace.
+ */
+declare function ProfilerEnterScope(name: string): void;
+
+/**
+ * [shared] Ends the span the last ProfilerEnterScope started.
+ */
+declare function ProfilerExitScope(): void;
+
+/**
+ * [shared] True while `profiler record` runs, so a script can add detail only then.
+ */
+declare function ProfilerIsRecording(): boolean;
+
+/**
+ * [client] Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
  */
 declare function GetFrameTime(): number;
 

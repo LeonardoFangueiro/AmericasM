@@ -377,6 +377,22 @@ declare function GetVehicleState(this: void, netId: number): Record<string, any>
 declare function GetPlayerSeatbelt(this: void, playerId?: number): boolean;
 
 /**
+ * Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+ * @param name - What the span measures, shown in the saved trace.
+ */
+declare function ProfilerEnterScope(this: void, name: string): void;
+
+/**
+ * Ends the span the last ProfilerEnterScope started.
+ */
+declare function ProfilerExitScope(this: void): void;
+
+/**
+ * True while `profiler record` runs, so a script can add detail only then.
+ */
+declare function ProfilerIsRecording(this: void): boolean;
+
+/**
  * Distance between two points; with `useZ == false` (or nil) height is ignored.
  * @param x1 - First point.
  * @param y1 - First point.

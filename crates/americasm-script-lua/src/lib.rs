@@ -1407,7 +1407,10 @@ impl ResourceVm {
     }
     /// Records one execution timing sample with **zero heap allocations** and zero per-tick sort.
     #[inline]
-    fn record_sample(&mut self, elapsed_us: u64, warned: bool, tripped: bool) {
+    fn record_sample(&mut self, what: &str, elapsed_us: u64, warned: bool, tripped: bool) {
+        if americasm_scripting::profiler::is_recording() {
+            americasm_scripting::profiler::record(&self.name, what, elapsed_us);
+        }
         self.metrics.last_tick_us = elapsed_us;
         if self.metrics.tick_ema_us == 0.0 {
             self.metrics.tick_ema_us = elapsed_us as f64;
@@ -1482,7 +1485,7 @@ impl ResourceVm {
         let elapsed = self.watchdog.last_elapsed_us();
         let warned = self.watchdog.warned();
         let tripped = self.watchdog.tripped();
-        self.record_sample(elapsed, warned, tripped);
+        self.record_sample("export", elapsed, warned, tripped);
 
         // A failed export names itself, so the caller (any runtime) sees which call failed.
         let failed = |message: String| ScriptError::Runtime {
@@ -2452,7 +2455,7 @@ impl LuaScriptRuntime {
             let elapsed = vm.watchdog.last_elapsed_us();
             let warned = vm.watchdog.warned();
             let tripped = vm.watchdog.tripped();
-            vm.record_sample(elapsed, warned, tripped);
+            vm.record_sample("command", elapsed, warned, tripped);
             handled = true;
             if let Err(e) = res {
                 let name = vm.name.clone();
@@ -3861,6 +3864,47 @@ impl LuaScriptRuntime {
             .set_name("=@cfx_syntax_helpers")
             .set_mode(mlua::chunk::ChunkMode::Text)
             .exec()?;
+
+        // 9a2. FiveM's script profiler scopes: `ProfilerEnterScope(name)`, `ProfilerExitScope()`,
+        //      `ProfilerIsRecording()`. Scopes show inside the resource's row of a recording.
+        {
+            let stack: Arc<Mutex<Vec<(String, Instant)>>> = Arc::new(Mutex::new(Vec::new()));
+            let enter_stack = stack.clone();
+            globals.set(
+                "ProfilerEnterScope",
+                lua.create_function(move |_, name: Option<String>| {
+                    let mut st = enter_stack.lock_recover();
+                    // Unbalanced scopes must not grow without end.
+                    if st.len() < 64 {
+                        let mut name = name.unwrap_or_default();
+                        name.truncate(128);
+                        st.push((name, Instant::now()));
+                    }
+                    Ok(())
+                })?,
+            )?;
+            let exit_res = res_arc.clone();
+            globals.set(
+                "ProfilerExitScope",
+                lua.create_function(move |_, ()| {
+                    if let Some((name, at)) = stack.lock_recover().pop()
+                        && americasm_scripting::profiler::is_recording()
+                    {
+                        americasm_scripting::profiler::record_span(
+                            &exit_res,
+                            &format!("scope:{name}"),
+                            at,
+                            at.elapsed().as_micros() as u64,
+                        );
+                    }
+                    Ok(())
+                })?,
+            )?;
+            globals.set(
+                "ProfilerIsRecording",
+                lua.create_function(|_, ()| Ok(americasm_scripting::profiler::is_recording()))?,
+            )?;
+        }
 
         // 9b. Cooperative Lua 5.4 coroutine scheduler:
         //     `CreateThread(fn)`, `Wait(ms)`, `SetTimeout(ms, fn)` + `Citizen.*` aliases.
@@ -7960,7 +8004,7 @@ impl LuaScriptRuntime {
             let elapsed = vm.watchdog.last_elapsed_us();
             let warned = vm.watchdog.warned();
             let tripped = vm.watchdog.tripped();
-            vm.record_sample(elapsed, warned, tripped);
+            vm.record_sample("callback", elapsed, warned, tripped);
             match res {
                 Ok(v) => match lua_to_script_value(v, 0) {
                     Ok(sv) => (true, sv),
@@ -8149,7 +8193,7 @@ impl LuaScriptRuntime {
             let elapsed = vm.watchdog.last_elapsed_us();
             let warned = vm.watchdog.warned();
             let tripped = vm.watchdog.tripped();
-            vm.record_sample(elapsed, warned, tripped);
+            vm.record_sample("nui callback", elapsed, warned, tripped);
 
             match res {
                 Ok(ret_val) => {
@@ -8254,7 +8298,7 @@ impl LuaScriptRuntime {
                     let elapsed = vm.watchdog.last_elapsed_us();
                     let warned = vm.watchdog.warned();
                     let tripped = vm.watchdog.tripped();
-                    vm.record_sample(elapsed, warned, tripped);
+                    vm.record_sample("callback reply", elapsed, warned, tripped);
                     if let Err(e) = res {
                         let err = if tripped {
                             let budget = vm.watchdog.hard_us();
@@ -8298,7 +8342,7 @@ impl LuaScriptRuntime {
                     let elapsed = vm.watchdog.last_elapsed_us();
                     let warned = vm.watchdog.warned();
                     let tripped = vm.watchdog.tripped();
-                    vm.record_sample(elapsed, warned, tripped);
+                    vm.record_sample("callback reply", elapsed, warned, tripped);
                     if tripped {
                         let _ = vm.lua.remove_registry_value(pending.key);
                         let budget = vm.watchdog.hard_us();
@@ -8458,7 +8502,7 @@ impl LuaScriptRuntime {
                 let elapsed = vm.watchdog.last_elapsed_us();
                 let warned = vm.watchdog.warned();
                 let tripped = vm.watchdog.tripped();
-                vm.record_sample(elapsed, warned, tripped);
+                vm.record_sample("state bag handler", elapsed, warned, tripped);
                 if let Err(e) = res {
                     let err = if tripped {
                         let budget = vm.watchdog.hard_us();
@@ -8749,7 +8793,7 @@ impl LuaScriptRuntime {
                 let elapsed = vm.watchdog.last_elapsed_us();
                 let warned = vm.watchdog.warned();
                 let tripped = vm.watchdog.tripped();
-                vm.record_sample(elapsed, warned, tripped);
+                vm.record_sample(&ev.name, elapsed, warned, tripped);
                 if let Err(e) = res {
                     if tripped {
                         return Err(ScriptError::WatchdogTimeout {
@@ -8787,7 +8831,7 @@ impl LuaScriptRuntime {
                 let elapsed = vm.watchdog.last_elapsed_us();
                 let warned = vm.watchdog.warned();
                 let tripped = vm.watchdog.tripped();
-                vm.record_sample(elapsed, warned, tripped);
+                vm.record_sample(&ev.name, elapsed, warned, tripped);
                 if let Err(e) = res {
                     if tripped {
                         return Err(ScriptError::WatchdogTimeout {
@@ -9292,7 +9336,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                     let hook_tripped = vm.watchdog.tripped();
                     let budget_exceeded = *spent >= hard_budget_us;
                     let tripped = hook_tripped || budget_exceeded;
-                    vm.record_sample(elapsed, warned, tripped);
+                    vm.record_sample("tick", elapsed, warned, tripped);
                     if warned {
                         tracing::warn!(
                             resource = %vm.name,
@@ -9441,7 +9485,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                         spent_us = spent_us.saturating_add(elapsed);
                         let warned = vm.watchdog.warned();
                         let tripped = vm.watchdog.tripped() || spent_us >= hard_budget_us;
-                        vm.record_sample(elapsed, warned, tripped);
+                        vm.record_sample("rpc timeout", elapsed, warned, tripped);
                         if tripped {
                             if let Some(history) = vm.record_watchdog_strike(
                                 &format!("rpc_timeout_callback:{req_id}"),
@@ -9488,7 +9532,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                             spent_us = spent_us.saturating_add(elapsed);
                             let warned = vm.watchdog.warned();
                             let tripped = vm.watchdog.tripped() || spent_us >= hard_budget_us;
-                            vm.record_sample(elapsed, warned, tripped);
+                            vm.record_sample("rpc timeout", elapsed, warned, tripped);
                             if tripped {
                                 let _ = vm.lua.remove_registry_value(pending.key);
                                 if let Some(history) = vm.record_watchdog_strike(
@@ -9609,7 +9653,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                         let hook_tripped = vm.watchdog.tripped();
                         let over = spent_us >= hard_budget_us;
                         let tripped = hook_tripped || over;
-                        vm.record_sample(elapsed, warned, tripped);
+                        vm.record_sample("thread", elapsed, warned, tripped);
                         if warned {
                             tracing::warn!(
                                 resource = %vm.name,
@@ -9720,7 +9764,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                     if vm.watchdog.tripped() {
                         let elapsed = vm.watchdog.last_elapsed_us();
                         let warned = vm.watchdog.warned();
-                        vm.record_sample(elapsed, warned, true);
+                        vm.record_sample("thread", elapsed, warned, true);
                         if let Some(history) =
                             vm.record_watchdog_strike("gc_step", elapsed, gc_budget, tick_now)
                         {

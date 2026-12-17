@@ -505,6 +505,8 @@ pub enum ServerCommand {
     },
     GetConvar(String),
     ListConvars,
+    /// `profiler record [seconds] | stop | status | view | save`: FiveM-style script profiler.
+    Profiler(Vec<String>),
     Help,
     Quit,
 }
@@ -996,6 +998,7 @@ impl ServerCommand {
                 Ok(Some(Self::GetConvar(key.to_owned())))
             }
             "convars" => Ok(Some(Self::ListConvars)),
+            "profiler" => Ok(Some(Self::Profiler(parts.map(str::to_owned).collect()))),
             "quit" | "exit" => Ok(Some(Self::Quit)),
             other => Err(format!("unknown command '{other}' (type 'help')")),
         }
@@ -10374,8 +10377,32 @@ impl Server {
                     )
                 }
             }
+            ServerCommand::Profiler(args) => {
+                let base = self
+                    .config
+                    .config_path
+                    .as_deref()
+                    .and_then(std::path::Path::parent)
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let save = |json: &str| -> Result<String, String> {
+                    let dir = base.join("profiles");
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let path = dir.join(format!("server-profile-{stamp}.json"));
+                    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+                    Ok(path.display().to_string())
+                };
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                (
+                    americasm_scripting::profiler::console_command(&args, "server scripts", &save),
+                    false,
+                )
+            }
             ServerCommand::Help => (
-                "Commands: status | players | say <msg> | announce <msg> | kick <id> | ban <id> [reason] | tempban <id> <minutes> [reason] | unban <cta_id|ip> | bans | whitelist <on|off|add|remove|list> | sv_whitelist [true|false] | add_ace/remove_ace/add_principal/remove_principal | set/setr/sets <k> <v> | get <k> | convars | mute/unmute <id> | bucket <id> <bucket> | tp <id> <x> <y> <z> | bring <id> [dest] | freeze <id> <on|off> | spectate <admin_id> <target|off> | givecash <id> <amt> | giveweapon <id> <hash> | start/stop/restart/ensure <res|[folder]> | exec <file.cfg> | refresh | resources | pcap <start [player_id]|stop> | backup | bot add/stress/clear | quit"
+                "Commands: status | players | say <msg> | announce <msg> | kick <id> | ban <id> [reason] | tempban <id> <minutes> [reason] | unban <cta_id|ip> | bans | whitelist <on|off|add|remove|list> | sv_whitelist [true|false] | add_ace/remove_ace/add_principal/remove_principal | set/setr/sets <k> <v> | get <k> | convars | mute/unmute <id> | bucket <id> <bucket> | tp <id> <x> <y> <z> | bring <id> [dest] | freeze <id> <on|off> | spectate <admin_id> <target|off> | givecash <id> <amt> | giveweapon <id> <hash> | start/stop/restart/ensure <res|[folder]> | exec <file.cfg> | refresh | resources | pcap <start [player_id]|stop> | backup | profiler record [s]|view|save | bot add/stress/clear | quit"
                     .to_owned(),
                 false,
             ),

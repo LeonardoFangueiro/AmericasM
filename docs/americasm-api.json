@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 269,
+    "functions": 272,
     "natives": 2124,
     "resources": 41,
     "types": 21
@@ -7114,6 +7114,57 @@
     },
     {
       "aliases": [],
+      "category": "Debugging",
+      "example": "ProfilerEnterScope('rebuild blips')\nrebuildBlips()\nProfilerExitScope()",
+      "name": "ProfilerEnterScope",
+      "overloads": [],
+      "params": [
+        {
+          "description": "What the span measures, shown in the saved trace.",
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "shared",
+      "summary": "Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs."
+    },
+    {
+      "aliases": [],
+      "category": "Debugging",
+      "example": "ProfilerExitScope()",
+      "name": "ProfilerExitScope",
+      "overloads": [],
+      "params": [],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "shared",
+      "summary": "Ends the span the last ProfilerEnterScope started."
+    },
+    {
+      "aliases": [],
+      "category": "Debugging",
+      "example": "if ProfilerIsRecording() then print('profiling') end",
+      "name": "ProfilerIsRecording",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "shared",
+      "summary": "True while `profiler record` runs, so a script can add detail only then."
+    },
+    {
+      "aliases": [],
       "category": "Controls",
       "example": "heading = heading + 90.0 * GetFrameTime()",
       "name": "GetFrameTime",
@@ -7130,7 +7181,7 @@
       ],
       "returns": "number",
       "side": "client",
-      "summary": "Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it."
+      "summary": "Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it."
     },
     {
       "aliases": [],

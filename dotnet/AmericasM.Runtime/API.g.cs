@@ -212,6 +212,16 @@ public static class ServerNatives
     /// <param name="notice">As `Notify` takes it.</param>
     public static bool NotifyPlayer(long playerId, object? notice) => Natives.Call<bool>("NotifyPlayer", playerId, notice)!;
 
+    /// <summary>Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.</summary>
+    /// <param name="name">What the span measures, shown in the saved trace.</param>
+    public static void ProfilerEnterScope(string name) => Natives.Call("ProfilerEnterScope", name);
+
+    /// <summary>Ends the span the last ProfilerEnterScope started.</summary>
+    public static void ProfilerExitScope() => Natives.Call("ProfilerExitScope");
+
+    /// <summary>True while `profiler record` runs, so a script can add detail only then.</summary>
+    public static bool ProfilerIsRecording() => Natives.Call<bool>("ProfilerIsRecording")!;
+
     /// <summary>Removes an ephemeral ACE rule previously added by this resource; requires `ace_mutate = true` capability on `api_version = 2`.</summary>
     /// <param name="principal">Principal name.</param>
     /// <param name="object">ACE object pattern.</param>

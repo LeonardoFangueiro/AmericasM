@@ -25,6 +25,7 @@ pub mod ownership;
 pub mod persistent_scheduler;
 pub mod player_blocks_api;
 pub mod presentation_api;
+pub mod profiler;
 pub mod settings_tabs;
 pub mod shot_events;
 pub mod ts_types;

@@ -254,6 +254,7 @@ version = "3.6.0"
 dependencies = [
  "americasm-proto",
  "americasm-resources",
+ "serde_json",
  "thiserror",
 ]
 

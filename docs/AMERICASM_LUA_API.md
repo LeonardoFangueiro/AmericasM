@@ -1208,6 +1208,38 @@ Runs a list of MySQL-dialect statements as one transaction on the server databas
 MySqlTransaction({ { 'UPDATE users SET money = money - ? WHERE id = ?', { 50, a } }, { 'UPDATE users SET money = money + ? WHERE id = ?', { 50, b } } })
 ```
 
+## Debugging
+
+### `ProfilerEnterScope(name: string) -> nil` (`shared`)
+
+Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `name` | `string` | What the span measures, shown in the saved trace. |
+
+```lua
+ProfilerEnterScope('rebuild blips')
+rebuildBlips()
+ProfilerExitScope()
+```
+
+### `ProfilerExitScope() -> nil` (`shared`)
+
+Ends the span the last ProfilerEnterScope started.
+
+```lua
+ProfilerExitScope()
+```
+
+### `ProfilerIsRecording() -> boolean` (`shared`)
+
+True while `profiler record` runs, so a script can add detail only then.
+
+```lua
+if ProfilerIsRecording() then print('profiling') end
+```
+
 ## Discord
 
 ### `SetDiscordAppId(appId: string|integer) -> boolean` (`client`)
