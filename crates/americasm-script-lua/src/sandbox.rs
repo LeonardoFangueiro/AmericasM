@@ -107,7 +107,11 @@ fn native_io_total_us() -> u64 {
 /// while DB calls are capped per turn (`MAX_DB_CALLS_PER_TURN`), so the full blocked duration is
 /// credited without capping below slow-disk commit latency.
 pub(crate) fn credit_native_io(started: Instant) {
-    let us = started.elapsed().as_micros() as u64;
+    credit_native_io_us(started.elapsed().as_micros() as u64);
+}
+
+/// Adds `us` microseconds of blocking host I/O to this thread's credit.
+pub(crate) fn credit_native_io_us(us: u64) {
     NATIVE_IO_US.with(|c| c.set(c.get().saturating_add(us)));
 }
 
@@ -136,6 +140,10 @@ pub fn credit_trusted_native(started: Instant) {
 /// Lock-free atomic watchdog shared between the VM owner and the `LUA_MASKCOUNT` hook.
 pub struct WatchdogState {
     epoch: Instant,
+    /// Unit tests replace the elapsed-time source with a manual clock so budget arithmetic is
+    /// exact and never depends on how busy the machine is. Compiled out of every other build.
+    #[cfg(test)]
+    test_clock: Option<std::sync::Arc<dyn Fn() -> u64 + Send + Sync>>,
     active: AtomicBool,
     start_us: AtomicU64,
     /// [`native_io_total_us`] when armed; I/O credited since then is not counted.
@@ -154,6 +162,8 @@ impl WatchdogState {
     pub fn new(warn_us: u64, hard_us: u64) -> Self {
         Self {
             epoch: Instant::now(),
+            #[cfg(test)]
+            test_clock: None,
             active: AtomicBool::new(false),
             start_us: AtomicU64::new(0),
             io_at_arm_us: AtomicU64::new(0),
@@ -166,12 +176,34 @@ impl WatchdogState {
         }
     }
 
+    /// A watchdog whose elapsed time is read from `clock` (microseconds, monotonic) instead of
+    /// the wall clock.
+    #[cfg(test)]
+    pub(crate) fn with_test_clock(
+        warn_us: u64,
+        hard_us: u64,
+        clock: std::sync::Arc<dyn Fn() -> u64 + Send + Sync>,
+    ) -> Self {
+        let mut state = Self::new(warn_us, hard_us);
+        state.test_clock = Some(clock);
+        state
+    }
+
+    /// Microseconds since this watchdog was created (or the test clock's reading).
+    fn now_us(&self) -> u64 {
+        #[cfg(test)]
+        if let Some(clock) = &self.test_clock {
+            return clock();
+        }
+        self.epoch.elapsed().as_micros() as u64
+    }
+
     pub fn arm(&self, hard_override_us: Option<u64>) -> WatchdogGuard<'_> {
         let prev_hard = self.hard_us.load(Ordering::Relaxed);
         if let Some(h) = hard_override_us {
             self.hard_us.store(h, Ordering::Relaxed);
         }
-        let now_us = self.epoch.elapsed().as_micros() as u64;
+        let now_us = self.now_us();
         self.start_us.store(now_us, Ordering::Relaxed);
         self.io_at_arm_us
             .store(native_io_total_us(), Ordering::Relaxed);
@@ -187,7 +219,7 @@ impl WatchdogState {
     }
 
     pub fn elapsed_us(&self) -> u64 {
-        let now_us = self.epoch.elapsed().as_micros() as u64;
+        let now_us = self.now_us();
         let io_us = native_io_total_us().saturating_sub(self.io_at_arm_us.load(Ordering::Relaxed));
         let export_us = self.export_credit_us.load(Ordering::Relaxed);
         now_us
@@ -203,7 +235,7 @@ impl WatchdogState {
     pub(crate) fn pause_for_export(&self) -> ExportWaitGuard<'_> {
         ExportWaitGuard {
             state: self,
-            started: Instant::now(),
+            started_us: self.now_us(),
             io_at_start: native_io_total_us(),
         }
     }
@@ -273,13 +305,13 @@ impl Drop for WatchdogGuard<'_> {
 /// blocking host I/O already credited via [`NATIVE_IO_US`].
 pub(crate) struct ExportWaitGuard<'a> {
     state: &'a WatchdogState,
-    started: Instant,
+    started_us: u64,
     io_at_start: u64,
 }
 
 impl Drop for ExportWaitGuard<'_> {
     fn drop(&mut self) {
-        let wall_us = self.started.elapsed().as_micros() as u64;
+        let wall_us = self.state.now_us().saturating_sub(self.started_us);
         let io_delta_us = native_io_total_us().saturating_sub(self.io_at_start);
         let non_io_us = wall_us.saturating_sub(io_delta_us);
         let cap = self.state.hard_us().saturating_mul(10).max(20_000);
@@ -1571,17 +1603,40 @@ fn install_bounded_string_pattern_guards(
 mod io_credit_tests {
     use super::*;
 
+    /// A manual clock: time only moves when the test says so, so the credit arithmetic below is
+    /// exact whatever the machine is doing.
+    struct ManualClock(std::sync::atomic::AtomicU64);
+
+    impl ManualClock {
+        fn watchdog(warn_us: u64, hard_us: u64) -> (std::sync::Arc<Self>, WatchdogState) {
+            let clock = std::sync::Arc::new(Self(std::sync::atomic::AtomicU64::new(0)));
+            let reader = std::sync::Arc::clone(&clock);
+            let wd = WatchdogState::with_test_clock(
+                warn_us,
+                hard_us,
+                std::sync::Arc::new(move || reader.0.load(Ordering::Relaxed)),
+            );
+            (clock, wd)
+        }
+
+        fn advance_us(&self, us: u64) {
+            self.0.fetch_add(us, Ordering::Relaxed);
+        }
+    }
+
     #[test]
     fn blocking_db_time_does_not_count_against_the_cpu_watchdog() {
-        let wd = WatchdogState::new(500, 2_000);
+        let (clock, wd) = ManualClock::watchdog(500, 2_000);
         let _guard = wd.arm(None);
         // A 5 ms synchronous database write (slow disk) inside a 2 ms budget.
-        let started = Instant::now();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        credit_native_io(started);
+        clock.advance_us(5_000);
+        credit_native_io_us(5_000);
+        assert_eq!(wd.elapsed_us(), 0, "the whole write is credited");
         assert!(wd.check_budget().is_ok(), "I/O time tripped the watchdog");
-        // Uncredited time still counts.
-        std::thread::sleep(std::time::Duration::from_millis(3));
+        // Uncredited time still counts: 1.9 ms is under the budget, 2 ms is the budget.
+        clock.advance_us(1_900);
+        assert!(wd.check_budget().is_ok());
+        clock.advance_us(100);
         assert!(
             wd.check_budget().is_err(),
             "CPU time must still trip the watchdog"
@@ -1590,23 +1645,24 @@ mod io_credit_tests {
 
     #[test]
     fn slow_db_and_export_wait_do_not_double_credit_or_hide_cpu_spin() {
-        // Budgets are large next to the sleeps below: shared CI runners can oversleep by tens of
-        // milliseconds, and the export credit cap (ten times the hard budget) must cover that.
-        let wd = WatchdogState::new(10_000, 50_000);
+        let (clock, wd) = ManualClock::watchdog(10_000, 50_000);
         let _guard = wd.arm(None);
         {
             let _export = wd.pause_for_export();
-            // Simulate a 700 ms DB commit inside a cross-resource export. It is longer than the
-            // export credit cap (500 ms), so a cap on the I/O credit (like the old 100 ms one)
-            // cannot hide behind the export credit and leaves time against the budget.
-            {
-                let _io = pause_watchdog_for_io();
-                std::thread::sleep(std::time::Duration::from_millis(700));
-            }
+            // A 700 ms DB commit inside a cross-resource export. It is longer than the export
+            // credit cap (500 ms), so a cap on the I/O credit (like the old 100 ms one) cannot
+            // hide behind the export credit and leaves time against the budget.
+            clock.advance_us(700_000);
+            credit_native_io_us(700_000);
             // Plus 60 ms of callee work inside the export: over the 50 ms budget, so the check
             // below only passes if the export's non-I/O wait is credited (cap: 500 ms).
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            clock.advance_us(60_000);
         }
+        assert_eq!(
+            wd.elapsed_us(),
+            0,
+            "the I/O is credited once and the callee's 60 ms as export wait"
+        );
         assert!(
             wd.check_budget().is_ok(),
             "slow DB inside export tripped caller watchdog ({} us)",
@@ -1614,12 +1670,28 @@ mod io_credit_tests {
         );
         // After the export returns, uncredited CPU time must still trip the 50 ms budget
         // (proving the 700 ms DB I/O was not double-subtracted).
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        clock.advance_us(49_999);
+        assert!(wd.check_budget().is_ok());
+        clock.advance_us(1);
         assert!(
             wd.check_budget().is_err(),
             "CPU spin after slow export must still trip the watchdog ({} us)",
             wd.elapsed_us()
         );
+    }
+
+    #[test]
+    fn export_wait_credit_is_capped_so_an_export_loop_still_trips() {
+        let (clock, wd) = ManualClock::watchdog(10_000, 50_000);
+        let _guard = wd.arm(None);
+        // Ten export calls of 100 ms each (1 s of waiting, no I/O): the credit stops at ten times
+        // the hard budget (500 ms), so the rest counts against the caller.
+        for _ in 0..10 {
+            let _export = wd.pause_for_export();
+            clock.advance_us(100_000);
+        }
+        assert_eq!(wd.elapsed_us(), 500_000);
+        assert!(wd.check_budget().is_err());
     }
 
     #[test]
