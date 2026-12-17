@@ -540,6 +540,29 @@ function Compat.GetVehicleNumberPlateText(vehicle)
     return net and Compat.PlateForNetId(net) or ""
 end
 
+--- `GetIsVehicleEngineRunning(vehicle)`: the engine flag the server tracks, for a car someone sits
+--- in (an empty parked car reads as off).
+function Compat.GetIsVehicleEngineRunning(vehicle)
+    local st = Compat.VehicleState(vehicle)
+    if st == nil or st.engine_on ~= true or type(st.occupants) ~= "table" then
+        return false
+    end
+    return next(st.occupants) ~= nil
+end
+
+--- `GetVehicleCurrentGear(vehicle)`: the gearbox gear (0 = reverse), 0 when the game has none.
+function Compat.GetVehicleCurrentGear(vehicle)
+    local net = Compat.VehicleNetId(vehicle)
+    if net == nil or type(GetVehicleNativeHandle) ~= "function" or type(GetVehicleGear) ~= "function" then
+        return 0
+    end
+    local h = GetVehicleNativeHandle(net)
+    if h == nil then
+        return 0
+    end
+    return math.tointeger(GetVehicleGear(h)) or 0
+end
+
 function Compat.IsEntityAVehicle(entity)
     return Compat.VehicleState(entity) ~= nil
 end
@@ -1195,6 +1218,8 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "IsPedInAnyVehicle", Compat.IsPedInAnyVehicle },
         { "IsPedSittingInAnyVehicle", Compat.IsPedInAnyVehicle },
         { "GetVehiclePedIsIn", Compat.GetVehiclePedIsIn },
+        { "GetIsVehicleEngineRunning", Compat.GetIsVehicleEngineRunning },
+        { "GetVehicleCurrentGear", Compat.GetVehicleCurrentGear },
         { "GetVehiclePedIsUsing", function(ped) return Compat.GetVehiclePedIsIn(ped, false) end },
         { "IsPedInVehicle", Compat.IsPedInVehicle },
         { "IsPedSittingInVehicle", Compat.IsPedInVehicle },

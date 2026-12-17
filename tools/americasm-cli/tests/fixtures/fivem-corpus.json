@@ -1,6 +1,6 @@
 {
   "about": "Names popular FiveM resources call (derived data, no code). Refresh: tools/compat-corpus.sh",
-  "baseline_mapped_permille": 564,
+  "baseline_mapped_permille": 565,
   "resources": [
     {"repo": "AvarianKnight/pma-voice", "commit": "6c9d96e", "resource": "pma-voice", "calls": [
       ["AddEventHandler", "client+server", 9],
