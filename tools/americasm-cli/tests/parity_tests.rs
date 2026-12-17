@@ -92,7 +92,9 @@ fn fivem_parity_does_not_go_down() {
     );
 
     // The docs must carry the current numbers.
-    let text = fs::read_to_string(root().join("docs/FIVEM_READINESS.md")).expect("docs");
+    let text = fs::read_to_string(root().join("docs/FIVEM_READINESS.md"))
+        .expect("docs")
+        .replace("\r\n", "\n");
     let (a, b) = (
         text.find(START).expect("start marker in docs"),
         text.find(END).expect("end marker in docs"),
