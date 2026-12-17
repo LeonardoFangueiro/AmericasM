@@ -161,9 +161,12 @@ lib = {}
 ---@field SetRpDownedEnabled fun(enabled: boolean): boolean Toggles RP downed state vs instant hospital respawn.
 
 ---@class AmericasmExports_americasm_devtools
+---@field Describe fun(value: any): string One line of text for a value: JSON for tables, quoted strings, tostring otherwise.
 ---@field FormatCoords fun(x: number, y: number, z: number, heading?: number): table The pasteable forms of a position: { vector3, vector4, heading, json }.
 ---@field IsAllowed fun(src: integer): boolean True when the player has the ACE devtools (or is the server console).
 ---@field IsHudOn fun(): boolean True while /devhud is showing.
+---@field SetTime fun(src: integer, hour: integer, minute?: integer): boolean, string Sets the world clock if src has devtools; returns ok and a message.
+---@field SetWeather fun(src: integer, weather: string): boolean, string Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message.
 
 ---@class AmericasmExports_americasm_economy
 ---@field AddMoney fun(src: integer, account: string, amount: integer): table Credits a positive integer amount to a player's account.

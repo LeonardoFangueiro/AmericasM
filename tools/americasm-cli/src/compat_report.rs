@@ -815,4 +815,29 @@ end)
             fixture.baseline_permille
         );
     }
+
+    /// Lists the missing names used by the most corpus resources:
+    /// `cargo test -p americasm-cli corpus_missing_top -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "report, not a check"]
+    fn corpus_missing_top() {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fivem-corpus.json");
+        let fixture = CorpusFixture::parse(&fs::read_to_string(path).expect("fixture"))
+            .expect("parse fixture");
+        let known = probe_known_globals(Some(&compat_dir())).expect("probe");
+        let mut missing: BTreeMap<(String, &str), (u32, u32)> = BTreeMap::new();
+        for c in fixture.resources.iter().flat_map(|r| &r.names) {
+            if c.state(&known) == CallState::Missing {
+                let e = missing.entry((c.name.clone(), c.side)).or_default();
+                e.0 += 1;
+                e.1 += c.calls;
+            }
+        }
+        let mut rows: Vec<_> = missing.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1));
+        for ((name, side), (resources, calls)) in rows.iter().take(150) {
+            eprintln!("{resources:3} res {calls:5} calls  {side:13} {name}");
+        }
+    }
 }

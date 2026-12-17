@@ -3560,13 +3560,15 @@ Server-authoritative death handling: hospital respawn for any game mode, plus an
 
 ### `americasm-devtools` (`v1.0.0`)
 
-Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights).
+Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights), /devtime and /devweather set the world clock and weather, /devbag reads a state bag, /devtools opens a menu with all of it.
 
 #### Server Exports
 
 | Export | Signature | Returns | Description |
 |---|---|---|---|
 | `exports["americasm-devtools"].IsAllowed` | `(src: integer)` | `boolean` | True when the player has the ACE devtools (or is the server console). |
+| `exports["americasm-devtools"].SetTime` | `(src: integer, hour: integer, minute?: integer)` | `boolean, string` | Sets the world clock if src has devtools; returns ok and a message. |
+| `exports["americasm-devtools"].SetWeather` | `(src: integer, weather: string)` | `boolean, string` | Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message. |
 
 #### Client Exports
 
@@ -3574,6 +3576,7 @@ Developer tools for script writers (ACE devtools): /coords prints vector3, vecto
 |---|---|---|---|
 | `exports["americasm-devtools"].FormatCoords` | `(x: number, y: number, z: number, heading?: number)` | `table` | The pasteable forms of a position: { vector3, vector4, heading, json }. |
 | `exports["americasm-devtools"].IsHudOn` | `()` | `boolean` | True while /devhud is showing. |
+| `exports["americasm-devtools"].Describe` | `(value: any)` | `string` | One line of text for a value: JSON for tables, quoted strings, tostring otherwise. |
 
 ### `americasm-economy` (`v2.0.0`)
 

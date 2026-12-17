@@ -257,14 +257,20 @@ interface AmericasmExports_americasm_death_respawn {
   SetRpDownedEnabled(enabled: boolean): boolean;
 }
 
-/** Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights). (v1.0.0) */
+/** Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights), /devtime and /devweather set the world clock and weather, /devbag reads a state bag, /devtools opens a menu with all of it. (v1.0.0) */
 interface AmericasmExports_americasm_devtools {
+  /** One line of text for a value: JSON for tables, quoted strings, tostring otherwise. */
+  Describe(value: any): string;
   /** The pasteable forms of a position: { vector3, vector4, heading, json }. */
   FormatCoords(x: number, y: number, z: number, heading?: number): Record<string, any>;
   /** True when the player has the ACE devtools (or is the server console). */
   IsAllowed(src: number): boolean;
   /** True while /devhud is showing. */
   IsHudOn(): boolean;
+  /** Sets the world clock if src has devtools; returns ok and a message. */
+  SetTime(src: number, hour: number, minute?: number): [boolean, string];
+  /** Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message. */
+  SetWeather(src: number, weather: string): [boolean, string];
 }
 
 /** Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM lib.target zones, transfer logs) (v2.0.0) */
