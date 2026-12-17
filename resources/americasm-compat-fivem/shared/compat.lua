@@ -1567,6 +1567,10 @@ function Compat.SelfTest()
     check(Compat.SanitizePlate(nil) == "", "SanitizePlate of nil is empty")
     check(Compat.PlateForNetId(0) == "", "PlateForNetId of an invalid net ID is empty")
 
+    for _, extra in ipairs(Compat._extraSelfTests or {}) do
+        extra(check)
+    end
+
     return { ok = #failures == 0, checks = checks, failures = failures }
 end
 

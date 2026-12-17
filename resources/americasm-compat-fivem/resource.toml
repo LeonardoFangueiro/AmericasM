@@ -11,7 +11,7 @@ nui = true
 
 [scripts]
 shared = ["shared/compat.lua"]
-server = ["server/compat.lua", "server/install.lua"]
+server = ["server/compat.lua", "server/colshapes.lua", "server/install.lua"]
 client = ["client/compat.lua", "client/natives_named.lua", "client/install.lua"]
 
 [nui]
