@@ -6,6 +6,12 @@
 //! client or server Lua VM offers: the runtime's own globals plus, when its folder is found,
 //! compat layer (`COMPAT_RESOURCE`) converted resources import. The score is the share of
 //! distinct called names that exist on the side they are called from.
+//!
+//! Each called name gets one of three states: mapped (a global with FiveM behaviour exists),
+//! raw (only on the client, a game native with that FiveM name exists in the compat layer's
+//! `client/natives_named.lua`, called by hash with unverified behaviour) or missing.
+//! [`CorpusFixture`] keeps the called names of a fixed set of popular FiveM resources so a
+//! test can fail when the mapped share of that corpus goes down.
 
 #![forbid(unsafe_code)]
 
@@ -35,9 +41,76 @@ pub struct KnownGlobals {
     /// Extra folders holding the resources `@resource/file` imports point at (the compat
     /// layer's resources folder); a resource's own parent folder is always searched.
     pub import_roots: Vec<PathBuf>,
+    /// Client game natives with a FiveM name (`client/natives_named.lua`): they exist in a game
+    /// client VM but the probe has no game, so they are reported apart as raw.
+    pub raw_client: BTreeSet<String>,
 }
 
-/// One called name the runtime does not offer.
+/// How a called name is served.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum CallState {
+    /// A global exists on every side the name is called from.
+    Mapped,
+    /// Missing as a global, but a raw game native of that name exists on the client (the only
+    /// side it is missing on).
+    Raw,
+    /// Nothing of that name exists.
+    Missing,
+}
+
+impl CallState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mapped => "mapped",
+            Self::Raw => "raw",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// One distinct name a resource calls.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CalledName {
+    pub name: String,
+    /// `client`, `server` or `client+server`: where it is called from.
+    pub side: &'static str,
+    pub calls: u32,
+}
+
+impl CalledName {
+    /// Its state against `known`.
+    pub fn state(&self, known: &KnownGlobals) -> CallState {
+        let on_client = self.side != "server";
+        let on_server = self.side != "client";
+        let miss_client = on_client && !known.client.contains(&self.name);
+        let miss_server = on_server && !known.server.contains(&self.name);
+        if !(miss_client || miss_server) {
+            CallState::Mapped
+        } else if miss_client && !miss_server && known.raw_client.contains(&self.name) {
+            CallState::Raw
+        } else {
+            CallState::Missing
+        }
+    }
+}
+
+/// Names of the raw client natives in a compat layer folder (empty when the file is absent).
+pub fn load_named_natives(compat_dir: &Path) -> BTreeSet<String> {
+    let Ok(text) = fs::read_to_string(compat_dir.join("client").join("natives_named.lua")) else {
+        return BTreeSet::new();
+    };
+    text.lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix('"')?;
+            let (name, tail) = rest.split_once('"')?;
+            tail.trim_start()
+                .starts_with(", 0x")
+                .then(|| name.to_owned())
+        })
+        .collect()
+}
+
+/// One called name the runtime does not offer as a mapped global.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MissingCall {
     pub name: String,
@@ -45,6 +118,8 @@ pub struct MissingCall {
     pub side: &'static str,
     /// Calls across the resource's scripts.
     pub calls: u32,
+    /// A raw game native of that name exists on the client (behaviour unverified).
+    pub raw: bool,
 }
 
 /// Readiness of one resource.
@@ -54,9 +129,13 @@ pub struct ResourceCompat {
     pub dir: PathBuf,
     /// Distinct called names found, per side they are called from.
     pub called: usize,
-    /// Of those, how many exist on that side.
+    /// Of those, how many exist on that side (mapped).
     pub known: usize,
-    /// Missing names, most called first.
+    /// Of those, how many are only raw client game natives.
+    pub raw: usize,
+    /// Every distinct called name, sorted by name.
+    pub names: Vec<CalledName>,
+    /// Names that are not mapped (raw and missing), most called first.
     pub missing: Vec<MissingCall>,
     /// Scripts listed in the manifest that could not be read.
     pub unreadable: Vec<String>,
@@ -71,6 +150,29 @@ impl ResourceCompat {
             return 100;
         }
         u32::try_from(self.known * 100 / self.called).unwrap_or(100)
+    }
+
+    /// Names that are missing (not mapped and no raw native either).
+    pub fn missing_count(&self) -> usize {
+        self.called - self.known - self.raw
+    }
+
+    /// The report as a JSON object (full lists, no cut).
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "resource": self.name,
+            "error": self.error,
+            "called": self.called,
+            "mapped": self.known,
+            "raw": self.raw,
+            "missing": self.missing_count(),
+            "score": self.score(),
+            "unreadable": self.unreadable,
+            "not_mapped": self.missing.iter().map(|m| serde_json::json!({
+                "name": m.name, "side": m.side, "calls": m.calls, "raw": m.raw,
+            })).collect::<Vec<_>>(),
+            "calls": self.names.iter().map(|c| serde_json::json!([c.name, c.side, c.calls])).collect::<Vec<_>>(),
+        })
     }
 }
 
@@ -289,6 +391,7 @@ pub fn probe_known_globals(compat_dir: Option<&Path>) -> Result<KnownGlobals, St
                 .map(Path::to_path_buf)
                 .into_iter()
                 .collect(),
+            raw_client: compat_dir.map(load_named_natives).unwrap_or_default(),
         })
     });
     let _ = fs::remove_dir_all(&dir);
@@ -338,6 +441,8 @@ pub fn analyse_resource(dir: &Path, known: &KnownGlobals) -> ResourceCompat {
         dir: dir.to_path_buf(),
         called: 0,
         known: 0,
+        raw: 0,
+        names: Vec::new(),
         missing: Vec::new(),
         unreadable: Vec::new(),
         error: None,
@@ -414,26 +519,138 @@ pub fn analyse_resource(dir: &Path, known: &KnownGlobals) -> ResourceCompat {
         if defined.contains(&n) || defined.contains(head) {
             continue;
         }
-        let miss_client = on_client && !known.client.contains(&n);
-        let miss_server = on_server && !known.server.contains(&n);
-        out.called += 1;
-        if !(miss_client || miss_server) {
-            out.known += 1;
-            continue;
-        }
-        out.missing.push(MissingCall {
+        let c = CalledName {
             name: n,
-            side: match (miss_client, miss_server) {
+            side: match (on_client, on_server) {
                 (true, true) => "client+server",
                 (true, false) => "client",
                 _ => "server",
             },
             calls,
-        });
+        };
+        out.called += 1;
+        match c.state(known) {
+            CallState::Mapped => out.known += 1,
+            state => {
+                let on_c = c.side != "server";
+                let on_s = c.side != "client";
+                let miss_client = on_c && !known.client.contains(&c.name);
+                let miss_server = on_s && !known.server.contains(&c.name);
+                if state == CallState::Raw {
+                    out.raw += 1;
+                }
+                out.missing.push(MissingCall {
+                    name: c.name.clone(),
+                    side: match (miss_client, miss_server) {
+                        (true, true) => "client+server",
+                        (true, false) => "client",
+                        _ => "server",
+                    },
+                    calls: c.calls,
+                    raw: state == CallState::Raw,
+                });
+            }
+        }
+        out.names.push(c);
     }
     out.missing
         .sort_by(|a, b| b.calls.cmp(&a.calls).then_with(|| a.name.cmp(&b.name)));
     out
+}
+
+/// One resource of the corpus: where it came from and the names it calls (derived data only,
+/// no third-party code).
+#[derive(Clone, Debug)]
+pub struct CorpusResource {
+    pub repo: String,
+    pub commit: String,
+    pub resource: String,
+    pub names: Vec<CalledName>,
+}
+
+/// The FiveM corpus fixture (`tests/fixtures/fivem-corpus.json`, refreshed by
+/// `tools/compat-corpus.sh`).
+#[derive(Clone, Debug)]
+pub struct CorpusFixture {
+    /// Mapped share (per mille) the runtime must keep.
+    pub baseline_permille: u32,
+    pub resources: Vec<CorpusResource>,
+}
+
+/// Mapped, raw and total called names over a whole corpus.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CorpusScore {
+    pub mapped: usize,
+    pub raw: usize,
+    pub total: usize,
+}
+
+impl CorpusScore {
+    /// Mapped share in per mille (1000 when nothing is called).
+    pub fn mapped_permille(&self) -> u32 {
+        if self.total == 0 {
+            return 1000;
+        }
+        u32::try_from(self.mapped * 1000 / self.total).unwrap_or(1000)
+    }
+}
+
+fn side_str(s: &str) -> Option<&'static str> {
+    match s {
+        "client" => Some("client"),
+        "server" => Some("server"),
+        "client+server" => Some("client+server"),
+        _ => None,
+    }
+}
+
+impl CorpusFixture {
+    /// Parses the fixture JSON.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let baseline_permille = v["baseline_mapped_permille"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or("baseline_mapped_permille missing")?;
+        let mut resources = Vec::new();
+        for r in v["resources"].as_array().ok_or("resources missing")? {
+            let text_of = |k: &str| r[k].as_str().unwrap_or_default().to_owned();
+            let mut names = Vec::new();
+            for c in r["calls"].as_array().ok_or("calls missing")? {
+                let name = c[0].as_str().ok_or("call name")?.to_owned();
+                let side = c[1].as_str().and_then(side_str).ok_or("call side")?;
+                let calls = c[2]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or("call count")?;
+                names.push(CalledName { name, side, calls });
+            }
+            resources.push(CorpusResource {
+                repo: text_of("repo"),
+                commit: text_of("commit"),
+                resource: text_of("resource"),
+                names,
+            });
+        }
+        Ok(Self {
+            baseline_permille,
+            resources,
+        })
+    }
+
+    /// Scores the corpus against `known`.
+    pub fn score(&self, known: &KnownGlobals) -> CorpusScore {
+        let mut s = CorpusScore::default();
+        for c in self.resources.iter().flat_map(|r| &r.names) {
+            s.total += 1;
+            match c.state(known) {
+                CallState::Mapped => s.mapped += 1,
+                CallState::Raw => s.raw += 1,
+                CallState::Missing => {}
+            }
+        }
+        s
+    }
 }
 
 #[cfg(test)]
@@ -528,19 +745,74 @@ end)
             server: BTreeSet::new(),
             with_compat: true,
             import_roots: Vec::new(),
+            raw_client: ["SetPedToRagdoll".to_owned()].into(),
         };
         let r = analyse_resource(&dir, &known);
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(r.error, None);
-        assert_eq!((r.called, r.known), (3, 2));
+        assert_eq!((r.called, r.known, r.raw, r.missing_count()), (3, 2, 1, 0));
         assert_eq!(r.score(), 66);
         assert_eq!(
             r.missing,
             [MissingCall {
                 name: "SetPedToRagdoll".to_owned(),
                 side: "client",
-                calls: 2
+                calls: 2,
+                raw: true,
             }]
+        );
+    }
+
+    #[test]
+    fn named_natives_are_read_from_the_compat_layer() {
+        let raw = load_named_natives(&compat_dir());
+        assert!(raw.len() > 1000, "{}", raw.len());
+        assert!(raw.contains("FreezeEntityPosition"));
+    }
+
+    #[test]
+    fn a_name_missing_on_the_server_is_never_raw() {
+        let known = KnownGlobals {
+            client: BTreeSet::new(),
+            server: BTreeSet::new(),
+            with_compat: true,
+            import_roots: Vec::new(),
+            raw_client: ["X".to_owned()].into(),
+        };
+        let call = |side| CalledName {
+            name: "X".to_owned(),
+            side,
+            calls: 1,
+        };
+        assert_eq!(call("client").state(&known), CallState::Raw);
+        assert_eq!(call("client+server").state(&known), CallState::Missing);
+        assert_eq!(call("server").state(&known), CallState::Missing);
+    }
+
+    /// The popular FiveM resources in the corpus fixture must not lose mapped natives. Raise
+    /// `baseline_mapped_permille` in the fixture when a change maps more.
+    #[test]
+    fn corpus_score_does_not_go_down() {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fivem-corpus.json");
+        let fixture = CorpusFixture::parse(&fs::read_to_string(path).expect("fixture"))
+            .expect("parse fixture");
+        assert!(fixture.resources.len() >= 40);
+        let known = probe_known_globals(Some(&compat_dir())).expect("probe");
+        let score = fixture.score(&known);
+        eprintln!(
+            "corpus: {} mapped, {} raw, {} total ({} per mille mapped, baseline {})",
+            score.mapped,
+            score.raw,
+            score.total,
+            score.mapped_permille(),
+            fixture.baseline_permille
+        );
+        assert!(
+            score.mapped_permille() >= fixture.baseline_permille,
+            "FiveM corpus score went down: {} per mille mapped, baseline {}",
+            score.mapped_permille(),
+            fixture.baseline_permille
         );
     }
 }

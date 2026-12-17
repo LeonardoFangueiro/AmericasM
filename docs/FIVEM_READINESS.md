@@ -14,6 +14,7 @@ AmericasM implements the public FiveM resource API independently. Some functions
 |---|---|---|
 | `fxmanifest.lua` / `__resource.lua` | Works | Read statically (never executed) and converted to `resource.toml` on server start. See [Manifests](#manifests). |
 | Hash literals (`` `adder` ``) | Works | Compile-time hashes are turned into the same integer `GetHashKey` returns before a script is compiled. Backticks inside strings and comments are left as text. |
+| Popular resources | Partial | 55% of the natives 41 popular FiveM repositories call are mapped, 74% with raw game natives. See [Popular resources](#popular-resources). |
 | `exports` | Works | `exports["res"]:fn(...)`, `exports.res.fn(...)`, `exports("name", fn)`. Plain values cross resources (no functions or userdata). |
 | Events | Works | `RegisterNetEvent`, `AddEventHandler`, `TriggerEvent`, `TriggerServerEvent`, `TriggerClientEvent` (`-1` broadcasts), `CancelEvent`, `WasEventCanceled`. Latent variants send at once. |
 | Callbacks | Works | `lib.callback` (ox_lib style) via `americasm-lib`, or native `RegisterServerCallback` / `TriggerServerCallback`. |
@@ -30,6 +31,71 @@ AmericasM implements the public FiveM resource API independently. Some functions
 | ESX / QBCore | Partial | Opt-in bridge for the core player API (money, job, items, metadata, notify). Add-ons that keep their own data in MySQL run through `americasm-mysql`. |
 | Custom content (`stream/`) | Partial | `stream/` folders are sent to players and registered with the game. RAGE9 formats load; GTA V formats (`.yft`, `.ydr`, `.ytd`, ...) need converting first. `vehicles.meta` names are read; handling, carcols, carvariations and weapons files are parsed and checked, but not applied to the game yet. |
 | MySQL (`oxmysql`, `mysql-async`, `ghmattimysql`) | Partial | `americasm-mysql` runs their APIs and MySQL-dialect SQL on the built-in database, and imports the `.sql` files resources ship. No stored procedures, triggers or views. See [MySQL](#mysql). |
+
+---
+
+## Popular resources
+
+How many of the natives and globals popular FiveM resources call exist here, measured with `americasm-cli import-fivem <folder> --dry-run --report` (add `--json` for every name). **Mapped** means a global with FiveM behaviour exists on each side the name is called from. **Raw** means the client has a game native of that FiveM name, called by hash; it runs, but its behaviour is not checked against FiveM. **Missing** means nothing of that name exists. A resource can still need features that aren't natives (for example functions passed between resources), so a high score is a good sign, not a promise.
+
+The corpus is pinned to the commits below and kept in `tools/americasm-cli/tests/fixtures/fivem-corpus.json` (names only, no code). A test fails if the mapped share goes down. Refresh it with `tools/compat-corpus.sh`.
+
+Whole corpus (2026-12-17): **55.3% mapped** (1,670 of 3,020 called names), 74.4% with raw natives, 773 missing.
+
+| Repository | Resource | Mapped | Mapped + raw | Missing names |
+|---|---|---|---|---|
+| AvarianKnight/pma-voice | pma-voice | 88% | 91% | 6 |
+| CommunityOx/ox_lib | ox_lib | 35% | 53% | 75 |
+| InZidiuZ/LegacyFuel | LegacyFuel | 74% | 81% | 12 |
+| Project-Sloth/ps-dispatch | ps-dispatch | 70% | 80% | 12 |
+| Qbox-project/qbx_ambulancejob | qbx_ambulancejob | 66% | 90% | 6 |
+| Qbox-project/qbx_core | qbx_core | 44% | 56% | 67 |
+| Qbox-project/qbx_garages | qbx_garages | 88% | 94% | 2 |
+| Qbox-project/qbx_hud | qbx_hud | 56% | 70% | 17 |
+| Qbox-project/qbx_police | qbx_police | 48% | 76% | 35 |
+| Qbox-project/qbx_smallresources | qbx_smallresources | 38% | 63% | 49 |
+| Qbox-project/qbx_spawn | qbx_spawn | 36% | 55% | 16 |
+| Qbox-project/qbx_vehiclekeys | qbx_vehiclekeys | 53% | 79% | 14 |
+| Qbox-project/qbx_vehicleshop | qbx_vehicleshop | 82% | 94% | 2 |
+| esx-framework/esx_core | cron | 100% | 100% | 0 |
+| esx-framework/esx_core | es_extended | 54% | 73% | 53 |
+| esx-framework/esx_core | esx_chat_theme | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_context | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_identity | 77% | 88% | 1 |
+| esx-framework/esx_core | esx_inventory | 95% | 95% | 1 |
+| esx-framework/esx_core | esx_lib | 76% | 76% | 6 |
+| esx-framework/esx_core | esx_loadingscreen | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_menu_default | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_multicharacter | 60% | 84% | 7 |
+| esx-framework/esx_core | esx_notify | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_progressbar | 75% | 87% | 1 |
+| esx-framework/esx_core | esx_skin | 57% | 90% | 2 |
+| esx-framework/esx_core | esx_textui | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_whitelist | 100% | 100% | 0 |
+| esx-framework/esx_core | skinchanger | 51% | 51% | 13 |
+| iLLeniumStudios/illenium-appearance | illenium-appearance | 42% | 66% | 40 |
+| mkafrin/PolyZone | PolyZone | 74% | 82% | 7 |
+| overextended/ox_doorlock | ox_doorlock | 59% | 72% | 15 |
+| overextended/ox_fuel | ox_fuel | 76% | 84% | 4 |
+| overextended/ox_inventory | ox_inventory | 100% | 100% | 0 |
+| overextended/ox_target | ox_target | 85% | 90% | 2 |
+| pedr0fontoura/fivem-appearance | fivem-appearance | 100% | 100% | 0 |
+| qbcore-framework/qb-ambulancejob | qb-ambulancejob | 57% | 85% | 18 |
+| qbcore-framework/qb-banking | qb-banking | 95% | 95% | 1 |
+| qbcore-framework/qb-clothing | qb-clothing | 58% | 75% | 18 |
+| qbcore-framework/qb-core | qb-core | 41% | 60% | 84 |
+| qbcore-framework/qb-garages | qb-garages | 71% | 95% | 2 |
+| qbcore-framework/qb-hud | qb-hud | 53% | 68% | 21 |
+| qbcore-framework/qb-input | qb-input | 100% | 100% | 0 |
+| qbcore-framework/qb-inventory | qb-inventory | 70% | 89% | 6 |
+| qbcore-framework/qb-menu | qb-menu | 88% | 88% | 1 |
+| qbcore-framework/qb-multicharacter | qb-multicharacter | 53% | 86% | 6 |
+| qbcore-framework/qb-policejob | qb-policejob | 47% | 75% | 43 |
+| qbcore-framework/qb-smallresources | qb-smallresources | 33% | 61% | 84 |
+| qbcore-framework/qb-spawn | qb-spawn | 52% | 95% | 1 |
+| qbcore-framework/qb-target | qb-target | 51% | 79% | 9 |
+| qbcore-framework/qb-vehiclekeys | qb-vehiclekeys | 69% | 86% | 12 |
+| qbcore-framework/qb-vehicleshop | qb-vehicleshop | 78% | 96% | 2 |
 
 ---
 

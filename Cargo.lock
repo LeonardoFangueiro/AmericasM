@@ -91,6 +91,7 @@ dependencies = [
  "clap",
  "mlua",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]
