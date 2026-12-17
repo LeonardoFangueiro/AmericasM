@@ -447,6 +447,124 @@ Compat._registerSideInstaller(function(installIfMissing)
     return added
 end)
 
+-- Picking an entity under a screen point: a line from the camera through the point
+-- (`GetWorldCoordFromScreenCoord`), cast with the game's synchronous probe. `n` holds
+-- screenRay(x, y) -> from, dir; probe(from, to, flags, ignore, options) -> handle;
+-- result(handle) -> status, hit, endCoords, normal, entity; cursor() -> x, y in pixels;
+-- resolution() -> width, height; localPed().
+local SELECT_DISTANCE = 1000.0
+
+function Compat.MakeEntitySelect(n)
+    local s = {}
+    s.SelectEntityAtPos = function(fracX, fracY, hitFlags, _precise)
+        local x, y = num(fracX), num(fracY)
+        if x == nil or y == nil or x < 0.0 or x > 1.0 or y < 0.0 or y > 1.0 then
+            return 0
+        end
+        local from, dir = n.screenRay(x, y)
+        if type(from) ~= "table" and type(from) ~= "userdata" or dir == nil then
+            return 0
+        end
+        local to = {
+            x = from.x + dir.x * SELECT_DISTANCE,
+            y = from.y + dir.y * SELECT_DISTANCE,
+            z = from.z + dir.z * SELECT_DISTANCE,
+        }
+        local flags = math.tointeger(num(hitFlags) or -1) or -1
+        local handle = n.probe(from, Compat.vector3 and Compat.vector3(to.x, to.y, to.z) or to, flags,
+            n.localPed(), 7)
+        local _, hit, _, _, entity = n.result(handle)
+        if (hit == true or hit == 1) and entity ~= nil and entity ~= 0 then
+            return entity
+        end
+        return 0
+    end
+    s.SelectEntityAtCursor = function(hitFlags, precise)
+        local cx, cy = n.cursor()
+        local w, h = n.resolution()
+        cx, cy, w, h = num(cx), num(cy), num(w), num(h)
+        if cx == nil or cy == nil or w == nil or h == nil or w <= 0 or h <= 0 then
+            return 0
+        end
+        return s.SelectEntityAtPos(cx / w, cy / h, hitFlags, precise)
+    end
+    return s
+end
+
+Compat._registerSideInstaller(function(installIfMissing)
+    if type(InvokeNative) ~= "function" or type(Compat.MakeNamedNative) ~= "function" then
+        return {}
+    end
+    local result = Compat.MakeNamedNative(0xAEF704E212175383, "i", "iBVVE")
+    local resolution = Compat.MakeNamedNative(0xB7AE79EB148BBA50, "0", "II")
+    local s = Compat.MakeEntitySelect({
+        screenRay = function(x, y)
+            if type(GetWorldCoordFromScreenCoord) ~= "function" then
+                return nil
+            end
+            return GetWorldCoordFromScreenCoord(x, y)
+        end,
+        probe = Compat.MakeNamedNative(0x5CE1AA79C886F927, "i", "vviei"),
+        result = result,
+        cursor = function()
+            if type(GetNuiCursorPosition) ~= "function" then
+                return nil
+            end
+            return GetNuiCursorPosition()
+        end,
+        resolution = resolution,
+        localPed = function() return Compat.PlayerPedId() end,
+    })
+    local added = {}
+    for name, fn in pairs({
+        SelectEntityAtPos = s.SelectEntityAtPos,
+        SelectEntityAtCursor = s.SelectEntityAtCursor,
+        GetShapeTestResult = result,
+    }) do
+        if installIfMissing(name, fn) then
+            added[#added + 1] = name
+        end
+    end
+    return added
+end)
+
+--- Runs the entity picker on fakes: the camera at the origin looking down +Y, a car (net 88) on
+--- the screen centre, nothing elsewhere; the cursor is at the centre of a 1920x1080 screen.
+function Compat.EntitySelectProbe()
+    local probes = {}
+    local s = Compat.MakeEntitySelect({
+        screenRay = function(x, y)
+            return { x = 0.0, y = 0.0, z = 0.0 }, { x = (x - 0.5), y = 1.0, z = (0.5 - y) }
+        end,
+        probe = function(from, to, flags, ignore, options)
+            probes[#probes + 1] = { to = to, flags = flags, ignore = ignore, options = options }
+            return #probes
+        end,
+        result = function(handle)
+            local p = probes[handle]
+            if math.abs(p.to.x) < 1.0 and math.abs(p.to.z) < 1.0 then
+                return 2, 1, p.to, { x = 0, y = -1, z = 0 }, 88
+            end
+            return 2, 0, p.to, { x = 0, y = 0, z = 0 }, 0
+        end,
+        cursor = function() return 960, 540 end,
+        resolution = function() return 1920, 1080 end,
+        localPed = function() return 5 end,
+    })
+    local out = {
+        centre = s.SelectEntityAtPos(0.5, 0.5, 2, false),
+        corner = s.SelectEntityAtPos(0.0, 0.0),
+        outside = s.SelectEntityAtPos(1.5, 0.5),
+        cursor = s.SelectEntityAtCursor(-1),
+    }
+    out.toY = probes[1].to.y
+    out.flags = probes[1].flags
+    out.defaultFlags = probes[2].flags
+    out.ignore = probes[1].ignore
+    out.probes = #probes
+    return out
+end
+
 --- Runs the getters above on fake natives, for tests: a ped with 40 of 100 stamina, a car with a
 --- 60 l tank holding 15 l going 12.5 m/s, and a bike with no tank.
 function Compat.NativeGettersProbe()

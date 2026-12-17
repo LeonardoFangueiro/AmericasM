@@ -216,6 +216,8 @@ RegisterNuiCallbackType
 RegisterRawNuiCallback
 RemoveStateBagChangeHandler
 SaveResourceFile
+SelectEntityAtCursor
+SelectEntityAtPos
 SendDuiMessage
 SendDuiMouseDown
 SendDuiMouseMove

@@ -213,3 +213,17 @@ do
     Test.assertEq(r.train, 12.5, "GetTrainSpeed reads the train's speed")
     Test.assertEq(r.enhanced, false, "this is not GTA V Enhanced")
 end
+
+-- Picking an entity under a screen point or the cursor, with a fake camera and probe.
+do
+    local r = Test.callClientExport("americasm-compat-fivem", "CallCompat", "EntitySelectProbe")
+    Test.assertEq(r.centre, 88, "the car under the screen centre is picked")
+    Test.assertEq(r.corner, 0, "nothing under the corner")
+    Test.assertEq(r.outside, 0, "a point off the screen picks nothing")
+    Test.assertEq(r.cursor, 88, "the cursor at the centre picks the car")
+    Test.assertEq(r.toY, 1000.0, "the probe reaches 1000 m")
+    Test.assertEq(r.flags, 2, "the script's hit flags go to the probe")
+    Test.assertEq(r.defaultFlags, -1, "no flags hit everything")
+    Test.assertEq(r.ignore, 5, "the player's own character is ignored")
+    Test.assertEq(r.probes, 3, "a point off the screen casts nothing")
+end
