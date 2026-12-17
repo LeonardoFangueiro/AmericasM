@@ -9,7 +9,6 @@ on:
       - main
       - dev
       - dev/**
-      - team/40e-gate
   pull_request:
   workflow_dispatch:
 
