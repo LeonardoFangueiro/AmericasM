@@ -66,6 +66,17 @@ const DEPENDENCY_ALIASES: &[(&str, &str, &[(&str, &str)])] = &[
         &[("lib/MySQL.lua", "lib/MySQL.lua")],
     ),
     ("ghmattimysql", MYSQL_BRIDGE_RESOURCE, &[]),
+    (
+        "PolyZone",
+        "americasm-polyzone",
+        &[
+            ("client.lua", "client.lua"),
+            ("BoxZone.lua", "BoxZone.lua"),
+            ("CircleZone.lua", "CircleZone.lua"),
+            ("EntityZone.lua", "EntityZone.lua"),
+            ("ComboZone.lua", "ComboZone.lua"),
+        ],
+    ),
 ];
 
 /// FiveM resources with no drop-in replacement, and what to use instead.

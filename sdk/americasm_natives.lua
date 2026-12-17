@@ -248,6 +248,9 @@ lib = {}
 ---@field RemovePrincipal fun(src: integer, principal: string): boolean Removes an extra permission principal from a player.
 ---@field SetGroup fun(src: integer, groupName: string): boolean Assigns player to an RP permission group, syncing native ACE principals and SQLite.
 
+---@class AmericasmExports_americasm_polyzone
+---@field SelfTest fun(): table Runs the zone math checks and returns { ok, checks, failures }.
+
 ---@class AmericasmExports_americasm_queue
 ---@field Dequeue fun(identifier: string): boolean Removes a player identifier from the priority queue.
 ---@field Enqueue fun(identifier: string, displayName: string, tier?: string): table Enqueues a connecting player with priority sorting.
@@ -512,6 +515,7 @@ lib = {}
 ---@field ["americasm-map-markers"] AmericasmExports_americasm_map_markers
 ---@field ["americasm-mysql"] AmericasmExports_americasm_mysql
 ---@field ["americasm-permissions"] AmericasmExports_americasm_permissions
+---@field ["americasm-polyzone"] AmericasmExports_americasm_polyzone
 ---@field ["americasm-queue"] AmericasmExports_americasm_queue
 ---@field ["americasm-resmon"] AmericasmExports_americasm_resmon
 ---@field ["americasm-shops"] AmericasmExports_americasm_shops

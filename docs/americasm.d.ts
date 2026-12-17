@@ -433,6 +433,12 @@ interface AmericasmExports_americasm_permissions {
   SetGroup(src: number, groupName: string): boolean;
 }
 
+/** Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead. (v1.0.0) */
+interface AmericasmExports_americasm_polyzone {
+  /** Runs the zone math checks and returns { ok, checks, failures }. */
+  SelfTest(): Record<string, any>;
+}
+
 /** Priority connection queue (owner/admin/vip/default tiers, reconnect grace, ACE-gated /setprio) (v2.0.0) */
 interface AmericasmExports_americasm_queue {
   /** Removes a player identifier from the priority queue. */
@@ -948,6 +954,7 @@ interface AmericasmExportsTable {
   "americasm-map-markers": AmericasmExports_americasm_map_markers;
   "americasm-mysql": AmericasmExports_americasm_mysql;
   "americasm-permissions": AmericasmExports_americasm_permissions;
+  "americasm-polyzone": AmericasmExports_americasm_polyzone;
   "americasm-queue": AmericasmExports_americasm_queue;
   "americasm-resmon": AmericasmExports_americasm_resmon;
   "americasm-shops": AmericasmExports_americasm_shops;

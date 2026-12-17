@@ -3,7 +3,7 @@
     "events": 26,
     "functions": 261,
     "natives": 2116,
-    "resources": 42
+    "resources": 43
   },
   "events": [
     {
@@ -46127,6 +46127,20 @@
         }
       ],
       "version": "2.0.0"
+    },
+    {
+      "client": [
+        {
+          "description": "Runs the zone math checks and returns { ok, checks, failures }.",
+          "name": "SelfTest",
+          "params": [],
+          "returns": "table"
+        }
+      ],
+      "description": "Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead.",
+      "resource": "americasm-polyzone",
+      "server": [],
+      "version": "1.0.0"
     },
     {
       "client": [

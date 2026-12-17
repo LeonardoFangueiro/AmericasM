@@ -603,3 +603,39 @@ fn data_file_types_parse_entries_and_are_reported_not_applied() {
     }
     let _ = fs::remove_dir_all(pack);
 }
+
+#[test]
+fn polyzone_imports_load_the_stand_in() {
+    let root = unique_temp_dir("polyzone");
+    write(
+        &root,
+        "fxmanifest.lua",
+        r#"
+fx_version 'cerulean'
+game 'gta5'
+client_scripts { '@PolyZone/client.lua', '@PolyZone/BoxZone.lua', 'client.lua' }
+dependency 'PolyZone'
+"#,
+    );
+    write(&root, "client.lua", "print('zones')");
+    let conv = convert_fxmanifest_dir(&root, "zones").unwrap();
+    let m = &conv.manifest;
+    assert!(
+        m.imports
+            .client
+            .contains(&"@americasm-polyzone/client.lua".to_owned()),
+        "{:?}",
+        m.imports.client
+    );
+    assert!(
+        m.imports
+            .client
+            .contains(&"@americasm-polyzone/BoxZone.lua".to_owned())
+    );
+    assert!(
+        m.resource
+            .dependencies
+            .iter()
+            .any(|d| d.name == "americasm-polyzone")
+    );
+}

@@ -3706,6 +3706,16 @@ Permission groups (user, mod, admin, owner) with SQLite persistence and the nati
 |---|---|---|---|
 | `exports["americasm-permissions"].GetMyGroup` | `()` | `string` | Returns the local player's synced permission group. |
 
+### `americasm-polyzone` (`v1.0.0`)
+
+Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead.
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-polyzone"].SelfTest` | `()` | `table` | Runs the zone math checks and returns { ok, checks, failures }. |
+
 ### `americasm-queue` (`v2.0.0`)
 
 Priority connection queue (owner/admin/vip/default tiers, reconnect grace, ACE-gated /setprio)
