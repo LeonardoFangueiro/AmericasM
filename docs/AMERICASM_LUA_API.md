@@ -3786,6 +3786,57 @@ Authoritative Harbor/Westside spawn point & ServerRespawn coordinator with RPC s
 |---|---|---|---|
 | `exports["americasm-spawnmanager"].getLastSpawn` | `()` | `table?` | Returns the most recent ServerRespawn directive received by the client. |
 
+### `americasm-target` (`v1.0.0`)
+
+Stand-in for ox_target and qb-target: zones (sphere, box, poly), entity, model and global ped/vehicle/object/player options with canInteract, onSelect, events, commands, groups and items, on the americasm-lib Alt-key target menu. Scripts reach it as exports.ox_target and exports['qb-target'].
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-target"].addSphereZone` | `(data: table)` | `integer` | ox_target: a sphere zone { coords, radius, name?, options }. |
+| `exports["americasm-target"].addBoxZone` | `(data: table)` | `integer` | ox_target: a box zone { coords, size, rotation?, name?, options }. |
+| `exports["americasm-target"].addPolyZone` | `(data: table)` | `integer` | ox_target: a polygon zone { points, thickness?, name?, options }. |
+| `exports["americasm-target"].removeZone` | `(id: integer|string)` | `boolean` | ox_target: removes a zone by id or name. |
+| `exports["americasm-target"].zoneExists` | `(id: integer|string)` | `boolean` | ox_target: true while the zone exists. |
+| `exports["americasm-target"].addLocalEntity` | `(entities: any, options: table)` | `nil` | ox_target: options on local entity handles. |
+| `exports["americasm-target"].removeLocalEntity` | `(entities: any, optionNames?: any)` | `nil` | ox_target: removes local entity options (all, or by name). |
+| `exports["americasm-target"].addEntity` | `(netIds: any, options: table)` | `nil` | ox_target: options on networked entities by network id. |
+| `exports["americasm-target"].removeEntity` | `(netIds: any, optionNames?: any)` | `nil` | ox_target: removes network entity options. |
+| `exports["americasm-target"].addModel` | `(models: any, options: table)` | `nil` | ox_target: options on every entity of these models. |
+| `exports["americasm-target"].removeModel` | `(models: any, optionNames?: any)` | `nil` | ox_target: removes model options. |
+| `exports["americasm-target"].addGlobalPed` | `(options: table)` | `nil` | ox_target: options on every non-player ped. |
+| `exports["americasm-target"].addGlobalVehicle` | `(options: table)` | `nil` | ox_target: options on every vehicle. |
+| `exports["americasm-target"].addGlobalObject` | `(options: table)` | `nil` | ox_target: options on every object. |
+| `exports["americasm-target"].addGlobalPlayer` | `(options: table)` | `nil` | ox_target: options on every other player. |
+| `exports["americasm-target"].removeGlobalPed` | `(optionNames: any)` | `nil` | ox_target: removes global ped options. |
+| `exports["americasm-target"].removeGlobalVehicle` | `(optionNames: any)` | `nil` | ox_target: removes global vehicle options. |
+| `exports["americasm-target"].removeGlobalObject` | `(optionNames: any)` | `nil` | ox_target: removes global object options. |
+| `exports["americasm-target"].removeGlobalPlayer` | `(optionNames: any)` | `nil` | ox_target: removes global player options. |
+| `exports["americasm-target"].disableTargeting` | `(state: boolean)` | `nil` | ox_target: turns targeting off (true) or on. |
+| `exports["americasm-target"].isActive` | `()` | `boolean` | ox_target: true while the target menu is open. |
+| `exports["americasm-target"].AddCircleZone` | `(name: string, center: vector3, radius: number, zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a circle zone. |
+| `exports["americasm-target"].AddBoxZone` | `(name: string, center: vector3, length: number, width: number, zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a box zone (heading, minZ, maxZ in zoneOptions). |
+| `exports["americasm-target"].AddPolyZone` | `(name: string, points: vector2[], zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a polygon zone (minZ, maxZ in zoneOptions). |
+| `exports["americasm-target"].AddEntityZone` | `(name: string, entity: integer, zoneOptions: table, targetOptions: table)` | `nil` | qb-target: options on one entity. |
+| `exports["americasm-target"].AddTargetEntity` | `(entities: any, targetOptions: table)` | `nil` | qb-target: options on entities. |
+| `exports["americasm-target"].RemoveTargetEntity` | `(entities: any, labels?: any)` | `nil` | qb-target: removes entity options. |
+| `exports["americasm-target"].AddTargetModel` | `(models: any, targetOptions: table)` | `nil` | qb-target: options on models. |
+| `exports["americasm-target"].RemoveTargetModel` | `(models: any, labels?: any)` | `nil` | qb-target: removes model options. |
+| `exports["americasm-target"].AddTargetBone` | `(bones: any, targetOptions: table)` | `nil` | qb-target: vehicle bone options (here: on every vehicle). |
+| `exports["americasm-target"].AddGlobalPed` | `(targetOptions: table)` | `nil` | qb-target: options on every ped. |
+| `exports["americasm-target"].AddGlobalVehicle` | `(targetOptions: table)` | `nil` | qb-target: options on every vehicle. |
+| `exports["americasm-target"].AddGlobalObject` | `(targetOptions: table)` | `nil` | qb-target: options on every object. |
+| `exports["americasm-target"].AddGlobalPlayer` | `(targetOptions: table)` | `nil` | qb-target: options on every other player. |
+| `exports["americasm-target"].RemoveGlobalPed` | `(labels: any)` | `nil` | qb-target: removes global ped options. |
+| `exports["americasm-target"].RemoveGlobalVehicle` | `(labels: any)` | `nil` | qb-target: removes global vehicle options. |
+| `exports["americasm-target"].RemoveGlobalObject` | `(labels: any)` | `nil` | qb-target: removes global object options. |
+| `exports["americasm-target"].RemoveGlobalPlayer` | `(labels: any)` | `nil` | qb-target: removes global player options. |
+| `exports["americasm-target"].RemoveZone` | `(name: string)` | `boolean` | qb-target: removes a zone by name. |
+| `exports["americasm-target"].AllowTargeting` | `(state: boolean)` | `nil` | qb-target: turns targeting on (true) or off. |
+| `exports["americasm-target"].IsTargetActive` | `()` | `boolean` | qb-target: true while the target menu is open. |
+| `exports["americasm-target"].SelfTest` | `()` | `table` | Runs the zone and option checks and returns { ok, checks, failures }. |
+
 ### `americasm-tuning` (`v1.0.0`)
 
 Driver-only tuning shop with a model-specific parts catalogue and saved builds.

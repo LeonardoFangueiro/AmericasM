@@ -497,6 +497,94 @@ interface AmericasmExports_americasm_spawnmanager {
   requestRespawn(playerId: number, requestedSpawnId?: string): Record<string, any> | null;
 }
 
+/** Stand-in for ox_target and qb-target: zones (sphere, box, poly), entity, model and global ped/vehicle/object/player options with canInteract, onSelect, events, commands, groups and items, on the americasm-lib Alt-key target menu. Scripts reach it as exports.ox_target and exports['qb-target']. (v1.0.0) */
+interface AmericasmExports_americasm_target {
+  /** qb-target: a box zone (heading, minZ, maxZ in zoneOptions). */
+  AddBoxZone(name: string, center: vector3, length: number, width: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: a circle zone. */
+  AddCircleZone(name: string, center: vector3, radius: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: options on one entity. */
+  AddEntityZone(name: string, entity: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): void;
+  /** qb-target: options on every object. */
+  AddGlobalObject(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every ped. */
+  AddGlobalPed(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every other player. */
+  AddGlobalPlayer(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every vehicle. */
+  AddGlobalVehicle(targetOptions: Record<string, any>): void;
+  /** qb-target: a polygon zone (minZ, maxZ in zoneOptions). */
+  AddPolyZone(name: string, points: vector2[], zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: vehicle bone options (here: on every vehicle). */
+  AddTargetBone(bones: any, targetOptions: Record<string, any>): void;
+  /** qb-target: options on entities. */
+  AddTargetEntity(entities: any, targetOptions: Record<string, any>): void;
+  /** qb-target: options on models. */
+  AddTargetModel(models: any, targetOptions: Record<string, any>): void;
+  /** qb-target: turns targeting on (true) or off. */
+  AllowTargeting(state: boolean): void;
+  /** qb-target: true while the target menu is open. */
+  IsTargetActive(): boolean;
+  /** qb-target: removes global object options. */
+  RemoveGlobalObject(labels: any): void;
+  /** qb-target: removes global ped options. */
+  RemoveGlobalPed(labels: any): void;
+  /** qb-target: removes global player options. */
+  RemoveGlobalPlayer(labels: any): void;
+  /** qb-target: removes global vehicle options. */
+  RemoveGlobalVehicle(labels: any): void;
+  /** qb-target: removes entity options. */
+  RemoveTargetEntity(entities: any, labels?: any): void;
+  /** qb-target: removes model options. */
+  RemoveTargetModel(models: any, labels?: any): void;
+  /** qb-target: removes a zone by name. */
+  RemoveZone(name: string): boolean;
+  /** Runs the zone and option checks and returns { ok, checks, failures }. */
+  SelfTest(): Record<string, any>;
+  /** ox_target: a box zone { coords, size, rotation?, name?, options }. */
+  addBoxZone(data: Record<string, any>): number;
+  /** ox_target: options on networked entities by network id. */
+  addEntity(netIds: any, options: Record<string, any>): void;
+  /** ox_target: options on every object. */
+  addGlobalObject(options: Record<string, any>): void;
+  /** ox_target: options on every non-player ped. */
+  addGlobalPed(options: Record<string, any>): void;
+  /** ox_target: options on every other player. */
+  addGlobalPlayer(options: Record<string, any>): void;
+  /** ox_target: options on every vehicle. */
+  addGlobalVehicle(options: Record<string, any>): void;
+  /** ox_target: options on local entity handles. */
+  addLocalEntity(entities: any, options: Record<string, any>): void;
+  /** ox_target: options on every entity of these models. */
+  addModel(models: any, options: Record<string, any>): void;
+  /** ox_target: a polygon zone { points, thickness?, name?, options }. */
+  addPolyZone(data: Record<string, any>): number;
+  /** ox_target: a sphere zone { coords, radius, name?, options }. */
+  addSphereZone(data: Record<string, any>): number;
+  /** ox_target: turns targeting off (true) or on. */
+  disableTargeting(state: boolean): void;
+  /** ox_target: true while the target menu is open. */
+  isActive(): boolean;
+  /** ox_target: removes network entity options. */
+  removeEntity(netIds: any, optionNames?: any): void;
+  /** ox_target: removes global object options. */
+  removeGlobalObject(optionNames: any): void;
+  /** ox_target: removes global ped options. */
+  removeGlobalPed(optionNames: any): void;
+  /** ox_target: removes global player options. */
+  removeGlobalPlayer(optionNames: any): void;
+  /** ox_target: removes global vehicle options. */
+  removeGlobalVehicle(optionNames: any): void;
+  /** ox_target: removes local entity options (all, or by name). */
+  removeLocalEntity(entities: any, optionNames?: any): void;
+  /** ox_target: removes model options. */
+  removeModel(models: any, optionNames?: any): void;
+  /** ox_target: removes a zone by id or name. */
+  removeZone(id: number | string): boolean;
+  /** ox_target: true while the zone exists. */
+  zoneExists(id: number | string): boolean;
+}
+
 /** Driver-only tuning shop with a model-specific parts catalogue and saved builds. (v1.0.0) */
 interface AmericasmExports_americasm_tuning {
   /** Validates choices and returns removals and additions for a packed hex item list. */
@@ -864,6 +952,7 @@ interface AmericasmExportsTable {
   "americasm-resmon": AmericasmExports_americasm_resmon;
   "americasm-shops": AmericasmExports_americasm_shops;
   "americasm-spawnmanager": AmericasmExports_americasm_spawnmanager;
+  "americasm-target": AmericasmExports_americasm_target;
   "americasm-tuning": AmericasmExports_americasm_tuning;
   "americasm-vehicles": AmericasmExports_americasm_vehicles;
   "americasm-voice-ui": AmericasmExports_americasm_voice_ui;

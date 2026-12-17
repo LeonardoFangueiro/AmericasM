@@ -280,6 +280,50 @@ lib = {}
 ---@field pickSpawnPoint fun(requestedId?: string): table Selects a requested or round-robin spawn point.
 ---@field requestRespawn fun(playerId: integer, requestedSpawnId?: string): table? Authoritatively respawns a player at the chosen spawn point.
 
+---@class AmericasmExports_americasm_target
+---@field AddBoxZone fun(name: string, center: vector3, length: number, width: number, zoneOptions: table, targetOptions: table): integer qb-target: a box zone (heading, minZ, maxZ in zoneOptions).
+---@field AddCircleZone fun(name: string, center: vector3, radius: number, zoneOptions: table, targetOptions: table): integer qb-target: a circle zone.
+---@field AddEntityZone fun(name: string, entity: integer, zoneOptions: table, targetOptions: table): nil qb-target: options on one entity.
+---@field AddGlobalObject fun(targetOptions: table): nil qb-target: options on every object.
+---@field AddGlobalPed fun(targetOptions: table): nil qb-target: options on every ped.
+---@field AddGlobalPlayer fun(targetOptions: table): nil qb-target: options on every other player.
+---@field AddGlobalVehicle fun(targetOptions: table): nil qb-target: options on every vehicle.
+---@field AddPolyZone fun(name: string, points: vector2[], zoneOptions: table, targetOptions: table): integer qb-target: a polygon zone (minZ, maxZ in zoneOptions).
+---@field AddTargetBone fun(bones: any, targetOptions: table): nil qb-target: vehicle bone options (here: on every vehicle).
+---@field AddTargetEntity fun(entities: any, targetOptions: table): nil qb-target: options on entities.
+---@field AddTargetModel fun(models: any, targetOptions: table): nil qb-target: options on models.
+---@field AllowTargeting fun(state: boolean): nil qb-target: turns targeting on (true) or off.
+---@field IsTargetActive fun(): boolean qb-target: true while the target menu is open.
+---@field RemoveGlobalObject fun(labels: any): nil qb-target: removes global object options.
+---@field RemoveGlobalPed fun(labels: any): nil qb-target: removes global ped options.
+---@field RemoveGlobalPlayer fun(labels: any): nil qb-target: removes global player options.
+---@field RemoveGlobalVehicle fun(labels: any): nil qb-target: removes global vehicle options.
+---@field RemoveTargetEntity fun(entities: any, labels?: any): nil qb-target: removes entity options.
+---@field RemoveTargetModel fun(models: any, labels?: any): nil qb-target: removes model options.
+---@field RemoveZone fun(name: string): boolean qb-target: removes a zone by name.
+---@field SelfTest fun(): table Runs the zone and option checks and returns { ok, checks, failures }.
+---@field addBoxZone fun(data: table): integer ox_target: a box zone { coords, size, rotation?, name?, options }.
+---@field addEntity fun(netIds: any, options: table): nil ox_target: options on networked entities by network id.
+---@field addGlobalObject fun(options: table): nil ox_target: options on every object.
+---@field addGlobalPed fun(options: table): nil ox_target: options on every non-player ped.
+---@field addGlobalPlayer fun(options: table): nil ox_target: options on every other player.
+---@field addGlobalVehicle fun(options: table): nil ox_target: options on every vehicle.
+---@field addLocalEntity fun(entities: any, options: table): nil ox_target: options on local entity handles.
+---@field addModel fun(models: any, options: table): nil ox_target: options on every entity of these models.
+---@field addPolyZone fun(data: table): integer ox_target: a polygon zone { points, thickness?, name?, options }.
+---@field addSphereZone fun(data: table): integer ox_target: a sphere zone { coords, radius, name?, options }.
+---@field disableTargeting fun(state: boolean): nil ox_target: turns targeting off (true) or on.
+---@field isActive fun(): boolean ox_target: true while the target menu is open.
+---@field removeEntity fun(netIds: any, optionNames?: any): nil ox_target: removes network entity options.
+---@field removeGlobalObject fun(optionNames: any): nil ox_target: removes global object options.
+---@field removeGlobalPed fun(optionNames: any): nil ox_target: removes global ped options.
+---@field removeGlobalPlayer fun(optionNames: any): nil ox_target: removes global player options.
+---@field removeGlobalVehicle fun(optionNames: any): nil ox_target: removes global vehicle options.
+---@field removeLocalEntity fun(entities: any, optionNames?: any): nil ox_target: removes local entity options (all, or by name).
+---@field removeModel fun(models: any, optionNames?: any): nil ox_target: removes model options.
+---@field removeZone fun(id: integer|string): boolean ox_target: removes a zone by id or name.
+---@field zoneExists fun(id: integer|string): boolean ox_target: true while the zone exists.
+
 ---@class AmericasmExports_americasm_tuning
 ---@field PlanTune fun(model: string, fitted: string, choices: table, previous?: string): table Validates choices and returns removals and additions for a packed hex item list.
 ---@field RegisterTuningPart fun(model: string, category: string, hash: string, label: string): boolean Registers a tested model-specific item using hexadecimal model and item hashes.
@@ -472,6 +516,7 @@ lib = {}
 ---@field ["americasm-resmon"] AmericasmExports_americasm_resmon
 ---@field ["americasm-shops"] AmericasmExports_americasm_shops
 ---@field ["americasm-spawnmanager"] AmericasmExports_americasm_spawnmanager
+---@field ["americasm-target"] AmericasmExports_americasm_target
 ---@field ["americasm-tuning"] AmericasmExports_americasm_tuning
 ---@field ["americasm-vehicles"] AmericasmExports_americasm_vehicles
 ---@field ["americasm-voice-ui"] AmericasmExports_americasm_voice_ui
