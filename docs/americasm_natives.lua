@@ -101,13 +101,16 @@ lib = {}
 
 ---@class AmericasmExports_americasm_compat_fivem
 ---@field ClientAppearanceAllowed fun(src: integer): boolean Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance).
+---@field DoesPlayerExist fun(src: integer): boolean True while the player is connected.
 ---@field DrawMarker fun(markerType: integer, x: number, y: number, z: number, ...: any): nil FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn.
 ---@field DrawnMarkerCount fun(): integer Number of markers DrawMarker is currently showing for this resource.
 ---@field FindDataVehicle fun(model: string): table? The declared vehicle with this model name, or nil.
 ---@field GetDataVehicles fun(): table[] Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model.
+---@field GetGamePool fun(name: string): integer[] FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.
 ---@field GetPlayerIdentifier fun(src: integer): string? Returns the verified Ed25519 cta:<hex> identity for a connected player.
 ---@field GetPlayerIdentifiers fun(src: integer): string[] Returns a list containing the player's verified cta:<hex> identity (empty if offline).
 ---@field GetPlayerPed fun(playerId?: integer): integer Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID.
+---@field GetPlayerTimeOnline fun(src: integer): integer Seconds since the player joined (0 if this resource started after they joined).
 ---@field GetPlayers fun(): integer[] Returns an ordered list of currently connected player IDs tracked by the compat adapter.
 ---@field GetVehicleNumberPlateText fun(netId: integer): string Plate text in the vehicle's veh:plate state bag, or an empty string.
 ---@field IsAceAllowed fun(src: integer, object: string): boolean Evaluates native AmericasM ACE permission for a player ID and permission object.

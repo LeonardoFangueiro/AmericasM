@@ -45202,6 +45202,30 @@
             "level: number"
           ],
           "returns": "boolean"
+        },
+        {
+          "description": "FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.",
+          "name": "GetGamePool",
+          "params": [
+            "name: string"
+          ],
+          "returns": "integer[]"
+        },
+        {
+          "description": "True while the player is connected.",
+          "name": "DoesPlayerExist",
+          "params": [
+            "src: integer"
+          ],
+          "returns": "boolean"
+        },
+        {
+          "description": "Seconds since the player joined (0 if this resource started after they joined).",
+          "name": "GetPlayerTimeOnline",
+          "params": [
+            "src: integer"
+          ],
+          "returns": "integer"
         }
       ],
       "version": "3.1.0"

@@ -3460,6 +3460,9 @@ Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citiz
 | `exports["americasm-compat-fivem"].GetVehicleNumberPlateText` | `(netId: integer)` | `string` | Plate text in the vehicle's veh:plate state bag, or an empty string. |
 | `exports["americasm-compat-fivem"].SetVehicleNumberPlateText` | `(netId: integer, text: string)` | `boolean` | Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag. |
 | `exports["americasm-compat-fivem"].SetVehicleDirtLevel` | `(netId: integer, level: number)` | `boolean` | Sets a server vehicle's dirt (0.0-15.0, clamped) and syncs it to all clients, including late joiners. |
+| `exports["americasm-compat-fivem"].GetGamePool` | `(name: string)` | `integer[]` | FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty. |
+| `exports["americasm-compat-fivem"].DoesPlayerExist` | `(src: integer)` | `boolean` | True while the player is connected. |
+| `exports["americasm-compat-fivem"].GetPlayerTimeOnline` | `(src: integer)` | `integer` | Seconds since the player joined (0 if this resource started after they joined). |
 
 #### Client Exports
 

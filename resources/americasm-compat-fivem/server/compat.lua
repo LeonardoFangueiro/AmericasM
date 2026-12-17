@@ -34,13 +34,24 @@ local function trackPlayerDrop(playerId)
     activePlayers[math.floor(pid)] = nil
 end
 
+-- [playerId] = os.time() when this resource saw the player join (GetPlayerTimeOnline).
+local joinedAt = {}
+
 if type(AddEventHandler) == "function" then
     AddEventHandler("playerJoining", function(playerId)
         trackPlayerJoin(playerId)
+        local pid = math.tointeger(tonumber(playerId))
+        if pid and activePlayers[pid] then
+            joinedAt[pid] = os.time()
+        end
     end)
 
     AddEventHandler("playerDropped", function(playerId)
         trackPlayerDrop(playerId)
+        local pid = math.tointeger(tonumber(playerId))
+        if pid then
+            joinedAt[pid] = nil
+        end
     end)
 end
 
@@ -903,6 +914,42 @@ function Compat.GetAllObjects()
     return sortedIds(ownEntitiesOfKind("object", {}))
 end
 
+--- `GetGamePool(name)`: "CVehicle", "CPed" or "CObject" as GetAllVehicles/Peds/Objects;
+--- other pools (CPickup) are empty.
+function Compat.GetGamePool(name)
+    if name == "CVehicle" then
+        return Compat.GetAllVehicles()
+    elseif name == "CPed" then
+        return Compat.GetAllPeds()
+    elseif name == "CObject" then
+        return Compat.GetAllObjects()
+    end
+    return {}
+end
+
+--- `DoesPlayerExist(src)`: true while the player is connected.
+function Compat.DoesPlayerExist(src)
+    return isOnlinePlayer(toPlayerId(src))
+end
+
+--- `GetPlayerTimeOnline(src)`: seconds since the player joined (0 when this resource started
+--- after they joined, or for a player who is not connected).
+function Compat.GetPlayerTimeOnline(src)
+    local pid = toPlayerId(src)
+    local t = pid and joinedAt[pid]
+    if t == nil or not isOnlinePlayer(pid) then
+        return 0
+    end
+    return math.max(0, os.time() - t)
+end
+
+--- `GetIsVehicleEngineRunning(vehicle)`: from the server's car state (engine_on); false for a
+--- car the server doesn't know.
+function Compat.GetIsVehicleEngineRunningServer(vehicle)
+    local st = liveVehicle(math.tointeger(tonumber(vehicle)))
+    return st ~= nil and st.engine_on ~= false
+end
+
 --- `GetVehiclePedIsIn(ped, lastVehicle)`: the car a player sits in, or 0. Only the current car is
 --- known, so `lastVehicle` gives the same answer.
 function Compat.GetVehiclePedIsInServer(ped, _lastVehicle)
@@ -1008,6 +1055,10 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "GetAllVehicles", Compat.GetAllVehicles },
         { "GetAllPeds", Compat.GetAllPeds },
         { "GetAllObjects", Compat.GetAllObjects },
+        { "GetGamePool", Compat.GetGamePool },
+        { "DoesPlayerExist", Compat.DoesPlayerExist },
+        { "GetPlayerTimeOnline", Compat.GetPlayerTimeOnline },
+        { "GetIsVehicleEngineRunning", Compat.GetIsVehicleEngineRunningServer },
         { "GetVehiclePedIsIn", Compat.GetVehiclePedIsInServer },
         { "GetPedInVehicleSeat", Compat.GetPedInVehicleSeatServer },
         { "IsPedAPlayer", Compat.IsPedAPlayer },
@@ -1103,4 +1154,7 @@ if type(exports) == "function" or type(exports) == "table" then
     exports("GetVehicleNumberPlateText", Compat.GetVehicleNumberPlateTextServer)
     exports("SetVehicleNumberPlateText", Compat.SetVehicleNumberPlateTextServer)
     exports("SetVehicleDirtLevel", Compat.SetVehicleDirtLevelServer)
+    exports("GetGamePool", Compat.GetGamePool)
+    exports("DoesPlayerExist", Compat.DoesPlayerExist)
+    exports("GetPlayerTimeOnline", Compat.GetPlayerTimeOnline)
 end

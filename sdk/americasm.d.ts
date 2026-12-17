@@ -139,6 +139,8 @@ interface AmericasmExports_americasm_chat {
 interface AmericasmExports_americasm_compat_fivem {
   /** Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance). */
   ClientAppearanceAllowed(src: number): boolean;
+  /** True while the player is connected. */
+  DoesPlayerExist(src: number): boolean;
   /** FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn. */
   DrawMarker(markerType: number, x: number, y: number, z: number, ...args: any[]): void;
   /** Number of markers DrawMarker is currently showing for this resource. */
@@ -147,12 +149,16 @@ interface AmericasmExports_americasm_compat_fivem {
   FindDataVehicle(model: string): Record<string, any> | null;
   /** Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model. */
   GetDataVehicles(): Record<string, any>[];
+  /** FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty. */
+  GetGamePool(name: string): number[];
   /** Returns the verified Ed25519 cta:<hex> identity for a connected player. */
   GetPlayerIdentifier(src: number): string | null;
   /** Returns a list containing the player's verified cta:<hex> identity (empty if offline). */
   GetPlayerIdentifiers(src: number): string[];
   /** Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID. */
   GetPlayerPed(playerId?: number): number;
+  /** Seconds since the player joined (0 if this resource started after they joined). */
+  GetPlayerTimeOnline(src: number): number;
   /** Returns an ordered list of currently connected player IDs tracked by the compat adapter. */
   GetPlayers(): number[];
   /** Plate text in the vehicle's veh:plate state bag, or an empty string. */
