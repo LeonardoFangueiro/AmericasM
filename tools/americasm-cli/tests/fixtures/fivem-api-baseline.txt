@@ -15,6 +15,7 @@ DestroyDui
 DisableRawKeyThisFrame
 DoesEntityExist
 DoesPlayerExist
+DoesVehicleUseFuel
 DropPlayer
 EndFindKvp
 EndFindObject
@@ -93,11 +94,13 @@ GetPlayerFromServerId
 GetPlayerFromStateBagName
 GetPlayerIdentifier
 GetPlayerIdentifierByType
+GetPlayerMaxStamina
 GetPlayerName
 GetPlayerPed
 GetPlayerPing
 GetPlayerRoutingBucket
 GetPlayerServerId
+GetPlayerStamina
 GetPlayerTimeOnline
 GetPlayerToken
 GetPlayerWantedLevel
@@ -112,10 +115,13 @@ GetResourceState
 GetScenarioPedDensityMultiplier
 GetSeatPedIsUsing
 GetSelectedPedWeapon
+GetTrainSpeed
 GetVehicleBodyHealth
 GetVehicleColours
 GetVehicleCurrentGear
 GetVehicleDashboardCurrentGear
+GetVehicleDashboardFuel
+GetVehicleDashboardSpeed
 GetVehicleDensityMultiplier
 GetVehicleDirtLevel
 GetVehicleDoorLockStatus
@@ -149,6 +155,7 @@ IsDisabledRawKeyUp
 IsDuiAvailable
 IsDuplicityVersion
 IsEntityVisible
+IsGameEnhancedVersion
 IsNuiFocusKeepingInput
 IsNuiFocused
 IsPedAPlayer
@@ -241,6 +248,7 @@ SetNuiFocus
 SetNuiFocusKeepInput
 SetNuiZindex
 SetPlayerRoutingBucket
+SetPlayerStamina
 SetPlayerTalkingOverride
 SetResourceKvp
 SetResourceKvpFloat

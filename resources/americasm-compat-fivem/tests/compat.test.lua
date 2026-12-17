@@ -193,3 +193,23 @@ do
     Test.assertEq(call("SendHexPayload", "x:y", "c1"), false, "bad payload sends nothing")
     Test.assertEq(call("SendHexPayload", "x:y", "9105"), true, "a packed event is sent")
 end
+
+-- FiveM getters on the game's natives (stamina, fuel, speed), with fake natives.
+do
+    local r = Test.callClientExport("americasm-compat-fivem", "CallCompat", "NativeGettersProbe")
+    Test.assertEq(r.stamina, 40.0, "GetPlayerStamina reads the ped's stamina")
+    Test.assertEq(r.max, 100.0, "GetPlayerMaxStamina reads the ped's maximum")
+    Test.assertEq(r.set, true, "SetPlayerStamina sets it")
+    Test.assertEq(r.firstDelta, 30.0, "by adding the difference")
+    Test.assertEq(r.after, 70.0, "stamina is now 70")
+    Test.assertEq(r.over, 100.0, "a value above the maximum stops at the maximum")
+    Test.assertEq(r.bad, false, "a non-number sets nothing")
+    Test.assertEq(r.calls, 2, "two changes reached the game")
+    Test.assertEq(r.usesFuel, true, "a car with a tank uses fuel")
+    Test.assertEq(r.bikeFuel, false, "a vehicle without a tank does not")
+    Test.assertEq(r.gauge, 0.25, "the fuel gauge is the tank's fraction")
+    Test.assertEq(r.noTank, 0.0, "no tank reads empty")
+    Test.assertEq(r.speed, 12.5, "the speedometer reads the speed")
+    Test.assertEq(r.train, 12.5, "GetTrainSpeed reads the train's speed")
+    Test.assertEq(r.enhanced, false, "this is not GTA V Enhanced")
+end

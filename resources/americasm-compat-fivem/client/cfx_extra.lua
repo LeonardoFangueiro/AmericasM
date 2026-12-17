@@ -355,6 +355,128 @@ Compat._registerSideInstaller(function(installIfMissing)
     return added
 end)
 
+-- ============================================================================
+-- FiveM getters built on the game's own natives
+-- ============================================================================
+-- `n` holds the natives (so tests can pass their own): pedStamina, pedMaxStamina, changeStamina,
+-- petrol (capacity and level of the tank) and entitySpeed.
+
+local function num(v)
+    v = tonumber(v)
+    if v == nil or v ~= v then
+        return nil
+    end
+    return v
+end
+
+function Compat.MakeNativeGetters(n)
+    local g = {}
+    -- Stamina of a player's character, through the ped natives (player IDs as FiveM passes them).
+    g.GetPlayerStamina = function(player)
+        return num(n.pedStamina(Compat.GetPlayerPed(player))) or 0.0
+    end
+    g.GetPlayerMaxStamina = function(player)
+        return num(n.pedMaxStamina(Compat.GetPlayerPed(player))) or 0.0
+    end
+    -- The game only adds to stamina, so set it by adding the difference.
+    g.SetPlayerStamina = function(player, stamina)
+        local ped = Compat.GetPlayerPed(player)
+        local want, now = num(stamina), num(n.pedStamina(ped))
+        if want == nil or now == nil then
+            return false
+        end
+        local max = num(n.pedMaxStamina(ped))
+        if max ~= nil and max > 0.0 then
+            want = math.min(want, max)
+        end
+        want = math.max(want, 0.0)
+        if want ~= now then
+            n.changeStamina(ped, want - now)
+        end
+        return true
+    end
+    -- A vehicle uses fuel when the game gives it a tank.
+    g.DoesVehicleUseFuel = function(vehicle)
+        return (num(n.petrol(vehicle)) or 0.0) > 0.0
+    end
+    -- The fuel gauge: the tank's level as a fraction, 0..1.
+    g.GetVehicleDashboardFuel = function(vehicle)
+        local cap, level = n.petrol(vehicle)
+        cap, level = num(cap) or 0.0, num(level) or 0.0
+        if cap <= 0.0 then
+            return 0.0
+        end
+        return math.max(0.0, math.min(1.0, level / cap))
+    end
+    -- The speedometer shows the vehicle's speed, in meters per second.
+    g.GetVehicleDashboardSpeed = function(vehicle)
+        return num(n.entitySpeed(vehicle)) or 0.0
+    end
+    g.GetTrainSpeed = function(train)
+        return num(n.entitySpeed(train)) or 0.0
+    end
+    -- This game has no GTA V Enhanced edition.
+    g.IsGameEnhancedVersion = function()
+        return false
+    end
+    return g
+end
+
+local nativeGetterNames = {
+    "GetPlayerStamina", "GetPlayerMaxStamina", "SetPlayerStamina", "DoesVehicleUseFuel",
+    "GetVehicleDashboardFuel", "GetVehicleDashboardSpeed", "GetTrainSpeed", "IsGameEnhancedVersion",
+}
+
+Compat._registerSideInstaller(function(installIfMissing)
+    if type(InvokeNative) ~= "function" or type(Compat.MakeNamedNative) ~= "function" then
+        return {}
+    end
+    local g = Compat.MakeNativeGetters({
+        pedStamina = Compat.MakeNamedNative(0x76C5574A88A5E358, "f", "e"),
+        pedMaxStamina = Compat.MakeNamedNative(0x49EC11AA34BD501D, "f", "e"),
+        changeStamina = Compat.MakeNamedNative(0x3F1794613C2B48AB, "b", "ef"),
+        petrol = Compat.MakeNamedNative(0x9D3825FF88C2ACF0, "0", "eFF"),
+        entitySpeed = Compat.MakeNamedNative(0x5ACC207E04945AEF, "f", "e"),
+    })
+    local added = {}
+    for _, name in ipairs(nativeGetterNames) do
+        if installIfMissing(name, g[name]) then
+            added[#added + 1] = name
+        end
+    end
+    return added
+end)
+
+--- Runs the getters above on fake natives, for tests: a ped with 40 of 100 stamina, a car with a
+--- 60 l tank holding 15 l going 12.5 m/s, and a bike with no tank.
+function Compat.NativeGettersProbe()
+    local stamina, calls = 40.0, {}
+    local g = Compat.MakeNativeGetters({
+        pedStamina = function(_) return stamina end,
+        pedMaxStamina = function(_) return 100.0 end,
+        changeStamina = function(ped, d)
+            calls[#calls + 1] = d
+            stamina = stamina + d
+            return true
+        end,
+        petrol = function(v)
+            if v == 7 then return 60.0, 15.0 end
+            return 0.0, 0.0
+        end,
+        entitySpeed = function(_) return 12.5 end,
+    })
+    local out = {
+        stamina = g.GetPlayerStamina(-1), max = g.GetPlayerMaxStamina(-1),
+        set = g.SetPlayerStamina(-1, 70.0), after = stamina, over = (g.SetPlayerStamina(-1, 500.0) and stamina),
+        bad = g.SetPlayerStamina(-1, "x"), usesFuel = g.DoesVehicleUseFuel(7), bikeFuel = g.DoesVehicleUseFuel(8),
+        gauge = g.GetVehicleDashboardFuel(7), noTank = g.GetVehicleDashboardFuel(8),
+        speed = g.GetVehicleDashboardSpeed(7), train = g.GetTrainSpeed(9), enhanced = g.IsGameEnhancedVersion(),
+    }
+    out.calls = #calls
+    out.firstDelta = calls[1]
+    return out
+end
+
 --- Runs a whole finder walk and returns the entities (and the finder state afterwards), for tests.
 function Compat.FindWalk(kind)
     local first = Compat["FindFirst" .. kind]
