@@ -74,11 +74,14 @@ jobs:
       - name: Clippy (full workspace)
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test (full workspace)
+        # The three WAN soak tests run in release mode in nightly.yml (docs/GATE.md).
         # One test at a time: client/server tests run real sockets and per-tick Lua budgets
         # that shared 2-vCPU CI runners miss when tests compete for the CPU.
         env:
           AMERICASM_CS_TESTS: "1"
-        run: cargo test --locked --no-fail-fast --workspace -- --test-threads=1
+        run: >-
+          cargo test --locked --no-fail-fast --workspace -- --test-threads=1
+          --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
       - name: Validate bundled 29-resource V2 RP pack & check conflicts
         run: |
           cargo run --locked -p americasm-cli -- validate resources
@@ -148,6 +151,7 @@ jobs:
           -p americasm-bench
           -- -D warnings
       - name: Test (cross-platform server, CLI & shared crates)
+        # The three WAN soak tests run in release mode in nightly.yml (docs/GATE.md).
         # One test at a time: the server tests run real sockets and per-tick time budgets,
         # and the smaller Linux/macOS runners miss those deadlines when tests share the CPU.
         env:
@@ -173,6 +177,7 @@ jobs:
           -p americasm-pcap
           -p americasm-bench
           -- --test-threads=1
+          --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
       - name: Generated API docs and editor types are up to date
         if: runner.os == 'Linux'
         run: sh tools/gen-api.sh --check
