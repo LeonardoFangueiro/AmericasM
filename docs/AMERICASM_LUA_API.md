@@ -1653,7 +1653,7 @@ Sends a bounded reliable NetEvent from the client to the server.
 | Parameter | Type | Description |
 |---|---|---|
 | `eventName` | `string` | Server event identifier. |
-| `...` | `any` | Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line. |
+| `...` | `any` | Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server. |
 
 ```lua
 TriggerServerEvent('cta:spawnCar', 'banshee')

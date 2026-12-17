@@ -2564,6 +2564,8 @@ struct ClientSlot {
     script_backlog_bytes: usize,
     /// Script events dropped because `script_backlog` was full.
     script_backlog_drops: u64,
+    /// Client script events over 900 bytes arriving in `__am:frag` pieces.
+    event_pieces: americasm_scripting::event_fragments::Reassembler,
     player_id: PlayerId,
     addr: SocketAddr,
     identity_id: PlayerIdentityId,
@@ -12322,6 +12324,7 @@ impl Server {
                 script_backlog: VecDeque::new(),
                 script_backlog_bytes: 0,
                 script_backlog_drops: 0,
+                event_pieces: Default::default(),
                 acked_snapshot_tick: 0,
                 acked_bits: 0,
                 has_acked_snapshot: false,
@@ -15526,6 +15529,55 @@ impl Server {
         payload: Vec<u8>,
         now: Instant,
     ) {
+        use americasm_scripting::event_fragments::EVENT_FRAGMENT;
+        // A client script event over 900 bytes arrives in pieces. Each piece already spent the
+        // event budget; the whole event goes through the normal checks with the 64 KiB limit,
+        // and never into the reserved `__` namespaces.
+        if target == EventTarget::Server && name == EVENT_FRAGMENT {
+            let Some(client) = self.clients.get_mut(&sender_id) else {
+                return;
+            };
+            let Some((whole_name, whole_payload)) = client.event_pieces.push(&payload, now) else {
+                return;
+            };
+            if whole_name.starts_with("__") {
+                tracing::warn!(
+                    security_event = "reserved_system_event_spoof",
+                    %sender_id,
+                    event = %whole_name,
+                    "rejected reserved event sent in pieces"
+                );
+                return;
+            }
+            self.handle_net_event_sized(
+                sender_id,
+                target,
+                whole_name,
+                whole_payload,
+                now,
+                americasm_scripting::MAX_EVENT_PAYLOAD_BYTES,
+            );
+            return;
+        }
+        self.handle_net_event_sized(
+            sender_id,
+            target,
+            name,
+            payload,
+            now,
+            americasm_proto::MAX_EVENT_PAYLOAD_LEN,
+        );
+    }
+
+    fn handle_net_event_sized(
+        &mut self,
+        sender_id: PlayerId,
+        target: EventTarget,
+        name: String,
+        payload: Vec<u8>,
+        now: Instant,
+        max_payload: usize,
+    ) {
         // Encrypted post-handshake LMP3 capability negotiation (100% V2 <-> V3 cross-compatible).
         if target == EventTarget::Server && name == EVENT_LMP3_HELLO {
             // M2-LMP3-01: strictly single-shot per session (prevents rate-limiter resets & snapshot floods).
@@ -16373,10 +16425,11 @@ impl Server {
         }
 
         // Handle reserved internal `__am:*` system events exclusively in Rust before Lua dispatch!
-        if let Err(err) = crate::security::validate_net_event_envelope(
+        if let Err(err) = crate::security::validate_net_event_envelope_sized(
             &name,
             &payload,
             target == EventTarget::Server,
+            max_payload,
         ) {
             tracing::warn!(
                 security_event = "invalid_net_event_envelope",

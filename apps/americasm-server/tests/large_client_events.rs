@@ -1,5 +1,6 @@
 //! One `TriggerClientEvent` larger than a network event (900 bytes) reaches the client whole:
-//! the server sends it in `__am:frag` pieces and the client puts them back together.
+//! the server sends it in `__am:frag` pieces and the client puts them back together. The other
+//! way round, a `TriggerServerEvent` sent in pieces reaches the server's handler whole.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -17,6 +18,9 @@ RegisterNetEvent("big:ask", function(size)
         s[i] = string.char(65 + i % 26)
     end
     TriggerClientEvent("big:one", source, size, table.concat(s), { nested = { ok = true } })
+end)
+RegisterNetEvent("big:up", function(body, tag)
+    TriggerClientEvent("big:got", source, #body, body:sub(1, 3), tag)
 end)
 "#;
 
@@ -57,10 +61,7 @@ fn bind_server(root: &Path) -> Server {
     .expect("bind server")
 }
 
-#[test]
-fn a_client_event_over_one_network_event_arrives_whole() {
-    let root = temp_resources();
-    let mut server = bind_server(&root);
+fn connect(server: &mut Server) -> ClientTransport {
     let addr = server.local_addr().to_string();
     let mut client = ClientTransport::new();
     client.connect(&addr, "big", 0).unwrap();
@@ -71,6 +72,66 @@ fn a_client_event_over_one_network_event_arrives_whole() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(client.status(), ConnectionStatus::Connected);
+    client
+}
+
+#[test]
+fn a_server_event_sent_in_pieces_arrives_whole() {
+    use americasm_scripting::event_fragments::split;
+    let root = temp_resources();
+    let mut server = bind_server(&root);
+    let mut client = connect(&mut server);
+
+    // A reserved name never comes through pieces; then a real 20 KB event does.
+    let body = "xyz".repeat(7_000);
+    let sends = [("__am:secret", "s"), ("big:up", "one")];
+    for (id, (name, tag)) in sends.iter().enumerate() {
+        let payload = americasm_scripting::encode_script_args(&[
+            ScriptValue::Str(body.clone()),
+            ScriptValue::Str((*tag).to_owned()),
+        ])
+        .unwrap();
+        let pieces = split(u32::try_from(id).unwrap() + 1, name, &payload).unwrap();
+        assert!(pieces.len() > 10);
+        for piece in pieces {
+            client.send_script_event(EVENT_FRAGMENT, &piece).unwrap();
+        }
+    }
+    let mut got = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while got.is_none() && Instant::now() < deadline {
+        server.step(Instant::now());
+        for ev in client.poll().events {
+            if let ClientEvent::NetEvent { name, payload, .. } = ev
+                && name == "big:got"
+            {
+                got = Some(decode_script_args(&payload).unwrap());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let got = got.expect("big:up reaches the server handler");
+    assert_eq!(
+        got,
+        vec![
+            ScriptValue::Int(21_000),
+            ScriptValue::Str("xyz".to_owned()),
+            ScriptValue::Str("one".to_owned())
+        ]
+    );
+    assert_eq!(
+        client.status(),
+        ConnectionStatus::Connected,
+        "pieces are paced, no flood kick"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_client_event_over_one_network_event_arrives_whole() {
+    let root = temp_resources();
+    let mut server = bind_server(&root);
+    let mut client = connect(&mut server);
 
     for size in [5_000_i64, 40_000] {
         let ask = americasm_scripting::encode_script_args(&[ScriptValue::Int(size)]).unwrap();

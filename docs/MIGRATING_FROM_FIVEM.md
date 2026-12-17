@@ -75,7 +75,7 @@ files = ["ui/index.html", "ui/style.css", "ui/app.js"]
 
 ## 2. Events and callbacks
 
-`TriggerClientEvent` sends up to 64 KiB of arguments (larger events travel in pieces and arrive whole). `TriggerServerEvent` sends at most 900 bytes; a larger event is refused with a script error. Choose the function for the side where your script runs.
+`TriggerClientEvent` sends up to 64 KiB of arguments (larger events travel in pieces and arrive whole). `TriggerServerEvent` also sends up to 64 KiB, but events to the server are paced, so a big one takes a few seconds (about 10 KiB a second). Choose the function for the side where your script runs.
 
 - `RegisterNetEvent(eventName, handler?)` (shared)
 - `AddEventHandler(eventName, handler)` (shared)

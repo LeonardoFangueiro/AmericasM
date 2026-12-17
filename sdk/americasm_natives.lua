@@ -656,7 +656,7 @@ function TriggerEvent(eventName, ...) end
 
 --- [client] Sends a bounded reliable NetEvent from the client to the server.
 ---@param eventName string Server event identifier.
----@param ... any Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line.
+---@param ... any Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server.
 function TriggerServerEvent(eventName, ...) end
 
 --- [server] Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
