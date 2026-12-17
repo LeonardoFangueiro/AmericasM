@@ -177,7 +177,68 @@ const RESOURCE_CACHE_DISK_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 fn resource_cache_budget(profile: ServerProfile) -> u64 {
     vfs_budget_bytes(profile).max(RESOURCE_CACHE_DISK_BYTES)
 }
-const CLIENT_LUA_TICK_INTERVAL: Duration = Duration::from_millis(50);
+/// Client scripts run on the game's script thread every frame, like FiveM, so `Wait(0)` means
+/// "next frame" and per-frame drawing (`DrawText`, markers, disabled controls) works as written.
+/// Above 240 fps frames are skipped so a very high frame rate does not multiply script cost; the
+/// draws of the last script tick stay on screen in between.
+const CLIENT_LUA_FRAME_MIN_INTERVAL: Duration = Duration::from_micros(4_166);
+/// The old fixed 20 Hz client script tick, kept as a fallback a server can switch on with
+/// `setr client_script_rate 20` (or a player with `AMERICASM_CLIENT_SCRIPT_RATE=20`).
+const CLIENT_LUA_LEGACY_INTERVAL: Duration = Duration::from_millis(50);
+/// Work that does not need frame rate (UI theme check, NUI frame status) stays at 20 Hz.
+const CLIENT_SLOW_WORK_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Replicated convar `client_script_rate` as it arrives in the global state bag.
+const CLIENT_SCRIPT_RATE_BAG: &str = "__convar:client_script_rate";
+
+/// How often client scripts run: every frame (default) or the legacy 20 Hz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientScriptRate {
+    EveryFrame,
+    Legacy20Hz,
+}
+
+impl ClientScriptRate {
+    /// Reads `client_script_rate` (`frame` | `20`); anything else is the default, every frame.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("20" | "20hz" | "legacy") => Self::Legacy20Hz,
+            _ => Self::EveryFrame,
+        }
+    }
+
+    /// The player's own override wins over the server's choice, for troubleshooting.
+    fn current(state_bags: &StateBagStore) -> Self {
+        static PLAYER_OVERRIDE: std::sync::OnceLock<Option<ClientScriptRate>> =
+            std::sync::OnceLock::new();
+        if let Some(rate) = *PLAYER_OVERRIDE.get_or_init(|| {
+            std::env::var("AMERICASM_CLIENT_SCRIPT_RATE")
+                .ok()
+                .map(|v| Self::parse(Some(&v)))
+        }) {
+            return rate;
+        }
+        match state_bags.get(BagTarget::Global, CLIENT_SCRIPT_RATE_BAG) {
+            Some(BagValue::Str(s)) => Self::parse(Some(s)),
+            _ => Self::EveryFrame,
+        }
+    }
+
+    fn min_interval(self) -> Duration {
+        match self {
+            Self::EveryFrame => CLIENT_LUA_FRAME_MIN_INTERVAL,
+            Self::Legacy20Hz => CLIENT_LUA_LEGACY_INTERVAL,
+        }
+    }
+}
+
+/// Milliseconds for the script clock from the time since the last tick, carrying the sub-
+/// millisecond rest so that 16.7 ms frames add up to real time instead of 16 ms each.
+fn script_dt_ms(elapsed: Duration, carry_us: &mut u64) -> u32 {
+    let total = (elapsed.as_micros().min(250_000) as u64).saturating_add(*carry_us);
+    *carry_us = total % 1_000;
+    (total / 1_000) as u32
+}
 /// Wall-clock budget per Lua tick. 480 us stopped ordinary resources for good the first time
 /// the OS preempted the game thread (3.4 ms for a few GetEntityCoords calls on a loaded PC).
 /// 4 ms still stopped a busy HUD for good on a fast PC (6.8 ms in one tick at 55 fps while
@@ -424,6 +485,10 @@ pub struct ClientResourceManager {
     ready_batch: Option<SyncBatchResult>,
     syncing: bool,
     last_lua_tick: Option<Instant>,
+    /// Sub-millisecond rest of the script clock between ticks (see [`script_dt_ms`]).
+    lua_dt_carry_us: u64,
+    /// Last run of the work that stays at 20 Hz (see [`CLIENT_SLOW_WORK_INTERVAL`]).
+    last_slow_work: Option<Instant>,
     downloaded_count: usize,
     cached_hit_count: usize,
     pending_notifications: Vec<HudNotice>,
@@ -496,6 +561,8 @@ impl ClientResourceManager {
             ready_batch: None,
             syncing: false,
             last_lua_tick: None,
+            lua_dt_carry_us: 0,
+            last_slow_work: None,
             pending_script_lines: Vec::new(),
             script_errors: crate::script_log::ScriptErrorLog::default(),
             downloaded_count: 0,
@@ -1397,6 +1464,8 @@ impl ClientResourceManager {
         self.last_auth_manifest.clear();
         self.failed_resources.clear();
         self.last_lua_tick = None;
+        self.lua_dt_carry_us = 0;
+        self.last_slow_work = None;
         self.host.clear_world_env_snapshot();
         self.runtime.reset_controls();
         crate::script_controls::publish_blocks(
@@ -1564,34 +1633,43 @@ impl ClientResourceManager {
             return flush;
         }
 
+        let interval = ClientScriptRate::current(state_bags).min_interval();
         let should_tick = self
             .last_lua_tick
-            .is_none_or(|last| now.duration_since(last) >= CLIENT_LUA_TICK_INTERVAL);
+            .is_none_or(|last| now.duration_since(last) >= interval);
         if !should_tick {
             if self.pending_notifications.is_empty() && self.pending_help_text.is_none() {
                 return ClientScriptFlush::default();
             }
             return self.drain_flush();
         }
-        let dt_ms = self
-            .last_lua_tick
-            .map(|last| now.duration_since(last).as_millis().min(250) as u32)
-            .unwrap_or(50);
+        let dt_ms = match self.last_lua_tick {
+            Some(last) => script_dt_ms(now.duration_since(last), &mut self.lua_dt_carry_us),
+            None => 50,
+        };
         self.last_lua_tick = Some(now);
+        let slow_work = self
+            .last_slow_work
+            .is_none_or(|last| now.duration_since(last) >= CLIENT_SLOW_WORK_INTERVAL);
+        if slow_work {
+            self.last_slow_work = Some(now);
+        }
 
         self.sync_host_snapshot(players, state_bags, shop_zones, local_native);
 
         // Per-server UI theme (`ui_*` ConVars): the overlay draws with it and every web UI frame
         // gets it, again whenever a frame mounts.
-        let theme = crate::ui_theme::UiTheme::from_state_bags(state_bags);
-        let json = theme.to_nui_json();
-        let frames = self.nui.mounted_frame_count();
-        if self.theme_sent.as_ref() != Some(&(json.clone(), frames)) {
-            crate::ui_theme::set_current(theme);
-            if frames > 0 {
-                let _ = self.nui.send_nui_message(&json);
+        if slow_work {
+            let theme = crate::ui_theme::UiTheme::from_state_bags(state_bags);
+            let json = theme.to_nui_json();
+            let frames = self.nui.mounted_frame_count();
+            if self.theme_sent.as_ref() != Some(&(json.clone(), frames)) {
+                crate::ui_theme::set_current(theme);
+                if frames > 0 {
+                    let _ = self.nui.send_nui_message(&json);
+                }
+                self.theme_sent = Some((json, frames));
             }
-            self.theme_sent = Some((json, frames));
         }
 
         // Drain up to MAX_NUI_CALLBACKS_PER_TICK (8) inbound JS->Lua NUI callbacks per 20 Hz tick,
@@ -1675,7 +1753,12 @@ impl ClientResourceManager {
             }
         }
         self.flush_deferred_nui_replies();
-        for status in self.nui.poll_frame_status() {
+        let frame_status = if slow_work {
+            self.nui.poll_frame_status()
+        } else {
+            Vec::new()
+        };
+        for status in frame_status {
             if matches!(status.event.as_str(), "loaded" | "slow" | "crashed") {
                 crate::diag_log::log(
                     "nui_frame",
@@ -5168,6 +5251,75 @@ AddEventHandler("t:spin", function() while true do end end)
             "{texts:?}"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Counts how often a `Wait(0)` loop runs during one second of 60 fps frames.
+    fn wait0_loops_per_second(bags: &StateBagStore) -> usize {
+        let root = std::env::temp_dir().join(format!(
+            "am_frame_tick_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("resource.toml"),
+            "[resource]\napi_version = 2\nname = \"frametick\"\nversion = \"1.0.0\"\n\n[scripts]\nclient = [\"main.lua\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("main.lua"),
+            "local n = 0\nCreateThread(function() while true do n = n + 1; Wait(0) end end)\nCreateThread(function() Wait(1000); print('loops', n) end)\n",
+        )
+        .unwrap();
+        let mut mgr = ClientResourceManager::new();
+        mgr.load_verified_bundle(ResourceBundle::load_from_dir(&root).unwrap())
+            .unwrap();
+        let t0 = Instant::now();
+        let mut logs = Vec::new();
+        for frame in 0..=64u64 {
+            let now = t0 + Duration::from_micros(frame * 16_667);
+            let flush = mgr.poll_and_tick(now, BTreeMap::new(), bags, &[], None);
+            logs.extend(flush.logs.into_iter().map(|(_, t)| t));
+        }
+        let _ = std::fs::remove_dir_all(root);
+        logs.iter()
+            .find_map(|t| t.strip_prefix("loops\t"))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no loop count in {logs:?}"))
+    }
+
+    #[test]
+    fn wait_zero_runs_every_frame_and_the_server_can_pick_20_hz() {
+        let every_frame = wait0_loops_per_second(&StateBagStore::new());
+        assert!((58..=62).contains(&every_frame), "{every_frame} loops at 60 fps");
+
+        let mut bags = StateBagStore::new();
+        bags.apply_authoritative(
+            BagTarget::Global,
+            CLIENT_SCRIPT_RATE_BAG,
+            BagValue::Str("20".to_owned()),
+            true,
+        );
+        let legacy = wait0_loops_per_second(&bags);
+        assert!((19..=21).contains(&legacy), "{legacy} loops at 20 Hz");
+    }
+
+    #[test]
+    fn script_clock_keeps_sub_millisecond_time() {
+        let mut carry = 0;
+        let total: u32 = (0..60)
+            .map(|_| script_dt_ms(Duration::from_micros(16_667), &mut carry))
+            .sum();
+        assert_eq!(total, 1000);
+        assert_eq!(
+            CLIENT_SCRIPT_RATE_BAG,
+            format!("{CONVAR_STATE_BAG_PREFIX}client_script_rate")
+        );
+        assert_eq!(ClientScriptRate::parse(Some(" 20Hz ")), ClientScriptRate::Legacy20Hz);
+        assert_eq!(ClientScriptRate::parse(Some("frame")), ClientScriptRate::EveryFrame);
+        assert_eq!(ClientScriptRate::parse(None), ClientScriptRate::EveryFrame);
     }
 }
 
