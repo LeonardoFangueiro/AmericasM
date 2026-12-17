@@ -2821,6 +2821,7 @@ GlobalState.v21_dialog_id = lib.inputDialog("Order", { { type = "number", label 
                 callback: "app:ping".to_owned(),
                 req_id: seq,
                 payload_json: format!(r#"{{"seq":{seq}}}"#),
+                target: String::new(),
             })
             .unwrap();
     }
@@ -2866,6 +2867,7 @@ GlobalState.v21_dialog_id = lib.inputDialog("Order", { { type = "number", label 
             callback: "lib:inputCancel".to_owned(),
             req_id: 13,
             payload_json: format!(r#"{{"id":{dialog_id},"caller":"v21-nui-app"}}"#),
+            target: String::new(),
         })
         .unwrap();
     let cancelled = mgr.poll_and_tick(

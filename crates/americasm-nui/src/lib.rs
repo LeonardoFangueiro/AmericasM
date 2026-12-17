@@ -25,8 +25,8 @@ pub use americasm_resources::NuiLayer;
 use thiserror::Error;
 
 pub use host::{
-    HOST_SHELL_CSS, HOST_SHELL_HTML, HOST_SHELL_JS, MAX_ACTIVE_NUI_FRAMES, NUI_FRAME_LIMIT_RANGE, VirtualAssetResponse,
-    VirtualHostMapper,
+    FRAME_DOCUMENT_INIT_SCRIPT, HOST_SHELL_CSS, HOST_SHELL_HTML, HOST_SHELL_JS,
+    NUI_FRAME_LIMIT_RANGE, VirtualAssetResponse, VirtualHostMapper, resolve_virtual_request,
 };
 pub use platform::{
     NuiBackendMode, OverlaySurface, detect_webview2_runtime, probe_system32_dll_datafile,
@@ -39,15 +39,20 @@ pub use proton_fallback::{
     probe_ntdll_wine_get_version, select_fallback_render_mode,
 };
 pub use security::{
-    MAX_NUI_MESSAGE_BYTES, NUI_REFERRER_POLICY, NUI_X_CONTENT_TYPE_OPTIONS, STRICT_NUI_CSP,
-    STRICT_NUI_FRAME_CSP, STRICT_NUI_HOST_CSP, STRICT_SVG_NUI_CSP, VIRTUAL_HOST_ORIGIN,
+    FRAME_ORIGIN_HOST_SUFFIX, MAX_NUI_MESSAGE_BYTES, NUI_REFERRER_POLICY,
+    NUI_X_CONTENT_TYPE_OPTIONS, STRICT_NUI_CSP, STRICT_NUI_FRAME_CSP, STRICT_NUI_HOST_CSP,
+    STRICT_NUI_ORIGIN_FRAME_CSP, STRICT_SVG_NUI_CSP, VIRTUAL_HOST_ORIGIN,
+    canonical_url_from_frame_origin, frame_origin, frame_origin_label, frame_origin_url,
     VIRTUAL_HOST_PREFIX, VIRTUAL_HOST_SHELL_CSS_URL, VIRTUAL_HOST_SHELL_JS_URL,
     VIRTUAL_HOST_SHELL_URL, audit_nui_asset_csp, audit_nui_asset_csp_for, contains_css_gradient,
     contains_xss_or_unsafe_script, is_first_party_resource, mime_type_for_path,
     validate_callback_name, validate_nui_json_payload, validate_nui_origin, validate_nui_url,
 };
 pub use webview2::{
-    AssetResolver, BUG_INIT_SCRIPT, BUG_JS_CALLBACK, EdgeWebViewRuntime, MAX_RAW_INPUT_DEVICES, NuiCallbackRequest, NuiHostCmd,
+    AssetResolver, BUG_INIT_SCRIPT, BUG_JS_CALLBACK, BrowserProcessStats, DuiInput,
+    EdgeWebViewRuntime, FrameStatus, MAX_RAW_INPUT_DEVICES, NuiCallbackRequest, NuiHostCmd,
+    ShellStats, browser_process_id, browser_process_stats, drain_frame_status, last_shell_stats,
+    parse_frame_status_message, parse_shell_stats_message,
     DuiStatus, css_matrix3d, drain_dui_status,
     RawInputApi, RawInputDeviceRecord, RawInputQueryResult, RawInputSnapshot, WebView2Bridge,
     WebView2Config, discover_edge_webview_runtime, is_verified_absolute_dll_path,
@@ -93,7 +98,8 @@ pub enum NuiError {
     UnknownCallback(String),
     #[error("RP-locked UI action denied: {0}")]
     RpPolicyDenied(String),
-    #[error("maximum active NUI frames ({max}) exceeded")]
+    /// The server's page limit (`nui_max_frames`) is reached.
+    #[error("this server allows {max} NUI pages at once")]
     FrameLimitExceeded { max: usize },
     #[error("NUI frame URL resource '{actual}' does not match owning resource '{expected}'")]
     ResourceMismatch { expected: String, actual: String },
@@ -156,6 +162,143 @@ pub struct MountedNuiFrame {
     pub rev: u64,
 }
 
+/// How a resource's page is created and loaded ([`NuiManager::set_frame_options`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NuiFrameOptions {
+    /// `false` (default): the page loads when the resource starts. `true` (`[nui] lazy`): the
+    /// page is registered then, and loads the first time it is used: a message to it, a focus
+    /// request or a reload.
+    pub lazy: bool,
+    /// NUI callback strict mode (`[nui] callback_strict_mode`, default on): only this
+    /// resource's own pages may call its NUI callbacks. A request from another resource's page
+    /// gets a non-ok response, HTTP 403 and an empty body.
+    pub callback_strict_mode: bool,
+}
+
+impl Default for NuiFrameOptions {
+    fn default() -> Self {
+        Self {
+            lazy: false,
+            callback_strict_mode: true,
+        }
+    }
+}
+
+/// Where a resource's page is in its lifecycle.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NuiFrameStage {
+    /// Registered; no iframe yet (a lazy page not used yet, or no browser).
+    Registered,
+    /// Sent to the browser and waiting for its load turn.
+    Waiting,
+    /// Its iframe is loading.
+    Loading,
+    /// Loaded and receiving messages.
+    Loaded,
+    /// Still loading after its load turn ran out (it keeps loading).
+    Slow,
+    /// The page process failed; the page is being loaded again.
+    Crashed,
+}
+
+impl NuiFrameStage {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Registered => "registered",
+            Self::Waiting => "waiting",
+            Self::Loading => "loading",
+            Self::Loaded => "loaded",
+            Self::Slow => "slow",
+            Self::Crashed => "crashed",
+        }
+    }
+}
+
+/// One resource page, for F8 `nui_list` and diagnostics.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NuiFrameInfo {
+    pub resource: String,
+    /// The page URL on the shared host (`https://americasm-nui.local/<resource>/<page>`).
+    pub url: String,
+    /// The page's own origin (`https://<label>.americasm-nui.local`).
+    pub origin: String,
+    pub layer: NuiLayer,
+    pub z_index: u32,
+    pub stage: NuiFrameStage,
+    pub options: NuiFrameOptions,
+    pub hidden: bool,
+    /// Holds a focus lease (`SetNuiFocus`), and whether it is the top one.
+    pub has_focus_lease: bool,
+    pub focus_owner: bool,
+    pub rev: u64,
+    pub loads: u64,
+    pub last_load_ms: Option<u64>,
+    pub messages_sent: u64,
+    pub callbacks_received: u64,
+    pub callbacks_refused: u64,
+}
+
+/// Counters for F8 `nui_stats`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NuiStats {
+    pub registered: usize,
+    pub created: usize,
+    pub loaded: usize,
+    pub loading: usize,
+    pub waiting: usize,
+    pub lazy_unused: usize,
+    pub hidden: usize,
+    pub duis: usize,
+    pub focus_leases: usize,
+    pub focus_owner: Option<String>,
+    pub messages_sent: u64,
+    pub broadcasts_sent: u64,
+    pub callbacks_received: u64,
+    pub callbacks_refused: u64,
+    pub crashes: u64,
+    /// Average and slowest page load time so far, in milliseconds.
+    pub avg_load_ms: Option<u64>,
+    pub max_load_ms: Option<u64>,
+    pub outbound_queue: usize,
+}
+
+/// Where a NUI callback request goes ([`NuiManager::route_callback`]).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NuiCallbackRoute {
+    /// Run the callback `RegisterNUICallback` registered in `resource`.
+    Dispatch { resource: String },
+    /// Answer with a non-ok response, HTTP `status` and an empty body; `log` is the console line.
+    Refused { status: u16, log: String },
+}
+
+/// A resource's hold on the NUI focus (`SetNuiFocus`). The newest lease is on top and owns
+/// input; when it is released, the one below takes over again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct FocusLease {
+    /// Empty for the client's own views (`set_nui_focus`).
+    resource: String,
+    has_focus: bool,
+    has_cursor: bool,
+    keep_input: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct FrameRuntime {
+    options: NuiFrameOptions,
+    /// The iframe has been asked for (always for eager pages; on first use for lazy ones).
+    activated: bool,
+    stage: Option<NuiFrameStage>,
+    loads: u64,
+    last_load_ms: Option<u64>,
+    messages_sent: u64,
+    callbacks_received: u64,
+    callbacks_refused: u64,
+}
+
+/// Broadcast messages (`SendNUIMessage` without a resource) remembered for lazy pages that
+/// load later: at most this many, the newest of each `type` / `action`.
+const MAX_BROADCAST_REPLAY: usize = 32;
+
 /// Callback handler signature for `RegisterNuiCallback`.
 pub type NuiCallbackFn = Arc<dyn Fn(&str) -> Result<String, NuiError> + Send + Sync>;
 
@@ -178,35 +321,25 @@ pub struct MountedDui {
     pub matrix: Option<String>,
 }
 
-/// Hard maximum number of concurrently active DUIs tracked by [`NuiManager`].
-pub const MAX_ACTIVE_DUIS: usize = 32;
+/// Safety bound on DUIs alive at once, all resources together (each resource has its own,
+/// smaller bound in the script runtime).
+pub const MAX_ACTIVE_DUIS: usize = 256;
 
-/// A resource's standing `SetNuiFocus` grant, kept so focus can return to it later.
-#[derive(Clone, Debug)]
-struct FocusClaim {
-    resource: String,
-    has_focus: bool,
-    has_cursor: bool,
-    keep_input: bool,
-}
-
-/// Manages the WebView2 NUI overlay lifecycle, multi-frame stacking (`MAX_ACTIVE_NUI_FRAMES = 64` unless the server sets `nui_max_frames`),
-/// exclusive Focus Lease ownership, outbound `SendNUIMessage` queue, `RegisterNUICallback`
-/// dispatch, and RP-locked character/shop UI guards.
+/// Manages the WebView2 NUI overlay: one iframe per resource page with no frame limit (pages
+/// load a few at a time, lazily if asked), each on its own origin; the focus lease stack;
+/// outbound `SendNUIMessage` queue; `RegisterNUICallback` routing with strict mode; and
+/// RP-locked character/shop UI guards.
 pub struct NuiManager {
     surface: OverlaySurface,
     bridge: Option<WebView2Bridge>,
     last_attach_detail: String,
     focus: NuiFocusState,
     focus_owner: Option<String>,
-    /// Resources still holding a focus grant, oldest first; the last one is `focus_owner`.
-    /// When the owner releases, focus returns to the next one instead of being cleared.
-    focus_claims: Vec<FocusClaim>,
     rp_policy: RpUiPolicyState,
     active_url: Option<String>,
     mounted_frames: BTreeMap<String, MountedNuiFrame>,
-    /// How many resource frames may be mounted at once (`nui_max_frames`).
-    max_frames: usize,
+    /// The server's limit on registered resource pages (`nui_max_frames`); `None`: no limit.
+    max_frames: Option<usize>,
     /// Mounted resource frames hidden under active F07 Streamer Privacy Mode.
     hidden_frames: BTreeSet<String>,
     /// Active DUI iframes tracked across headless/pre-attach and WebView2 re-attach lifecycles.
@@ -222,6 +355,18 @@ pub struct NuiManager {
     inbound_queue: VecDeque<NuiCallbackRequest>,
     /// Focus grants are ignored until this instant (set by a user `Shift+Esc`).
     focus_lockout_until: Option<Instant>,
+    /// Per-resource page state, options and counters (pages and callback-only resources).
+    frame_rt: BTreeMap<String, FrameRuntime>,
+    /// Focus leases, oldest first; the last one owns input.
+    focus_stack: Vec<FocusLease>,
+    /// `SetNuiFocusKeepInput` per resource, applied when it takes focus.
+    keep_input_pref: HashMap<String, bool>,
+    broadcast_replay: VecDeque<String>,
+    broadcasts_sent: u64,
+    crashes: u64,
+    load_ms_total: u64,
+    load_count: u64,
+    load_ms_max: u64,
 }
 
 impl Default for NuiManager {
@@ -289,11 +434,10 @@ impl NuiManager {
             last_attach_detail: "headless".to_owned(),
             focus: NuiFocusState::default(),
             focus_owner: None,
-            focus_claims: Vec::new(),
             rp_policy: RpUiPolicyState::default(),
             active_url: None,
             mounted_frames: BTreeMap::new(),
-            max_frames: MAX_ACTIVE_NUI_FRAMES,
+            max_frames: None,
             hidden_frames: BTreeSet::new(),
             mounted_duis: BTreeMap::new(),
             hidden_duis: BTreeSet::new(),
@@ -303,6 +447,15 @@ impl NuiManager {
             outbound_resource_messages: VecDeque::with_capacity(64),
             inbound_queue: VecDeque::with_capacity(16),
             focus_lockout_until: None,
+            frame_rt: BTreeMap::new(),
+            focus_stack: Vec::new(),
+            keep_input_pref: HashMap::new(),
+            broadcast_replay: VecDeque::new(),
+            broadcasts_sent: 0,
+            crashes: 0,
+            load_ms_total: 0,
+            load_count: 0,
+            load_ms_max: 0,
         }
     }
 
@@ -344,10 +497,16 @@ impl NuiManager {
                 self.surface.parent_hwnd = parent_hwnd;
                 self.last_attach_detail = bridge.backend_description().to_owned();
                 for frame in self.mounted_frames() {
+                    if !self.frame_rt.get(&frame.resource).is_some_and(|f| f.activated) {
+                        continue;
+                    }
                     let is_hidden = self.hidden_frames.contains(&frame.resource);
+                    if let Some(rt) = self.frame_rt.get_mut(&frame.resource) {
+                        rt.stage = Some(NuiFrameStage::Waiting);
+                    }
                     bridge.send(NuiHostCmd::MountFrame {
                         resource: frame.resource.clone(),
-                        url: frame.url,
+                        url: frame_origin_url(&frame.url).unwrap_or(frame.url),
                         layer: frame.layer,
                         z_index: frame.z_index,
                     });
@@ -429,21 +588,39 @@ impl NuiManager {
         &self.rp_policy
     }
 
-    /// Sets how many resource frames may be mounted at once (the server's `nui_max_frames`),
-    /// clamped to [`NUI_FRAME_LIMIT_RANGE`]. Frames already mounted stay. Returns the limit.
+    /// Sets a limit on how many resource pages may be registered at once: the server's
+    /// `nui_max_frames`, clamped to [`NUI_FRAME_LIMIT_RANGE`]. Without it there is no limit.
+    /// Pages already registered stay. Returns the limit.
     pub fn set_max_frames(&mut self, max: usize) -> usize {
-        self.max_frames = max.clamp(*NUI_FRAME_LIMIT_RANGE.start(), *NUI_FRAME_LIMIT_RANGE.end());
+        let max = max.clamp(*NUI_FRAME_LIMIT_RANGE.start(), *NUI_FRAME_LIMIT_RANGE.end());
+        self.max_frames = Some(max);
+        max
+    }
+
+    /// The server's page limit (`nui_max_frames`), if it set one.
+    pub fn max_frames(&self) -> Option<usize> {
         self.max_frames
     }
 
-    /// How many resource frames may be mounted at once.
-    pub fn max_frames(&self) -> usize {
-        self.max_frames
+    /// Sets how `resource`'s page loads and who may call its NUI callbacks (from its manifest).
+    /// Call it before [`Self::mount_frame`]; a resource never set gets [`NuiFrameOptions::default`].
+    pub fn set_frame_options(&mut self, resource: &str, options: NuiFrameOptions) {
+        self.frame_rt.entry(resource.to_owned()).or_default().options = options;
+    }
+
+    /// The options of `resource` ([`Self::set_frame_options`]).
+    pub fn frame_options(&self, resource: &str) -> NuiFrameOptions {
+        self.frame_rt
+            .get(resource)
+            .map(|f| f.options)
+            .unwrap_or_default()
     }
 
     /// Mounts or updates a resource `<iframe>` inside `__host__.html` on a deterministic z-layer
-    /// (`hud: 100`, `chat: 200`, `modal: 300`, `loading: 900`), enforcing the frame limit
-    /// ([`MAX_ACTIVE_NUI_FRAMES`] unless the server set `nui_max_frames`).
+    /// (`hud: 100`, `chat: 200`, `modal: 300`, `loading: 900`). There is no limit on the number
+    /// of pages unless the server sets one (`nui_max_frames`, [`Self::set_max_frames`]): the host
+    /// shell loads them a few at a time, and a lazy page ([`NuiFrameOptions::lazy`]) is only
+    /// registered here and loads on first use.
     pub fn mount_frame(
         &mut self,
         resource: &str,
@@ -457,12 +634,11 @@ impl NuiManager {
                 actual: url_res,
             });
         }
-        if !self.mounted_frames.contains_key(resource)
-            && self.mounted_frames.len() >= self.max_frames
+        if let Some(max) = self.max_frames
+            && !self.mounted_frames.contains_key(resource)
+            && self.mounted_frames.len() >= max
         {
-            return Err(NuiError::FrameLimitExceeded {
-                max: self.max_frames,
-            });
+            return Err(NuiError::FrameLimitExceeded { max });
         }
         let prev_rev = self
             .mounted_frames
@@ -478,10 +654,39 @@ impl NuiManager {
         self.mounted_frames
             .insert(resource.to_owned(), frame.clone());
         self.focus.visible = !self.mounted_frames.is_empty() || self.focus.has_focus;
+        let rt = self.frame_rt.entry(resource.to_owned()).or_default();
+        let remount = rt.activated;
+        if rt.stage.is_none() {
+            rt.stage = Some(NuiFrameStage::Registered);
+        }
+        if remount || !rt.options.lazy {
+            rt.activated = false;
+            self.activate_frame(resource);
+        }
+        Ok(frame)
+    }
+
+    /// Creates `resource`'s iframe now (a lazy page on first use; eager pages are created by
+    /// [`Self::mount_frame`]). Returns `false` for a resource without a page.
+    pub fn activate_frame(&mut self, resource: &str) -> bool {
+        let Some(frame) = self.mounted_frames.get(resource).cloned() else {
+            return false;
+        };
+        let Some(rt) = self.frame_rt.get_mut(resource) else {
+            return false;
+        };
+        if rt.activated {
+            return true;
+        }
+        rt.activated = true;
+        let was_lazy = rt.options.lazy;
+        if self.bridge.is_some() {
+            rt.stage = Some(NuiFrameStage::Waiting);
+        }
         if let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::MountFrame {
                 resource: frame.resource.clone(),
-                url: frame.url.clone(),
+                url: frame_origin_url(&frame.url).unwrap_or_else(|_| frame.url.clone()),
                 layer: frame.layer,
                 z_index: frame.z_index,
             });
@@ -491,8 +696,216 @@ impl NuiManager {
                     hidden: true,
                 });
             }
+            if was_lazy {
+                // Broadcasts the page missed while it was not loaded yet (theme and the like).
+                for json in &self.broadcast_replay {
+                    bridge.send(NuiHostCmd::PostResourceMessage {
+                        resource: frame.resource.clone(),
+                        json: json.clone(),
+                    });
+                }
+            }
         }
-        Ok(frame)
+        true
+    }
+
+    /// Whether `resource` has a page whose iframe has been created ([`Self::activate_frame`]).
+    pub fn is_frame_activated(&self, resource: &str) -> bool {
+        self.mounted_frames.contains_key(resource)
+            && self.frame_rt.get(resource).is_some_and(|f| f.activated)
+    }
+
+    /// `resource`'s page lifecycle stage, if it has a page.
+    pub fn frame_stage(&self, resource: &str) -> Option<NuiFrameStage> {
+        if !self.mounted_frames.contains_key(resource) {
+            return None;
+        }
+        self.frame_rt
+            .get(resource)
+            .and_then(|f| f.stage)
+            .or(Some(NuiFrameStage::Registered))
+    }
+
+    /// Applies one page load report from the host shell (see [`FrameStatus`]).
+    pub fn apply_frame_status(&mut self, status: &FrameStatus) {
+        if status.resource == "*" && status.event == "crashed" {
+            self.crashes = self.crashes.saturating_add(1);
+            for rt in self.frame_rt.values_mut() {
+                if rt.activated {
+                    rt.stage = Some(NuiFrameStage::Crashed);
+                }
+            }
+            return;
+        }
+        let Some(rt) = self.frame_rt.get_mut(&status.resource) else {
+            return;
+        };
+        if !rt.activated {
+            return;
+        }
+        rt.stage = Some(match status.event.as_str() {
+            "queued" => NuiFrameStage::Waiting,
+            "loading" => NuiFrameStage::Loading,
+            "loaded" => {
+                rt.loads = rt.loads.saturating_add(1);
+                rt.last_load_ms = Some(status.ms);
+                self.load_count = self.load_count.saturating_add(1);
+                self.load_ms_total = self.load_ms_total.saturating_add(status.ms);
+                self.load_ms_max = self.load_ms_max.max(status.ms);
+                NuiFrameStage::Loaded
+            }
+            "slow" => NuiFrameStage::Slow,
+            _ => return,
+        });
+    }
+
+    /// Takes the browser's page load reports, applies them and returns them (for the log).
+    pub fn poll_frame_status(&mut self) -> Vec<FrameStatus> {
+        if self.bridge.is_none() {
+            return Vec::new();
+        }
+        let reports = drain_frame_status();
+        for r in &reports {
+            self.apply_frame_status(r);
+        }
+        reports
+    }
+
+    /// Asks the host shell for its counters; read them later with [`last_shell_stats`].
+    pub fn request_shell_stats(&self) -> bool {
+        match &self.bridge {
+            Some(bridge) => {
+                bridge.send(NuiHostCmd::RequestStats);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Every resource page, sorted by `(z_index, resource)`.
+    pub fn frame_infos(&self) -> Vec<NuiFrameInfo> {
+        let owner = self.focus_owner.as_deref();
+        self.mounted_frames()
+            .into_iter()
+            .map(|f| {
+                let rt = self.frame_rt.get(&f.resource).cloned().unwrap_or_default();
+                NuiFrameInfo {
+                    origin: frame_origin(&f.resource),
+                    stage: self
+                        .frame_stage(&f.resource)
+                        .unwrap_or(NuiFrameStage::Registered),
+                    options: rt.options,
+                    hidden: self.hidden_frames.contains(&f.resource),
+                    has_focus_lease: self.focus_stack.iter().any(|l| l.resource == f.resource),
+                    focus_owner: owner == Some(f.resource.as_str()),
+                    rev: f.rev,
+                    loads: rt.loads,
+                    last_load_ms: rt.last_load_ms,
+                    messages_sent: rt.messages_sent,
+                    callbacks_received: rt.callbacks_received,
+                    callbacks_refused: rt.callbacks_refused,
+                    layer: f.layer,
+                    z_index: f.z_index,
+                    url: f.url,
+                    resource: f.resource,
+                }
+            })
+            .collect()
+    }
+
+    /// Counters for F8 `nui_stats`.
+    pub fn stats(&self) -> NuiStats {
+        let mut s = NuiStats {
+            registered: self.mounted_frames.len(),
+            hidden: self.hidden_frames.len(),
+            duis: self.mounted_duis.len(),
+            focus_leases: self.focus_stack.len(),
+            focus_owner: self.focus_owner.clone(),
+            broadcasts_sent: self.broadcasts_sent,
+            crashes: self.crashes,
+            outbound_queue: self.outbound_messages.len(),
+            ..NuiStats::default()
+        };
+        for (res, rt) in &self.frame_rt {
+            s.messages_sent += rt.messages_sent;
+            s.callbacks_received += rt.callbacks_received;
+            s.callbacks_refused += rt.callbacks_refused;
+            if !self.mounted_frames.contains_key(res) {
+                continue;
+            }
+            if !rt.activated {
+                s.lazy_unused += 1;
+                continue;
+            }
+            s.created += 1;
+            match rt.stage {
+                Some(NuiFrameStage::Loaded) => s.loaded += 1,
+                Some(NuiFrameStage::Loading | NuiFrameStage::Slow) => s.loading += 1,
+                Some(NuiFrameStage::Waiting | NuiFrameStage::Crashed) => s.waiting += 1,
+                _ => {}
+            }
+        }
+        s.avg_load_ms = self.load_ms_total.checked_div(self.load_count);
+        if s.avg_load_ms.is_some() {
+            s.max_load_ms = Some(self.load_ms_max);
+        }
+        s
+    }
+
+    /// Decides where NUI callback request `req` goes, the way the callback strict mode says:
+    /// - a page calling its own resource (`https://<own>/<callback>`) reaches that resource;
+    /// - a page calling another resource reaches it only if that resource turned strict mode
+    ///   off (`callback_strict_mode = false`); otherwise the request is refused with 403;
+    /// - a resource that is not running gives 404.
+    ///
+    /// `resolve` maps a resource name as the page wrote it (a URL host is lower case) to the
+    /// running resource's real name, or `None`.
+    pub fn route_callback(
+        &mut self,
+        req: &NuiCallbackRequest,
+        resolve: impl Fn(&str) -> Option<String>,
+    ) -> NuiCallbackRoute {
+        let sender = req.resource.clone();
+        self.frame_rt.entry(sender.clone()).or_default().callbacks_received += 1;
+        if !req.is_cross_resource() {
+            return NuiCallbackRoute::Dispatch { resource: sender };
+        }
+        let Some(target) = resolve(&req.target) else {
+            self.frame_rt.entry(sender).or_default().callbacks_refused += 1;
+            return NuiCallbackRoute::Refused {
+                status: 404,
+                log: format!(
+                    "NUI callback '{}/{}' from '{}' was not found: resource '{}' is not running",
+                    req.target, req.callback, req.resource, req.target
+                ),
+            };
+        };
+        if target == sender {
+            return NuiCallbackRoute::Dispatch { resource: target };
+        }
+        if self.frame_options(&target).callback_strict_mode {
+            self.frame_rt.entry(sender).or_default().callbacks_refused += 1;
+            return NuiCallbackRoute::Refused {
+                status: 403,
+                log: format!(
+                    "call to '{}/{}' from '{}' has been blocked by NUI callback strict mode",
+                    target, req.callback, req.resource
+                ),
+            };
+        }
+        NuiCallbackRoute::Dispatch { resource: target }
+    }
+
+    /// Answers callback request `req_id` of `resource`'s page with a non-ok response, HTTP
+    /// `status` and an empty body.
+    pub fn refuse_callback(&mut self, resource: &str, req_id: u64, status: u16) {
+        if let Some(bridge) = &self.bridge {
+            bridge.send(NuiHostCmd::CallbackRefused {
+                resource: resource.to_owned(),
+                req_id,
+                status,
+            });
+        }
     }
 
     /// Mutes or unmutes the sound of every NUI page and DUI (streamer mode: music in a page can
@@ -527,8 +940,9 @@ impl NuiManager {
         if !changed {
             return false;
         }
-        if hidden && self.drop_focus_claim(resource) {
-            self.sync_focus_to_backend();
+        if hidden && self.focus_stack.iter().any(|l| l.resource == resource) {
+            self.focus_stack.retain(|l| l.resource != resource);
+            self.apply_focus_top();
         }
         if let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::SetFrameHidden {
@@ -551,20 +965,37 @@ impl NuiManager {
 
     /// Opens the browser's dev tools window. `false` without a live WebView2 browser.
     pub fn open_dev_tools(&mut self) -> bool {
+        self.set_dev_tools(true)
+    }
+
+    /// Turns the browser's dev tools on and opens their window (`true`), or closes their
+    /// windows and turns them off (`false`). `false` without a live WebView2 browser.
+    pub fn set_dev_tools(&mut self, enabled: bool) -> bool {
         match &self.bridge {
             Some(bridge) => {
-                bridge.send(NuiHostCmd::OpenDevTools);
+                bridge.send(NuiHostCmd::SetDevTools { enabled });
                 true
             }
             None => false,
         }
     }
 
-    /// Triggers a cache-busted hot-reload of an already-mounted resource frame.
+    /// Triggers a cache-busted hot-reload of an already-mounted resource frame (a lazy page
+    /// not used yet is loaded now).
     pub fn reload_frame(&mut self, resource: &str) -> Option<u64> {
+        if !self.is_frame_activated(resource) {
+            self.mounted_frames.get(resource)?;
+            self.activate_frame(resource);
+            return self.mounted_frames.get(resource).map(|f| f.rev);
+        }
         let frame = self.mounted_frames.get_mut(resource)?;
         frame.rev = frame.rev.saturating_add(1);
         let rev = frame.rev;
+        if let Some(rt) = self.frame_rt.get_mut(resource)
+            && self.bridge.is_some()
+        {
+            rt.stage = Some(NuiFrameStage::Waiting);
+        }
         if let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::ReloadFrame {
                 resource: resource.to_owned(),
@@ -578,6 +1009,10 @@ impl NuiManager {
     pub fn unmount_frame(&mut self, resource: &str) -> bool {
         self.hidden_frames.remove(resource);
         let removed = self.mounted_frames.remove(resource).is_some();
+        if let Some(rt) = self.frame_rt.get_mut(resource) {
+            rt.activated = false;
+            rt.stage = None;
+        }
         if removed && let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::UnmountFrame {
                 resource: resource.to_owned(),
@@ -635,37 +1070,14 @@ impl NuiManager {
             }
         }
         self.inbound_queue = kept;
-        if self.drop_focus_claim(resource) {
-            self.sync_focus_to_backend();
-            return true;
+        self.frame_rt.remove(resource);
+        self.keep_input_pref.remove(resource);
+        let was_owner = self.focus_owner.as_deref() == Some(resource);
+        if self.focus_stack.iter().any(|l| l.resource == resource) {
+            self.focus_stack.retain(|l| l.resource != resource);
+            self.apply_focus_top();
         }
-        false
-    }
-
-    /// Removes `resource`'s focus grant. When it was the focus owner, focus goes back to the most
-    /// recent other resource that still holds a grant (its frame visible), or is cleared when
-    /// none does. Returns `true` when `resource` was the owner (the focus state changed).
-    fn drop_focus_claim(&mut self, resource: &str) -> bool {
-        self.focus_claims.retain(|c| c.resource != resource);
-        if self.focus_owner.as_deref() != Some(resource) {
-            return false;
-        }
-        let hidden = &self.hidden_frames;
-        self.focus_claims.retain(|c| !hidden.contains(&c.resource));
-        if let Some(next) = self.focus_claims.last() {
-            self.focus_owner = Some(next.resource.clone());
-            self.focus.has_focus = next.has_focus;
-            self.focus.has_cursor = next.has_cursor;
-            self.focus.keep_input = next.keep_input;
-            self.focus.visible = true;
-        } else {
-            self.focus.has_focus = false;
-            self.focus.has_cursor = false;
-            self.focus.keep_input = false;
-            self.focus.visible = !self.mounted_frames.is_empty();
-            self.focus_owner = None;
-        }
-        true
+        was_owner
     }
 
     /// Updates server-authoritative RP policy (character lock & active verified shop zone).
@@ -702,16 +1114,55 @@ impl NuiManager {
 
     /// Sets AmericasM-compatible NUI focus & cursor routing (`SetNuiFocus(has_focus, has_cursor)`).
     pub fn set_nui_focus(&mut self, has_focus: bool, has_cursor: bool) {
-        self.focus.has_focus = has_focus;
-        self.focus.has_cursor = has_cursor;
-        if has_focus {
-            self.focus.visible = true;
-        } else if !has_cursor {
-            self.focus_owner = None;
-            self.focus_claims.clear();
-            self.focus.keep_input = false;
+        if has_focus || has_cursor {
+            let keep_input = self
+                .focus_stack
+                .iter()
+                .find(|l| l.resource.is_empty())
+                .is_some_and(|l| l.keep_input);
+            self.focus_stack.retain(|l| !l.resource.is_empty());
+            self.focus_stack.push(FocusLease {
+                resource: String::new(),
+                has_focus,
+                has_cursor,
+                keep_input,
+            });
+            self.apply_focus_top();
+        } else {
+            // The client's own release returns all input to the game.
+            self.focus_stack.clear();
+            self.keep_input_pref.clear();
+            self.apply_focus_top();
+        }
+    }
+
+    /// Applies the top focus lease (or no focus) to the focus state and the browser.
+    fn apply_focus_top(&mut self) {
+        let hidden = &self.hidden_frames;
+        self.focus_stack
+            .retain(|l| l.resource.is_empty() || !hidden.contains(&l.resource));
+        match self.focus_stack.last() {
+            Some(top) => {
+                self.focus.has_focus = top.has_focus;
+                self.focus.has_cursor = top.has_cursor;
+                self.focus.keep_input = top.keep_input;
+                self.focus.visible = true;
+                self.focus_owner = (!top.resource.is_empty()).then(|| top.resource.clone());
+            }
+            None => {
+                self.focus.has_focus = false;
+                self.focus.has_cursor = false;
+                self.focus.keep_input = false;
+                self.focus.visible = !self.mounted_frames.is_empty();
+                self.focus_owner = None;
+            }
         }
         self.sync_focus_to_backend();
+    }
+
+    /// The resources holding focus leases, oldest first (the last one owns input).
+    pub fn focus_stack(&self) -> Vec<String> {
+        self.focus_stack.iter().map(|l| l.resource.clone()).collect()
     }
 
     /// Sets NUI focus & cursor routing with explicit **Focus Lease Ownership** attributed to `resource`.
@@ -735,61 +1186,75 @@ impl NuiManager {
             return;
         }
         if has_focus || has_cursor {
-            // A re-grant keeps the resource's last keep-input choice; a new owner starts with the
-            // current one, as before (it usually calls SetNuiFocusKeepInput right after).
+            // The page that takes focus loads now if it is lazy.
+            self.activate_frame(resource);
             let keep_input = self
-                .focus_claims
+                .focus_stack
                 .iter()
-                .find(|c| c.resource == resource)
-                .map_or(self.focus.keep_input, |c| c.keep_input);
-            self.focus_claims.retain(|c| c.resource != resource);
-            self.focus_claims.push(FocusClaim {
+                .find(|l| l.resource == resource)
+                .map(|l| l.keep_input)
+                .or_else(|| self.keep_input_pref.get(resource).copied())
+                .unwrap_or(false);
+            self.focus_stack.retain(|l| l.resource != resource);
+            self.focus_stack.push(FocusLease {
                 resource: resource.to_owned(),
                 has_focus,
                 has_cursor,
                 keep_input,
             });
-            self.focus_owner = Some(resource.to_owned());
-            self.focus.has_focus = has_focus;
-            self.focus.has_cursor = has_cursor;
-            self.focus.visible = true;
+            self.apply_focus_top();
+        } else if self.focus_stack.iter().any(|l| l.resource == resource) {
+            // Releasing hands input back to the lease below, if any.
+            self.focus_stack.retain(|l| l.resource != resource);
+            self.keep_input_pref.remove(resource);
+            self.apply_focus_top();
         } else if self.focus_owner.is_none() {
-            self.focus_claims.clear();
-            self.focus.has_focus = false;
-            self.focus.has_cursor = false;
-            self.focus.keep_input = false;
-            self.focus.visible = !self.mounted_frames.is_empty();
-        } else if !self.drop_focus_claim(resource) {
-            // Another resource owns focus: only forget this resource's waiting grant.
-            return;
+            // A release with no lease of its own clears focus the client set (as before).
+            self.focus_stack.retain(|l| !l.resource.is_empty());
+            self.keep_input_pref.remove(resource);
+            self.apply_focus_top();
         }
-        self.sync_focus_to_backend();
     }
 
     /// Configures `SetNuiFocusKeepInput(keep_input)` so the game can continue receiving movement
-    /// controls while a non-blocking NUI panel holds focus.
+    /// controls while a non-blocking NUI panel holds focus (applies to the focus owner).
     pub fn set_nui_focus_keep_input(&mut self, keep_input: bool) {
-        self.focus.keep_input = keep_input;
-        if let Some(owner) = self.focus_owner.as_deref()
-            && let Some(claim) = self.focus_claims.last_mut()
-            && claim.resource == owner
-        {
-            claim.keep_input = keep_input;
+        if let Some(top) = self.focus_stack.last_mut() {
+            top.keep_input = keep_input;
         }
+        self.focus.keep_input = keep_input;
         self.sync_focus_to_backend();
+    }
+
+    /// `SetNuiFocusKeepInput(keep_input)` from `resource`: kept with its focus lease (and for
+    /// its next one); applies at once while it owns focus.
+    pub fn set_nui_focus_keep_input_for(&mut self, resource: &str, keep_input: bool) {
+        self.keep_input_pref.insert(resource.to_owned(), keep_input);
+        if let Some(lease) = self
+            .focus_stack
+            .iter_mut()
+            .find(|l| l.resource == resource)
+        {
+            lease.keep_input = keep_input;
+        }
+        if self.focus_owner.as_deref() == Some(resource) || self.focus_stack.is_empty() {
+            self.focus.keep_input = keep_input;
+            self.sync_focus_to_backend();
+        }
     }
 
     /// Unblockable emergency escape hatch (`Shift+Esc`): immediately clears NUI focus, cursor,
     /// `keep_input`, and focus owner, restoring click-through `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`.
     pub fn emergency_release_focus(&mut self) {
         self.focus_lockout_until = None;
+        self.focus_stack.clear();
+        self.keep_input_pref.clear();
         self.focus.has_focus = false;
         self.focus.has_cursor = false;
         self.focus.keep_input = false;
         self.focus.active_view = ActiveNuiView::None;
         self.focus.visible = !self.mounted_frames.is_empty();
         self.focus_owner = None;
-        self.focus_claims.clear();
         self.sync_focus_to_backend();
     }
 
@@ -872,9 +1337,9 @@ impl NuiManager {
 
     /// Hides the active view and returns 100% of keyboard/mouse input to the game.
     pub fn close_view(&mut self) {
+        self.focus_stack.clear();
         self.focus = NuiFocusState::default();
         self.focus_owner = None;
-        self.focus_claims.clear();
         self.sync_focus_to_backend();
     }
 
@@ -885,6 +1350,8 @@ impl NuiManager {
             self.outbound_messages.pop_front();
         }
         self.outbound_messages.push_back(json_payload.to_owned());
+        self.broadcasts_sent = self.broadcasts_sent.saturating_add(1);
+        self.remember_broadcast(json_payload);
         if let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::PostResourceMessage {
                 resource: String::new(),
@@ -892,6 +1359,24 @@ impl NuiManager {
             });
         }
         Ok(())
+    }
+
+    fn remember_broadcast(&mut self, json: &str) {
+        let key = |j: &str| {
+            webview2::extract_json_string_field(j, "type")
+                .map(|t| format!("type:{t}"))
+                .or_else(|| {
+                    webview2::extract_json_string_field(j, "action").map(|a| format!("action:{a}"))
+                })
+        };
+        if let Some(k) = key(json) {
+            self.broadcast_replay
+                .retain(|old| key(old).as_deref() != Some(k.as_str()));
+        }
+        while self.broadcast_replay.len() >= MAX_BROADCAST_REPLAY {
+            self.broadcast_replay.pop_front();
+        }
+        self.broadcast_replay.push_back(json.to_owned());
     }
 
     /// Builds the ordered replay command sequence needed to recreate all currently active DUIs
@@ -960,6 +1445,7 @@ impl NuiManager {
             NuiHostCmd::UnmountDui { .. }
             | NuiHostCmd::PlaceDui { .. }
             | NuiHostCmd::SetDuiHidden { .. } => true,
+            NuiHostCmd::DuiInput { id, .. } => self.mounted_duis.contains_key(id),
             _ => false,
         };
         if !valid {
@@ -1003,7 +1489,7 @@ impl NuiManager {
                     self.hidden_duis.remove(id);
                 }
             }
-            NuiHostCmd::PostDuiMessage { .. } => {}
+            NuiHostCmd::PostDuiMessage { .. } | NuiHostCmd::DuiInput { .. } => {}
             _ => return false,
         }
         if let Some(bridge) = &self.bridge {
@@ -1029,6 +1515,11 @@ impl NuiManager {
         }
         self.outbound_resource_messages
             .push_back((resource.to_owned(), json_payload.to_owned()));
+        // A message is a use: a lazy page loads now (the shell holds the message until then).
+        self.activate_frame(resource);
+        if let Some(rt) = self.frame_rt.get_mut(resource) {
+            rt.messages_sent = rt.messages_sent.saturating_add(1);
+        }
         if let Some(bridge) = &self.bridge {
             bridge.send(NuiHostCmd::PostResourceMessage {
                 resource: resource.to_owned(),

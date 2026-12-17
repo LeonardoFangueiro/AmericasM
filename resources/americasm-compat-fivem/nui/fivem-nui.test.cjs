@@ -96,10 +96,11 @@ function createHarness() {
 
   vm.runInContext(SCRIPT_SRC, context, { filename: "fivem-nui.js" });
 
-  function deliverHostMessage(data) {
+  function deliverHostMessage(data, origin) {
     let stopped = false;
     const ev = {
       source: parentWindow,
+      origin,
       data,
       stopImmediatePropagation() {
         stopped = true;
@@ -334,4 +335,116 @@ test("R07: ordinary static fetch and XHR loads pass through untouched", async ()
   assert.equal(text, "static-xhr-ok");
   assert.equal(h.staticXhrCalls.length, 1);
   assert.equal(h.posted.length, 0);
+});
+
+test("routing: fetch to own host omits target; another resource host sets target", async () => {
+  const h = createHarness();
+  const own = h.window.fetch("https://demo-ui/ping", { method: "POST", body: "{}" });
+  const other = h.window.fetch("https://Other-Res/whoami", {
+    method: "POST",
+    body: JSON.stringify({ q: 1 }),
+  });
+  const nuiScheme = h.window.fetch("nui://third_res/getData", { method: "POST", body: "{}" });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(h.posted.length, 3);
+  assert.equal(h.posted[0].envelope.callback, "ping");
+  assert.ok(!h.posted[0].envelope.target, "own host must not carry a target");
+  assert.equal(h.posted[1].envelope.callback, "whoami");
+  assert.equal(h.posted[1].envelope.target, "other-res");
+  assert.deepEqual(plain(h.posted[1].envelope.payload), { q: 1 });
+  assert.equal(h.posted[2].envelope.target, "third_res");
+  for (const p of h.posted) {
+    assert.equal(p.targetOrigin, "https://americasm-nui.local");
+    h.deliverHostMessage({ __nuiReply: true, reqId: p.envelope.reqId, ok: true, data: { ok: 1 } });
+  }
+  for (const promise of [own, other, nuiScheme]) {
+    const resp = await promise;
+    assert.equal(resp.status, 200);
+  }
+});
+
+test("routing: dotted hosts, localhost and relative URLs are ordinary fetches", async () => {
+  const h = createHarness();
+  await h.window.fetch("https://example.com/api", { method: "POST", body: "{}" });
+  await h.window.fetch("http://localhost/api", { method: "POST", body: "{}" });
+  await h.window.fetch("data.json");
+  assert.equal(h.posted.length, 0);
+  assert.equal(h.staticFetchCalls.length, 3);
+});
+
+test("routing: refused reply resolves with ok false, its status and an empty body", async () => {
+  const h = createHarness();
+  const cases = [
+    [403, "Forbidden"],
+    [404, "Not Found"],
+    [503, "Service Unavailable"],
+  ];
+  for (const [status, statusText] of cases) {
+    const promise = h.window.fetch("https://other-res/whoami", { method: "POST", body: "{}" });
+    await new Promise((r) => setImmediate(r));
+    const env = h.posted[h.posted.length - 1].envelope;
+    h.deliverHostMessage({ __nuiReply: true, reqId: env.reqId, ok: false, status, empty: true, data: null });
+    const resp = await promise;
+    assert.equal(resp.ok, false);
+    assert.equal(resp.status, status);
+    assert.equal(resp.statusText, statusText);
+    assert.equal(await resp.text(), "");
+    await assert.rejects(() => resp.json(), (err) => err && err.name === "SyntaxError");
+    assert.equal(await resp.clone().text(), "");
+  }
+
+  // A plain ok:false reply (callback error) keeps status 500 and its JSON body.
+  const errPromise = h.window.fetch("https://demo-ui/fail", { method: "POST", body: "{}" });
+  await new Promise((r) => setImmediate(r));
+  h.deliverHostMessage({
+    __nuiReply: true,
+    reqId: h.posted[h.posted.length - 1].envelope.reqId,
+    ok: false,
+    data: { error: "x" },
+  });
+  const errResp = await errPromise;
+  assert.equal(errResp.status, 500);
+  assert.deepEqual(plain(await errResp.json()), { error: "x" });
+});
+
+test("routing: XHR to another resource gets the refused status and empty responseText", async () => {
+  const h = createHarness();
+  const xhr = new h.window.XMLHttpRequest();
+  let loaded = false;
+  xhr.onload = () => {
+    loaded = true;
+  };
+  xhr.open("POST", "https://other-res/whoami");
+  xhr.send("{}");
+  assert.equal(h.posted[0].envelope.target, "other-res");
+  h.deliverHostMessage({
+    __nuiReply: true,
+    reqId: h.posted[0].envelope.reqId,
+    ok: false,
+    status: 403,
+    empty: true,
+    data: null,
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(loaded, true);
+  assert.equal(xhr.status, 403);
+  assert.equal(xhr.responseText, "");
+});
+
+test("routing: replies from the shell origin are accepted, other origins ignored", async () => {
+  const h = createHarness();
+  const promise = h.window.fetch("https://demo-ui/a", { method: "POST", body: "{}" });
+  await new Promise((r) => setImmediate(r));
+  const reqId = h.posted[0].envelope.reqId;
+  const foreign = h.deliverHostMessage(
+    { __nuiReply: true, reqId, ok: true, data: { from: "evil" } },
+    "https://evil.americasm-nui.local"
+  );
+  assert.equal(foreign.stopped, false);
+  const shell = h.deliverHostMessage(
+    { __nuiReply: true, reqId, ok: true, data: { from: "shell" } },
+    "https://americasm-nui.local"
+  );
+  assert.equal(shell.stopped, true);
+  assert.deepEqual(plain(await (await promise).json()), { from: "shell" });
 });

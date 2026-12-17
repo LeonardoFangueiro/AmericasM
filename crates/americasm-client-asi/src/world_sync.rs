@@ -4550,7 +4550,8 @@ impl StandaloneWorldSync {
     }
 
     /// The game handles of the synced cars and characters shown here, for client scripts that pass
-    /// them to natives (`GetVehicleNativeHandle`, `GetPlayerPedNativeHandle`).
+    /// them to natives (`GetVehicleNativeHandle`, `GetPlayerPedNativeHandle`), and of every other
+    /// entity the sync keeps in the world, which scripts may not delete or release.
     ///
     /// # Safety
     /// Main script thread, with `local_ped` / `local_veh_ptr` live or zero / `None`.
@@ -4586,6 +4587,20 @@ impl StandaloneWorldSync {
             && let Some(g) = guid(local_ped)
         {
             out.peds.insert(pid.0, g);
+        }
+        // The rest of what the sync keeps in the world: scripts may not delete or release it.
+        let others = self
+            .server_ped_bodies
+            .values()
+            .map(|b| b.ped_ptr)
+            .chain(self.engine_props.object_ptrs())
+            .chain(self.weapon_drop_props.object_ptrs());
+        out.synced_other = others.filter(|p| *p != 0).filter_map(guid).collect();
+        if local_player_id.is_none()
+            && local_ped != 0
+            && let Some(g) = guid(local_ped)
+        {
+            out.synced_other.push(g);
         }
         out
     }

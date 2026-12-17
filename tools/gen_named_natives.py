@@ -12,7 +12,8 @@ unnamed ones in KNOWN_NAMES that the client already uses. Dropped: other unnamed
 
 Codes. Return: 0 void, i int, f float, b bool, e entity handle, v vector, s string.
 Parameters: i int, f float, b bool, h hash, e entity handle, v vector, s string, a any,
-I int out, F float out, B bool out, V vector out.
+I int out, F float out, B bool out, V vector out, E entity handle in and out (a pointer to the
+handle, which the native may clear).
 """
 
 import json
@@ -33,10 +34,25 @@ KNOWN_NAMES = {
     "0x6B5AE56CDDA2D72A": "_SET_MIN_PETROL_LEVEL_FRACTION",
     "0x9D3825FF88C2ACF0": "_GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL",
 }
+# Natives the database names but types only as Any*: each takes a pointer to a 16-byte entity
+# handle. Checked in this build's handlers: SET_ENTITY_AS_NO_LONGER_NEEDED reads the handle at
+# [p] and [p+8] and clears both on success; the others hand the same pointer on.
+ENTITY_POINTER_NATIVES = {
+    "0x42E65B68B32C7387": "DELETE_ENTITY",
+    "0x066C9A3A33F10EBF": "DELETE_PED",
+    "0x73B58F071DF56F62": "DELETE_VEHICLE",
+    "0x78DD3D9C6CE6EBD9": "DELETE_OBJECT",
+    "0xE9D4698BB68E2D07": "SET_ENTITY_AS_NO_LONGER_NEEDED",
+    "0xC9AB631CDA6A22BD": "SET_PED_AS_NO_LONGER_NEEDED",
+    "0xBE729DC69D64058B": "SET_VEHICLE_AS_NO_LONGER_NEEDED",
+    "0xA45A5C19C51DD214": "SET_OBJECT_AS_NO_LONGER_NEEDED",
+}
+KNOWN_NAMES.update(ENTITY_POINTER_NATIVES)
 # Parameter types for KNOWN_NAMES natives the database only types as Any.
 KNOWN_PARAMS = {
     "0x9D3825FF88C2ACF0": ["Vehicle", "float*", "float*"],
 }
+KNOWN_PARAMS.update({h: ["Entity*"] for h in ENTITY_POINTER_NATIVES})
 MAX_ARGS = 24
 MAX_POINTERS = 8
 
@@ -53,6 +69,7 @@ PARAM = {
     "float*": "F",
     "BOOL*": "B",
     "Vector3*": "V",
+    "Entity*": "E",
 }
 RET = {"void": "0", "int": "i", "Hash": "i", "Any": "i", "float": "f", "BOOL": "b",
        "Vector3": "v", "const char*": "s", "char*": "s"}

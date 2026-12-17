@@ -511,3 +511,28 @@ fn p1_10_and_p2_04_jitter_resync_spsc_concurrent_reset_and_idle_zero_underruns()
         "idle silence must record 0 playback underruns"
     );
 }
+
+/// Other players' voice frames come off the network: random garbage must make the decoder return
+/// an error or audio, never panic (the engine also guards each speaker's decode, see
+/// `engine::guarded_opus`).
+#[test]
+fn opus_decoder_survives_random_malformed_frames() {
+    let mut state = 0x5eed_1234_abcd_0001u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut codec = OpusVoiceCodec::new_voip();
+    let mut out = Vec::new();
+    for i in 0..20_000u32 {
+        let len = 1 + (next() % 400) as usize;
+        let data: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+        let _ = if i % 4 == 3 {
+            codec.decode_fec_into(&data, &mut out)
+        } else {
+            codec.decode_into(&data, &mut out)
+        };
+    }
+}

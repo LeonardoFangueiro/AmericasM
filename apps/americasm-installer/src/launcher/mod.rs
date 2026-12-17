@@ -714,7 +714,17 @@ impl State {
             anim: Anim::default(),
             last_frame: None,
             started: Instant::now(),
-            toasts: Vec::new(),
+            toasts: americasm_installer::update_health::update_check_path()
+                .and_then(|p| americasm_installer::update_health::notice_at(&p, now_unix()))
+                .map(|text| Toast {
+                    text,
+                    kind: ToastKind::Error,
+                    born: Instant::now(),
+                    ttl: Duration::from_secs(20),
+                    closing: None,
+                })
+                .into_iter()
+                .collect(),
             launched: None,
         }
     }

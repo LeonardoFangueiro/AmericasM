@@ -1351,6 +1351,13 @@ fn ask_yes_no(owner: HWND, title: &str, text: &str) -> bool {
     }
 }
 
+/// Seconds since the Unix epoch.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Starts this program again on its Setup window, optionally pre-selecting `target`.
 fn open_setup_window(target: Option<&Path>) -> bool {
     let Ok(exe) = std::env::current_exe() else {
@@ -4088,6 +4095,19 @@ impl SplashState {
                         })
                     });
                 updated = matches!(res, Ok(true));
+                // Remember whether the check worked, so weeks of failures are not silent. A
+                // failure to install is not a failure to check.
+                if let Some(path) = americasm_installer::update_health::update_check_path() {
+                    let worked = match &res {
+                        Ok(_) => true,
+                        Err((applying, _)) => *applying,
+                    };
+                    americasm_installer::update_health::note_check_result(
+                        &path,
+                        worked,
+                        unix_now(),
+                    );
+                }
                 if let Err((applying, err)) = res {
                     if target_dir
                         .join(americasm_installer::UPDATE_JOURNAL_FILENAME)
@@ -4098,11 +4118,18 @@ impl SplashState {
                     }
                     if installed_for_offline && !applying {
                         // Offline or the download server is down: nothing was changed, and the
-                        // installed version is checked again before it starts.
+                        // installed version is checked again before it starts. After a week of
+                        // failures the message says so.
+                        let stale = americasm_installer::update_health::update_check_path()
+                            .and_then(|p| {
+                                americasm_installer::update_health::notice_at(&p, unix_now())
+                            });
                         send(SplashWorkerEvent::Progress(
                             84,
-                            "Couldn't check for updates. Starting your installed version..."
-                                .to_owned(),
+                            stale.unwrap_or_else(|| {
+                                "Couldn't check for updates. Starting your installed version..."
+                                    .to_owned()
+                            }),
                         ));
                     } else if installed_for_offline {
                         // The download was fine but installing it failed. The update undoes

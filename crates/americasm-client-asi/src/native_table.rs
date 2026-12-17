@@ -185,11 +185,18 @@ fn call_with_arena(
     for a in args {
         let is_out = match a {
             NativeArg::Str(_) => false,
-            NativeArg::OutInt | NativeArg::OutFloat | NativeArg::OutVector => true,
+            NativeArg::OutInt
+            | NativeArg::OutFloat
+            | NativeArg::OutVector
+            | NativeArg::InOutHandle(_) => true,
             _ => continue,
         };
         let Some(&slot) = pi.next() else { break };
         let region = arena.region(slot);
+        if let NativeArg::InOutHandle([lo, hi]) = a {
+            region[..8].copy_from_slice(&lo.to_le_bytes());
+            region[8..16].copy_from_slice(&hi.to_le_bytes());
+        }
         if let NativeArg::Str(s) = a {
             if s.len() >= region.len() || s.as_bytes().contains(&0) {
                 return Err("a native string argument is too long or holds NUL".to_owned());

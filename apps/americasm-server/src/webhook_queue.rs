@@ -2180,6 +2180,18 @@ fn send_pinned_http(
     req: &OutboundWebhookRequest,
     headers: &[(String, String)],
 ) -> Result<u16, String> {
+    send_pinned_http_within(addr, req, headers, LIVE_WEBHOOK_IO_TIMEOUT)
+}
+
+/// Delivers over plain HTTP. `total` bounds reading the response from the moment the request is
+/// sent (the HTTPS path has the same bound through curl's `--max-time`): a server that answers
+/// one byte at a time never keeps the delivery worker longer than that.
+fn send_pinned_http_within(
+    addr: SocketAddr,
+    req: &OutboundWebhookRequest,
+    headers: &[(String, String)],
+    total: Duration,
+) -> Result<u16, String> {
     let mut stream = TcpStream::connect_timeout(&addr, LIVE_WEBHOOK_IO_TIMEOUT)
         .map_err(|e| format!("TCP connect failed: {e}"))?;
     let _ = stream.set_read_timeout(Some(LIVE_WEBHOOK_IO_TIMEOUT));
@@ -2222,7 +2234,15 @@ fn send_pinned_http(
         .map_err(|e| format!("HTTP write failed: {e}"))?;
     let mut resp = Vec::with_capacity(512);
     let mut buf = [0u8; 1024];
+    let read_deadline = Instant::now() + total;
     while resp.len() < MAX_WEBHOOK_RESP_BYTES {
+        let Some(left) = read_deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+        else {
+            break;
+        };
+        let _ = stream.set_read_timeout(Some(left.min(LIVE_WEBHOOK_IO_TIMEOUT)));
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
@@ -2245,4 +2265,76 @@ fn send_pinned_http(
         return Err("remote server returned empty or malformed HTTP status line".to_owned());
     }
     Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn request_to(addr: SocketAddr) -> OutboundWebhookRequest {
+        OutboundWebhookRequest {
+            delivery_id: "d1".to_owned(),
+            attempt_no: 1,
+            resource: "test".to_owned(),
+            parsed_url: ParsedWebhookUrl {
+                is_https: false,
+                host: addr.ip().to_string(),
+                port: addr.port(),
+                path_and_query: "/hook".to_owned(),
+            },
+            method: "POST".to_owned(),
+            body: "{}".to_owned(),
+            headers: Vec::new(),
+        }
+    }
+
+    /// The public path refuses loopback, so the private sender is driven directly. A
+    /// server that sends one byte every 100 ms stays inside every per-read timeout; only a total
+    /// deadline ends the delivery.
+    #[test]
+    fn plain_http_response_read_has_a_total_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = conn.read(&mut req);
+            // About 8 s of dripping: far past the 3 s bound, short enough to end the test.
+            let slow = b"HTTP/1.1 200 OK\r\nX-Slow: "
+                .iter()
+                .copied()
+                .chain(std::iter::repeat_n(b'a', 80));
+            for byte in slow {
+                if conn.write_all(&[byte]).is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let started = Instant::now();
+        let outcome = send_pinned_http(addr, &request_to(addr), &[]);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "the response read ran for {elapsed:?}: no total deadline ({outcome:?})"
+        );
+        // The status line arrived before the deadline, so the delivery still counts.
+        assert_eq!(outcome, Ok(200));
+        drop(server);
+    }
+
+    #[test]
+    fn plain_http_normal_response_is_unaffected_by_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = conn.read(&mut req);
+            let _ = conn.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        });
+        assert_eq!(send_pinned_http(addr, &request_to(addr), &[]), Ok(204));
+        server.join().unwrap();
+    }
 }

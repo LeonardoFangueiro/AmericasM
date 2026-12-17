@@ -27,7 +27,72 @@ pub const MAX_NUI_MESSAGE_BYTES: usize = 64 * 1024;
 ///
 /// Permits framing ONLY exact `https://americasm-nui.local` child resource iframes while
 /// forbidding the host shell itself from ever being framed (`frame-ancestors 'none'`).
-pub const STRICT_NUI_HOST_CSP: &str = "default-src 'none'; script-src https://americasm-nui.local; style-src https://americasm-nui.local; frame-src https://americasm-nui.local; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none';";
+pub const STRICT_NUI_HOST_CSP: &str = "default-src 'none'; script-src https://americasm-nui.local; style-src https://americasm-nui.local; frame-src https://americasm-nui.local https://*.americasm-nui.local; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none';";
+
+/// Host-name suffix of the per-resource page origins (`https://<label>.americasm-nui.local`).
+pub const FRAME_ORIGIN_HOST_SUFFIX: &str = ".americasm-nui.local";
+
+/// Content-Security-Policy of a resource page served from its own origin
+/// (`https://<label>.americasm-nui.local`, see [`frame_origin`]).
+///
+/// The same rules as [`STRICT_NUI_FRAME_CSP`], plus `'self'` (the page's own origin) and
+/// `allow-same-origin`: the page keeps its own origin, so `localStorage`, `sessionStorage` and
+/// IndexedDB work and stay private to the resource. That origin differs from the host shell's,
+/// so the page still cannot reach the shell, `chrome.webview` or another resource's page.
+pub const STRICT_NUI_ORIGIN_FRAME_CSP: &str = "default-src 'none'; script-src 'self' https://americasm-nui.local; style-src 'self' https://americasm-nui.local; img-src 'self' https://americasm-nui.local data: blob:; font-src 'self' https://americasm-nui.local data:; media-src 'self' https://americasm-nui.local blob:; connect-src 'self' https://americasm-nui.local; base-uri 'none'; form-action 'none'; frame-ancestors https://americasm-nui.local; object-src 'none'; sandbox allow-scripts allow-forms allow-same-origin;";
+
+/// The DNS label of `resource`'s page origin: the name in lower case (`_` becomes `-`, at most
+/// 40 characters) and 8 hex digits of its BLAKE3 hash, so names differing only in case or
+/// length never share an origin (and so never share storage).
+pub fn frame_origin_label(resource: &str) -> String {
+    let mut name: String = resource
+        .chars()
+        .take(40)
+        .map(|c| match c {
+            'A'..='Z' => c.to_ascii_lowercase(),
+            'a'..='z' | '0'..='9' | '-' => c,
+            _ => '-',
+        })
+        .collect();
+    name = name.trim_matches('-').to_owned();
+    if name.is_empty() {
+        name.push('r');
+    }
+    let hash = blake3::hash(resource.as_bytes()).to_hex();
+    format!("{name}-{}", &hash[..8])
+}
+
+/// `resource`'s own page origin: `https://<label>.americasm-nui.local`.
+pub fn frame_origin(resource: &str) -> String {
+    format!(
+        "https://{}{FRAME_ORIGIN_HOST_SUFFIX}",
+        frame_origin_label(resource)
+    )
+}
+
+/// Moves a page URL `https://americasm-nui.local/<resource>/<path>` to the resource's own origin
+/// (`https://<label>.americasm-nui.local/<resource>/<path>`). The path keeps the resource name,
+/// so `GetParentResourceName()` and relative links work as before.
+pub fn frame_origin_url(url: &str) -> Result<String, NuiError> {
+    let (resource, _) = validate_nui_url(url)?;
+    let rest = url.trim().strip_prefix(VIRTUAL_HOST_PREFIX).unwrap_or("");
+    Ok(format!("{}/{rest}", frame_origin(&resource)))
+}
+
+/// The canonical `https://americasm-nui.local/<resource>/<path>` URL of a request to a resource
+/// page origin, or `None` when the URL is not on a page origin, or its label is not the origin of
+/// the resource in its path (one resource's origin never serves another resource's files).
+pub fn canonical_url_from_frame_origin(url: &str) -> Option<(String, String)> {
+    let rest = url.trim().strip_prefix("https://")?;
+    let (host, path) = rest.split_once('/')?;
+    let label = host.strip_suffix(FRAME_ORIGIN_HOST_SUFFIX)?;
+    if label.is_empty() || label.contains('.') || label.contains(':') {
+        return None;
+    }
+    let canonical = format!("{VIRTUAL_HOST_PREFIX}{path}");
+    let (resource, _) = validate_nui_url(&canonical).ok()?;
+    (frame_origin_label(&resource) == label).then_some((resource, canonical))
+}
 
 /// Strict Content-Security-Policy injected on every sandboxed resource child-frame NUI response.
 ///

@@ -24,6 +24,7 @@ pub mod nat_probe;
 pub mod player_id;
 pub mod prefetch;
 pub mod program;
+pub mod update_health;
 pub mod updater;
 pub mod winhttp;
 pub mod wizard;

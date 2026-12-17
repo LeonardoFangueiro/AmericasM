@@ -1730,7 +1730,11 @@ local function asVector(t)
     return t
 end
 
-local outMakers = { I = "PointerValueInt", F = "PointerValueFloat", B = "PointerValueInt", V = "PointerValueVector" }
+local outMakers = {
+    I = "PointerValueInt", F = "PointerValueFloat", B = "PointerValueInt", V = "PointerValueVector",
+    -- An entity passed by pointer: the native may change it (a delete clears it).
+    E = "PointerValueHandle",
+}
 local invokers = {
     ["0"] = "InvokeNative", i = "InvokeNative", f = "InvokeNativeFloat", b = "InvokeNativeBool",
     v = "InvokeNativeVector", s = "InvokeNativeString", e = "InvokeNativeHandle",
@@ -1758,7 +1762,10 @@ local function callNamedNative(hash, ret, spec, ...)
     for i = 1, #codes do
         local c = codes[i]
         local maker = outMakers[c]
-        if maker then
+        if c == "E" then
+            args[i] = _G[maker](toEntity(given[g]) or zeroHandle())
+            g = g + 1
+        elseif maker then
             args[i] = _G[maker]()
         elseif c == "v" then
             local first = given[g]
@@ -1813,6 +1820,10 @@ local function callNamedNative(hash, ret, spec, ...)
         local o = res[i + 1]
         if outs[i] == "B" then
             o = o ~= nil and o ~= 0
+        elseif outs[i] == "E" then
+            if type(o) == "table" and o[1] == 0 and o[2] == 0 then
+                o = NO_ENTITY
+            end
         elseif outs[i] == "V" then
             o = asVector(o)
         end

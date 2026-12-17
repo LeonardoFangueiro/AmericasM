@@ -439,9 +439,13 @@ fn typescript_syntax_errors_name_the_file_and_line() {
         .expect_err("a syntax error must fail the load")
         .to_string();
     let _ = fs::remove_dir_all(&root);
+    // Only the part of the path below the temp folder: Windows runners hand out %TEMP% in its
+    // short 8.3 form (C:\Users\RUNNER~1\...) while Node reports the long one
+    // (C:\Users\runneradmin\...), so the two prefixes differ for the same file.
     let want = format!(
         "{}:2",
-        root.join("tsbad")
+        Path::new(&format!("americasm_node_tsbad_{}", std::process::id()))
+            .join("tsbad")
             .join("server")
             .join("broken.ts")
             .display()

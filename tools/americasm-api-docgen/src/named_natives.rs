@@ -3,7 +3,8 @@
 //!
 //! Each entry there is `"Name", 0xHASH, "<return code>", "<parameter codes>"` (codes in
 //! `tools/gen_named_natives.py`). Out parameters (`I F B V`) are not passed: the call
-//! returns them after the native's own result.
+//! returns them after the native's own result. An in/out entity (`E`) is passed and its new
+//! value returned the same way (a delete returns the cleared handle).
 
 /// Path of the named-native table inside the resources directory.
 pub const NAMED_NATIVES_FILE: &str = "americasm-compat-fivem/client/natives_named.lua";
@@ -50,7 +51,7 @@ fn lua_type(code: char) -> &'static str {
         'f' | 'F' => "number",
         'b' | 'B' => "boolean",
         'h' => "integer|string",
-        'e' => "AmericasmEntity",
+        'e' | 'E' => "AmericasmEntity",
         'v' | 'V' => "vector3",
         's' => "string",
         _ => "any",
@@ -59,7 +60,7 @@ fn lua_type(code: char) -> &'static str {
 
 fn param_base(code: char) -> &'static str {
     match code {
-        'e' => "entity",
+        'e' | 'E' => "entity",
         'h' => "hash",
         's' => "text",
         _ => "p",
@@ -74,7 +75,10 @@ pub fn signature(n: &NamedNative) -> (Vec<(String, &'static str)>, Vec<&'static 
     for (i, c) in n.params.chars().enumerate() {
         if c.is_ascii_uppercase() {
             outs.push(lua_type(c));
-            continue;
+            // An in/out entity is also passed in.
+            if c != 'E' {
+                continue;
+            }
         }
         if c == 'v' {
             for axis in ["x", "y", "z"] {
@@ -152,6 +156,19 @@ mod tests {
         assert!(lua.contains("function UilogClearCachedObjective() end"));
         assert!(lua.contains("---@return boolean\n---@return vector3\nfunction WaypointRecordingGetCoord(p0, p1) end"), "{lua}");
         assert!(lua.contains("function WouldEntityBeOccluded(hash, x, y, z, p2) end"), "{lua}");
+    }
+
+    #[test]
+    fn an_in_out_entity_is_passed_and_returned() {
+        let natives =
+            parse_named_natives("\"DeleteEntity\", 0x42E65B68B32C7387, \"0\", \"E\",\n");
+        let lua = render_named_natives_luals(&natives);
+        assert!(
+            lua.contains(
+                "---@param entity AmericasmEntity\n---@return AmericasmEntity\nfunction DeleteEntity(entity) end"
+            ),
+            "{lua}"
+        );
     }
 
     #[test]

@@ -285,6 +285,11 @@ impl EnginePropMirror {
         self.shown.is_empty()
     }
 
+    /// The engine objects standing in the world for synced props.
+    pub fn object_ptrs(&self) -> impl Iterator<Item = usize> + '_ {
+        self.shown.values().map(|s| s.object)
+    }
+
     /// Current explicit lifecycle state for `id`, if it has been observed by this mirror.
     pub fn lifecycle_state(&self, id: NetEntityId) -> Option<PropLifecycleState> {
         self.lifecycle.get(&id).map(|rec| rec.state)

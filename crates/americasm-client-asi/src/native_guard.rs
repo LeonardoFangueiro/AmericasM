@@ -55,9 +55,10 @@ pub fn slot_kinds(args: &[NativeArg]) -> Vec<SlotKind> {
             NativeArg::Vector(_) => kinds.extend([SlotKind::Float, SlotKind::Float]),
             NativeArg::Handle(_) => kinds.extend([SlotKind::Int, SlotKind::Int]),
             NativeArg::Str(_) => kinds.push(SlotKind::Str),
-            NativeArg::OutInt | NativeArg::OutFloat | NativeArg::OutVector => {
-                kinds.push(SlotKind::Out)
-            }
+            NativeArg::OutInt
+            | NativeArg::OutFloat
+            | NativeArg::OutVector
+            | NativeArg::InOutHandle(_) => kinds.push(SlotKind::Out),
         }
     }
     kinds
@@ -112,7 +113,7 @@ pub fn check_call(
             let kind = kinds.get(i).copied();
             if bit(out, i) && kind != Some(SlotKind::Out) {
                 return Err(format!(
-                    "argument slot {} of native 0x{hash:016x} is an out-value: pass PointerValueInt/Float/Vector()",
+                    "argument slot {} of native 0x{hash:016x} is an out-value: pass PointerValueInt/Float/Vector/Handle()",
                     i + 1
                 ));
             }
@@ -385,6 +386,18 @@ mod tests {
         call(hash, &[NativeArg::Int(0)]).unwrap();
         assert!(call(hash, &[NativeArg::Int(0x1000)]).unwrap_err().contains("string"));
         assert_eq!(strs, 1);
+    }
+
+    #[test]
+    fn an_entity_passed_by_pointer_takes_only_a_client_buffer() {
+        const DELETE_ENTITY: u64 = 0x42E6_5B68_B32C_7387;
+        assert_eq!(named_params(DELETE_ENTITY), Some((1, 0, 0, 0)));
+        assert_eq!(slot_kinds(&[NativeArg::InOutHandle([1, 2])]), [SlotKind::Out]);
+        call(DELETE_ENTITY, &[NativeArg::InOutHandle([1, 2])]).unwrap();
+        // A number in that slot would be a raw address for the game to write through.
+        assert!(call(DELETE_ENTITY, &[NativeArg::Int(0x0040_0010)])
+            .unwrap_err()
+            .contains("PointerValueInt/Float/Vector/Handle"));
     }
 
     #[test]

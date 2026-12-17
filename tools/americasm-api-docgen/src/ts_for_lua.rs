@@ -143,6 +143,11 @@ fn named(natives: &[NamedNative], taken: &BTreeSet<&str>) -> String {
         for (i, c) in n.params.chars().enumerate() {
             match c {
                 'v' => params.extend(["x", "y", "z"].map(|a| format!("{a}{i}: number"))),
+                // In/out entity: passed in, its new value returned.
+                'E' => {
+                    params.push(format!("entity{i}: AmericasmEntity"));
+                    returns.push("AmericasmEntityHandle");
+                }
                 c if c.is_ascii_uppercase() => returns.push(named_type(c)),
                 'e' => params.push(format!("entity{i}: AmericasmEntity")),
                 'h' => params.push(format!("hash{i}: number | string")),

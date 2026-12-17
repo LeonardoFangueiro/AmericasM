@@ -103,9 +103,24 @@ Put HTML, stylesheets and scripts in the manifest’s `[nui]` file list. The cli
 
 Keep JavaScript in separate files. The policy blocks inline scripts, `onclick=` handlers, `eval()` and external URLs. Display text from other players with `textContent`.
 
-Resource pages run in an `<iframe sandbox="allow-scripts allow-forms">` with an opaque origin. The page has no access to cookies, IndexedDB, `localStorage` or the contents of other frames. Use relative URLs for fonts and other assets.
+Each resource page runs in its own `<iframe>` with its own origin, `https://<label>.americasm-nui.local`, where the label is the resource name in lower case plus a short hash. A page has its own `localStorage`, IndexedDB and caches, and it cannot read other pages or the host page. Cookies are off. There is no limit on the number of pages: the browser loads them a few at a time and holds messages for a page until it has loaded. Use relative URLs for fonts and other assets.
 
-Send callbacks with `parent.postMessage({ callback, reqId, payload }, "https://americasm-nui.local")`. Check `event.source === window.parent` before handling a reply.
+Page options in `[nui]`:
+
+```toml
+[nui]
+page = "ui/index.html"
+lazy = true                    # load the page the first time it is used, not at resource start
+callback_strict_mode = true    # default: only this resource's own page may call its callbacks
+```
+
+A lazy page loads when the resource first sends it a message, asks for focus with `SetNuiFocus`, or is reloaded. It also receives the latest broadcast messages it missed. A manifest in the other format can set strict mode with `nui_callback_strict_mode 'true'` or `'false'`.
+
+Call a callback from the page with `fetch(`https://${GetParentResourceName()}/<callback>`, { method: 'POST', body: JSON.stringify(data) })`. The client script registers it with `RegisterNUICallback(name, function(data, cb) ... end)` and must call `cb(reply)`. It may call `cb` later, for example after a server reply. If it never does, the page gets `{}` once `cb` is collected. A callback that does not exist answers 404.
+
+A page may call another resource's callbacks with `https://<other>/<callback>` only if that resource sets `callback_strict_mode = false`. Build that URL in script, as in ``fetch(`https://${other}/<callback>`)``: the file check refuses a literal URL whose host is not the page's own resource. Otherwise the request resolves with a non-ok response, status 403 and an empty body, and the console logs that strict mode blocked it. To share data with other resources while strict mode stays on, use exports, plus a callback of your own that calls the export.
+
+A page can also post `parent.postMessage({ callback, reqId, payload }, "https://americasm-nui.local")` and check `event.source === window.parent` before handling the reply.
 
 WebView2 renders on a separate DirectComposition surface. Under Proton or Wine, the client can draw some interface elements itself if WebView2 is unavailable. Test custom menus on the platform you plan to use.
 

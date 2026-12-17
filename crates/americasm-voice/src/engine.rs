@@ -5,11 +5,13 @@
 //! [`JitterBuffer`]s, and 3D stereo spatial mixing (`Whisper`/`Normal`/`Shout` + radio).
 
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use americasm_proto::{MAX_VOICE_PAYLOAD_BYTES, PlayerId, VoiceFrame, VoiceRange};
 
+use crate::VoiceError;
 use crate::codec::{
     CODEC_IMA_ADPCM, CODEC_OPUS, CODEC_PCM16, ImaAdpcmCodec, Pcm16Codec, VOICE_SAMPLE_RATE_HZ,
     VadGate, VoiceCodec,
@@ -104,6 +106,24 @@ pub struct LiveAudioStatus {
     pub rx_frames: u64,
     pub fec_recovered_frames: u64,
     pub plc_concealed_frames: u64,
+}
+
+/// Runs one Opus decode of a remote speaker so that a panic inside the decoder (frames come off
+/// the network) costs that frame only: it is dropped, the decoder is reset (its state may be half
+/// updated) and the mix tick carries on. `true` when the decode succeeded. `catch_unwind` costs
+/// nothing on the normal path.
+fn guarded_opus(
+    opus: &mut OpusVoiceCodec,
+    decode: impl FnOnce(&mut OpusVoiceCodec) -> Result<(), VoiceError>,
+) -> bool {
+    match catch_unwind(AssertUnwindSafe(|| decode(&mut *opus))) {
+        Ok(result) => result.is_ok(),
+        Err(_) => {
+            tracing::warn!("Opus decoder panicked on a voice frame; frame dropped, decoder reset");
+            opus.reset();
+            false
+        }
+    }
 }
 
 struct RemoteSpeakerDecoder {
@@ -688,10 +708,9 @@ impl LiveAudioEngine {
                 JitterPlayout::Buffering => continue,
                 JitterPlayout::Frame(ref frame) => {
                     let decoded_ok = match frame.codec_id {
-                        CODEC_OPUS => st
-                            .opus
-                            .decode_into(&frame.data, &mut self.rx_decode_scratch)
-                            .is_ok(),
+                        CODEC_OPUS => guarded_opus(&mut st.opus, |o| {
+                            o.decode_into(&frame.data, &mut self.rx_decode_scratch)
+                        }),
                         CODEC_IMA_ADPCM => st
                             .adpcm
                             .decode_into(&frame.data, &mut self.rx_decode_scratch)
@@ -728,16 +747,22 @@ impl LiveAudioEngine {
                             && next_frame.codec_id == CODEC_OPUS
                             && next_frame.seq == missing_seq.saturating_add(1)
                         {
-                            st.opus
-                                .decode_fec_into(&next_frame.data, &mut self.rx_decode_scratch)
-                                .is_ok()
+                            guarded_opus(&mut st.opus, |o| {
+                                o.decode_fec_into(&next_frame.data, &mut self.rx_decode_scratch)
+                            })
                         } else {
                             false
                         };
                         if used_fec {
                             self.fec_recovered_frames = self.fec_recovered_frames.saturating_add(1);
                         } else {
-                            st.opus.decode_plc_into(&mut self.rx_decode_scratch);
+                            let concealed = guarded_opus(&mut st.opus, |o| {
+                                o.decode_plc_into(&mut self.rx_decode_scratch);
+                                Ok(())
+                            });
+                            if !concealed {
+                                continue;
+                            }
                             self.plc_concealed_frames = self.plc_concealed_frames.saturating_add(1);
                         }
                         (
@@ -939,6 +964,22 @@ impl LiveAudioEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panicking_opus_decode_drops_that_frame_and_leaves_the_decoder_usable() {
+        let mut opus = OpusVoiceCodec::new_voip();
+        let mut out = Vec::new();
+        assert!(!guarded_opus(&mut opus, |_| panic!(
+            "decoder bug on a bad frame"
+        )));
+        let packet = opus
+            .encode(&[0i16; OPUS_FRAME_SAMPLES])
+            .expect("encode silence");
+        assert!(guarded_opus(&mut opus, |o| o.decode_into(&packet, &mut out)));
+        assert_eq!(out.len(), OPUS_FRAME_SAMPLES);
+        // An ordinary decode error is a dropped frame, not a panic.
+        assert!(!guarded_opus(&mut opus, |o| o.decode_into(&[0xff; 3], &mut out)));
+    }
 
     fn synthetic_speech(first: u32, radio_freq: u32) -> impl Iterator<Item = VoiceFrame> {
         (first..first + 3).map(move |seq| VoiceFrame {

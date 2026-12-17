@@ -2,8 +2,8 @@
 1 24 "americasm-setup.manifest"
 
 1 VERSIONINFO
-FILEVERSION 3,5,0,0
-PRODUCTVERSION 3,5,0,0
+FILEVERSION 3,6,0,0
+PRODUCTVERSION 3,6,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "AmericasM\0"
             VALUE "FileDescription", "AmericasM Multiplayer Installer & Updater\0"
-            VALUE "FileVersion", "3.5.0.0\0"
+            VALUE "FileVersion", "3.6.0.0\0"
             VALUE "InternalName", "AmericasM-Setup\0"
             VALUE "LegalCopyright", "AGPL-3.0-or-later\0"
             VALUE "OriginalFilename", "AmericasM-Setup.exe\0"
             VALUE "ProductName", "AmericasM Setup\0"
-            VALUE "ProductVersion", "3.5.0.0\0"
+            VALUE "ProductVersion", "3.6.0.0\0"
         END
     END
     BLOCK "VarFileInfo"

@@ -2,6 +2,8 @@
 //! `SendDuiMessage`, `IsDuiAvailable`, `GetDuiHandle`, `CreateRuntimeTxd`,
 //! `CreateRuntimeTextureFromDuiHandle` and `DrawSprite` for a DUI texture; plus the AmericasM
 //! extension `SetDuiWorldQuad` / `ClearDuiWorldQuad` to show a DUI on a surface in the world.
+//! `SendDuiMouseMove` / `Down` / `Up` / `Wheel` drive the page with the mouse, and
+//! `DrawSpritePoly` shows a DUI texture on two world triangles that make up a quad.
 //!
 //! A DUI is a page in the NUI host drawn at its own size and placed where the script shows it
 //! (see `americasm_nui::dui`). Pages come from resources (`nui://res/path` or the NUI host's own
@@ -12,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use americasm_scripting::DuiOp;
+use americasm_scripting::host::DuiMouse;
 use mlua::{Lua, Table};
 
 use crate::{LockRecover, LuaScriptRuntime, MAX_PENDING_OPS};
@@ -34,7 +37,7 @@ static NEXT_DUI: AtomicU32 = AtomicU32::new(1);
 /// The NUI host URL of a DUI page, or `None` for a page that is not a resource's.
 ///
 /// Mirrors `americasm_nui::security::validate_nui_url` so no URL accepted here is later rejected
-/// by `NuiManager::send_dui_cmd` (which would otherwise leak one of the 32 global DUI slots).
+/// by `NuiManager::send_dui_cmd` (which would otherwise leak one of the 256 global DUI slots).
 pub(crate) fn dui_url(raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.contains('\0') || raw.contains('@') || raw.chars().any(|c| (c as u32) < 0x20) {
@@ -92,6 +95,72 @@ pub(crate) struct DuiState {
     duis: Vec<u32>,
     /// `(txd, txn)` -> DUI id, from `CreateRuntimeTextureFromDuiHandle`.
     textures: HashMap<(String, String), u32>,
+    /// The last unmatched `DrawSpritePoly` triangle of each DUI texture.
+    poly_tris: HashMap<(String, String), PolyTri>,
+}
+
+/// One `DrawSpritePoly` triangle: three world points and their texture coordinates.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PolyTri {
+    pos: [[f32; 3]; 3],
+    uv: [[f32; 2]; 3],
+}
+
+/// How far a texture coordinate may be from a page corner and still count as that corner.
+const UV_TOLERANCE: f32 = 0.02;
+
+/// The world quad two triangles cover when their texture coordinates together reach the four
+/// page corners: ordered (0,0), (1,0), (1,1), (0,1), so a mirrored mesh still shows the page
+/// the right way round.
+pub(crate) fn poly_quad(a: &PolyTri, b: &PolyTri) -> Option<[[f32; 3]; 4]> {
+    let corner = |target: [f32; 2]| {
+        a.pos
+            .iter()
+            .zip(&a.uv)
+            .chain(b.pos.iter().zip(&b.uv))
+            .find(|(_, uv)| {
+                (uv[0] - target[0]).abs() <= UV_TOLERANCE
+                    && (uv[1] - target[1]).abs() <= UV_TOLERANCE
+            })
+            .map(|(p, _)| *p)
+    };
+    Some([
+        corner([0.0, 0.0])?,
+        corner([1.0, 0.0])?,
+        corner([1.0, 1.0])?,
+        corner([0.0, 1.0])?,
+    ])
+}
+
+/// A DUI argument: the id from `CreateDui`, or its `dui:<id>` handle.
+fn dui_arg(v: &mlua::Value) -> Option<u32> {
+    match v {
+        mlua::Value::Integer(i) => u32::try_from(*i).ok(),
+        mlua::Value::Number(n) if n.is_finite() && n.fract() == 0.0 && *n >= 0.0 => {
+            u32::try_from(*n as i64).ok()
+        }
+        mlua::Value::String(s) => {
+            let s = s.to_str().ok()?;
+            let s = s.trim();
+            handle_id(s).or_else(|| s.parse().ok())
+        }
+        _ => None,
+    }
+}
+
+/// A mouse button name (`left`, `middle`, `right`; nil = left) as 0, 1, 2.
+fn mouse_button(name: Option<&str>) -> Option<u8> {
+    match name.map(|n| n.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("left") => Some(0),
+        Some("middle") => Some(1),
+        Some("right") => Some(2),
+        _ => None,
+    }
+}
+
+/// A page pixel value from Lua, or `None` when it is not a finite number.
+fn pixels(v: f64) -> Option<i32> {
+    v.is_finite().then(|| v.clamp(-1_000_000.0, 1_000_000.0).round() as i32)
 }
 
 impl LuaScriptRuntime {
@@ -162,6 +231,12 @@ impl LuaScriptRuntime {
                     let had = st.duis.contains(&id);
                     st.duis.retain(|d| *d != id);
                     st.textures.retain(|_, d| *d != id);
+                    let DuiState {
+                        textures,
+                        poly_tris,
+                        ..
+                    } = &mut *st;
+                    poly_tris.retain(|k, _| textures.contains_key(k));
                     drop(st);
                     if had {
                         push(DuiOp::Destroy { id });
@@ -238,6 +313,7 @@ impl LuaScriptRuntime {
                                 "CreateRuntimeTextureFromDuiHandle: a resource has at most {MAX_DUI_TEXTURES_PER_RESOURCE} DUI textures"
                             )));
                         }
+                        st.poly_tris.remove(&key);
                         st.textures.insert(key, id);
                     }
                     Ok(txn)
@@ -295,6 +371,7 @@ impl LuaScriptRuntime {
                 })?,
             )?;
         }
+        self.install_dui_input(globals, lua, &state, push.clone(), owned.clone())?;
         {
             let push = push.clone();
             globals.set(
@@ -302,6 +379,136 @@ impl LuaScriptRuntime {
                 lua.create_function(move |_, id: u32| {
                     if owned(id) {
                         push(DuiOp::ClearWorld { id });
+                    }
+                    Ok(())
+                })?,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Installs `SendDuiMouseMove` / `Down` / `Up` / `Wheel` and `DrawSpritePoly`.
+    fn install_dui_input<P, O>(
+        &self,
+        globals: &Table,
+        lua: &Lua,
+        state: &Arc<Mutex<DuiState>>,
+        push: P,
+        owned: O,
+    ) -> Result<(), mlua::Error>
+    where
+        P: Fn(DuiOp) + Clone + Send + Sync + 'static,
+        O: Fn(u32) -> bool + Clone + Send + Sync + 'static,
+    {
+        // The DUI of a call's first argument, if this resource owns it.
+        let target = move |v: &mlua::Value| dui_arg(v).filter(|id| owned(*id));
+        {
+            let (target, push) = (target.clone(), push.clone());
+            globals.set(
+                "SendDuiMouseMove",
+                lua.create_function(move |_, (dui, x, y): (mlua::Value, f64, f64)| {
+                    if let (Some(id), Some(x), Some(y)) = (target(&dui), pixels(x), pixels(y)) {
+                        push(DuiOp::Mouse {
+                            id,
+                            input: DuiMouse::Move { x, y },
+                        });
+                    }
+                    Ok(())
+                })?,
+            )?;
+        }
+        for (name, down) in [("SendDuiMouseDown", true), ("SendDuiMouseUp", false)] {
+            let (target, push) = (target.clone(), push.clone());
+            globals.set(
+                name,
+                lua.create_function(move |_, (dui, button): (mlua::Value, Option<String>)| {
+                    if let (Some(id), Some(button)) =
+                        (target(&dui), mouse_button(button.as_deref()))
+                    {
+                        let input = if down {
+                            DuiMouse::Down { button }
+                        } else {
+                            DuiMouse::Up { button }
+                        };
+                        push(DuiOp::Mouse { id, input });
+                    }
+                    Ok(())
+                })?,
+            )?;
+        }
+        {
+            let (target, push) = (target.clone(), push.clone());
+            globals.set(
+                "SendDuiMouseWheel",
+                lua.create_function(
+                    move |_, (dui, dy, dx): (mlua::Value, f64, Option<f64>)| {
+                        if let (Some(id), Some(dy), Some(dx)) =
+                            (target(&dui), pixels(dy), pixels(dx.unwrap_or(0.0)))
+                        {
+                            push(DuiOp::Mouse {
+                                id,
+                                input: DuiMouse::Wheel { dx, dy },
+                            });
+                        }
+                        Ok(())
+                    },
+                )?,
+            )?;
+        }
+        {
+            let state = Arc::clone(state);
+            // DrawSpritePoly(x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, a, txd, txn,
+            // u1, v1, w1, u2, v2, w2, u3, v3, w3). Two triangles of one DUI texture that
+            // together reach the four page corners show the page on that quad this tick.
+            globals.set(
+                "DrawSpritePoly",
+                lua.create_function(move |_, args: mlua::Variadic<mlua::Value>| {
+                    if args.len() < 24 {
+                        return Ok(());
+                    }
+                    let num = |i: usize| match &args[i] {
+                        mlua::Value::Integer(v) => Some(*v as f32),
+                        mlua::Value::Number(v) => Some(*v as f32),
+                        _ => None,
+                    }
+                    .filter(|v| v.is_finite());
+                    let text = |i: usize| match &args[i] {
+                        mlua::Value::String(s) => s.to_str().ok().map(|s| s.to_owned()),
+                        _ => None,
+                    };
+                    let (Some(txd), Some(txn)) = (text(13), text(14)) else {
+                        return Ok(());
+                    };
+                    let mut tri = PolyTri {
+                        pos: [[0.0; 3]; 3],
+                        uv: [[0.0; 2]; 3],
+                    };
+                    for k in 0..3 {
+                        for j in 0..3 {
+                            let Some(v) = num(k * 3 + j) else {
+                                return Ok(());
+                            };
+                            tri.pos[k][j] = v;
+                        }
+                        for j in 0..2 {
+                            let Some(v) = num(15 + k * 3 + j) else {
+                                return Ok(());
+                            };
+                            tri.uv[k][j] = v;
+                        }
+                    }
+                    let key = (txd, txn);
+                    let mut st = state.lock_recover();
+                    let Some(id) = st.textures.get(&key).copied() else {
+                        return Ok(());
+                    };
+                    let quad = st.poly_tris.get(&key).and_then(|prev| poly_quad(prev, &tri));
+                    if let Some(corners) = quad {
+                        st.poly_tris.remove(&key);
+                        drop(st);
+                        push(DuiOp::Poly { id, corners });
+                    } else {
+                        st.poly_tris.insert(key, tri);
                     }
                     Ok(())
                 })?,
@@ -338,6 +545,127 @@ mod tests {
         assert_eq!(dui_url("nui://user@evil.com/index.html"), None);
         assert_eq!(dui_url("nui://my-tv//double.html"), None);
         assert_eq!(dui_url("nui://my-tv/./index.html"), None);
+    }
+
+    fn runtime_with(res: &str) -> (LuaScriptRuntime, Lua) {
+        let rt = LuaScriptRuntime::new(
+            americasm_scripting::ScriptSide::Client,
+            crate::sandbox::LuaSandboxConfig::default(),
+        );
+        let lua = Lua::new();
+        let res: Arc<str> = Arc::from(res);
+        rt.install_dui(&lua.globals(), &lua, &res).expect("install");
+        (rt, lua)
+    }
+
+    fn ops(rt: &LuaScriptRuntime) -> Vec<DuiOp> {
+        std::mem::take(&mut rt.bridge.lock_recover().dui_ops)
+            .into_iter()
+            .map(|(_, op)| op)
+            .collect()
+    }
+
+    #[test]
+    fn mouse_input_goes_only_to_own_duis() {
+        let (rt, lua) = runtime_with("tv");
+        let id: u32 = lua
+            .load(
+                r#"
+                local dui = CreateDui("nui://tv/index.html", 640, 360)
+                SendDuiMouseMove(dui, 10, 20.6)
+                SendDuiMouseDown(GetDuiHandle(dui), "right")
+                SendDuiMouseUp(dui)
+                SendDuiMouseDown(dui, "sideways")
+                SendDuiMouseWheel(dui, -120)
+                SendDuiMouseWheel(dui, 5, 7)
+                SendDuiMouseMove(dui + 1000, 1, 1)
+                SendDuiMouseMove("dui:999999", 1, 1)
+                SendDuiMouseMove(dui, 0/0, 1)
+                return dui
+                "#,
+            )
+            .eval()
+            .expect("lua");
+        let got = ops(&rt);
+        let mouse: Vec<DuiOp> = got
+            .into_iter()
+            .filter(|op| matches!(op, DuiOp::Mouse { .. }))
+            .collect();
+        let m = |input| DuiOp::Mouse { id, input };
+        assert_eq!(
+            mouse,
+            vec![
+                m(DuiMouse::Move { x: 10, y: 21 }),
+                m(DuiMouse::Down { button: 2 }),
+                m(DuiMouse::Up { button: 0 }),
+                m(DuiMouse::Wheel { dx: 0, dy: -120 }),
+                m(DuiMouse::Wheel { dx: 7, dy: 5 }),
+            ]
+        );
+    }
+
+    const POLY_SETUP: &str = r#"
+        dui = CreateDui("nui://tv/index.html", 640, 360)
+        CreateRuntimeTextureFromDuiHandle("tvtxd", "screen", GetDuiHandle(dui))
+        -- Corners of a 2 x 1 panel; U runs right to left (mirrored mesh).
+        TL = {2, 0, 1}  TR = {0, 0, 1}  BR = {0, 0, 0}  BL = {2, 0, 0}
+        function tri(a, ua, va, b, ub, vb, c, uc, vc, txn)
+            DrawSpritePoly(a[1], a[2], a[3], b[1], b[2], b[3], c[1], c[2], c[3],
+                255, 255, 255, 255, "tvtxd", txn or "screen",
+                ua, va, 1.0, ub, vb, 1.0, uc, vc, 1.0)
+        end
+    "#;
+
+    #[test]
+    fn two_poly_triangles_make_a_quad_ordered_by_uv() {
+        let (rt, lua) = runtime_with("tv");
+        lua.load(POLY_SETUP).exec().expect("setup");
+        lua.load(
+            r#"
+            tri(TL, 0, 0, TR, 1, 0, BR, 1, 1)
+            tri(TL, 0, 0, BR, 1, 1, BL, 0, 1)
+            "#,
+        )
+        .exec()
+        .expect("draw");
+        let polys: Vec<DuiOp> = ops(&rt)
+            .into_iter()
+            .filter(|op| matches!(op, DuiOp::Poly { .. }))
+            .collect();
+        assert_eq!(polys.len(), 1);
+        let DuiOp::Poly { corners, .. } = polys[0] else {
+            unreachable!()
+        };
+        assert_eq!(
+            corners,
+            [[2.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [2.0, 0.0, 0.0]]
+        );
+    }
+
+    #[test]
+    fn one_poly_triangle_or_a_non_dui_texture_draws_nothing() {
+        let (rt, lua) = runtime_with("tv");
+        lua.load(POLY_SETUP).exec().expect("setup");
+        lua.load(
+            r#"
+            tri(TL, 0, 0, TR, 1, 0, BR, 1, 1)
+            tri(TL, 0, 0, TR, 1, 0, BR, 1, 1)
+            tri(TL, 0, 0, TR, 1, 0, BR, 1, 1, "unknown")
+            tri(TL, 0, 0, BR, 1, 1, BL, 0, 1, "unknown")
+            DrawSpritePoly(1, 2, 3)
+            "#,
+        )
+        .exec()
+        .expect("draw");
+        assert!(
+            !ops(&rt).iter().any(|op| matches!(op, DuiOp::Poly { .. })),
+            "no quad without a matching pair on a DUI texture"
+        );
+        // The pending triangle still pairs with its partner.
+        lua.load("tri(TL, 0, 0, BR, 1, 1, BL, 0, 1)")
+            .exec()
+            .expect("draw");
+        assert!(ops(&rt).iter().any(|op| matches!(op, DuiOp::Poly { .. })));
     }
 
     #[test]

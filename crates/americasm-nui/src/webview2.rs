@@ -455,7 +455,58 @@ pub enum NuiHostCmd {
     },
     /// Opens the browser's dev tools window (the client's F8 `nui_devtools`).
     OpenDevTools,
+    /// Turns the dev tools on and opens their window (`true`), or closes their windows and turns
+    /// them off (`false`): the client's F8 `nui_devtools 1|0`.
+    SetDevTools {
+        enabled: bool,
+    },
+    /// Refuses callback request `req_id`: the page's `fetch` resolves with a non-ok response,
+    /// HTTP `status` and an empty body (403 strict mode, 404 no such callback).
+    CallbackRefused {
+        resource: String,
+        req_id: u64,
+        status: u16,
+    },
+    /// Mouse input for DUI `id` (`SendDuiMouseMove` / `Down` / `Up` / `Wheel`).
+    DuiInput {
+        id: u32,
+        input: DuiInput,
+    },
+    /// Asks the host shell for its counters (answered by a [`ShellStats`] report).
+    RequestStats,
     Shutdown,
+}
+
+/// Mouse input for a DUI page, in the page's own CSS pixels.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DuiInput {
+    Move { x: i32, y: i32 },
+    /// `button`: 0 left, 1 middle, 2 right.
+    Down { button: u8 },
+    Up { button: u8 },
+    /// Wheel deltas in pixels (`dy > 0` scrolls down).
+    Wheel { dx: i32, dy: i32 },
+}
+
+impl DuiInput {
+    /// The mouse button of a `SendDuiMouseDown` / `Up` name (`left`, `middle`, `right`).
+    pub fn button_from_name(name: &str) -> Option<u8> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "left" => Some(0),
+            "middle" => Some(1),
+            "right" => Some(2),
+            _ => None,
+        }
+    }
+
+    fn json(self) -> String {
+        match self {
+            Self::Move { x, y } => format!(r#"{{"kind":"move","x":{x},"y":{y}}}"#),
+            Self::Down { button } => format!(r#"{{"kind":"down","button":{button}}}"#),
+            Self::Up { button } => format!(r#"{{"kind":"up","button":{button}}}"#),
+            Self::Wheel { dx, dy } => format!(r#"{{"kind":"wheel","dx":{dx},"dy":{dy}}}"#),
+        }
+    }
 }
 
 /// The JSON array of a CSS `matrix3d` (column-major), or `None` if a number is not finite.
@@ -470,10 +521,31 @@ pub fn css_matrix3d(m: &[f32; 16]) -> Option<String> {
 /// Inbound NUI callback request sent from sandboxed JavaScript (`WebMessageReceived`) to Rust/Lua.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NuiCallbackRequest {
+    /// The resource whose page sent the request (from the sending frame, never from the page).
     pub resource: String,
     pub callback: String,
     pub req_id: u64,
     pub payload_json: String,
+    /// The resource the page addressed (`fetch('https://<target>/<callback>')`), as the page
+    /// wrote it; empty for the page's own resource.
+    pub target: String,
+}
+
+impl NuiCallbackRequest {
+    /// The resource whose callback was asked for: [`Self::target`], or the sender's own.
+    pub fn target_resource(&self) -> &str {
+        if self.target.is_empty() {
+            &self.resource
+        } else {
+            &self.target
+        }
+    }
+
+    /// Whether the request addresses another resource than the page's own (names compare
+    /// without case: a URL host is always lower case).
+    pub fn is_cross_resource(&self) -> bool {
+        !self.target.is_empty() && !self.target.eq_ignore_ascii_case(&self.resource)
+    }
 }
 
 /// Escapes a Rust `&str` as a JSON string literal (including surrounding quotes).
@@ -580,9 +652,25 @@ pub fn encode_host_cmd_json(cmd: &NuiHostCmd) -> Option<String> {
             r#"{{"type":"__host:setDuiHidden","id":{id},"hidden":{}}}"#,
             if *hidden { "true" } else { "false" }
         )),
+        NuiHostCmd::CallbackRefused {
+            resource,
+            req_id,
+            status,
+        } => Some(format!(
+            r#"{{"type":"__host:reply","resource":{},"reqId":{},"ok":false,"status":{},"dataJson":"null"}}"#,
+            json_quote(resource),
+            req_id,
+            status
+        )),
+        NuiHostCmd::DuiInput { id, input } => Some(format!(
+            r#"{{"type":"__host:duiInput","id":{id},"input":{}}}"#,
+            input.json()
+        )),
+        NuiHostCmd::RequestStats => Some(r#"{"type":"__host:stats"}"#.to_owned()),
         NuiHostCmd::Resize { .. }
         | NuiHostCmd::SetAudioMuted { .. }
         | NuiHostCmd::OpenDevTools
+        | NuiHostCmd::SetDevTools { .. }
         | NuiHostCmd::Shutdown => None,
     }
 }
@@ -644,12 +732,23 @@ pub fn parse_inbound_web_message(
     let req_id = extract_json_u64_field(raw_json, "reqId").unwrap_or(0);
     let payload_json = extract_json_raw_field(raw_json, "payload").unwrap_or_else(|| "{}".to_owned());
     validate_nui_json_payload(&payload_json)?;
+    let target = extract_json_string_field(raw_json, "target").unwrap_or_default();
+    if target.len() > 64
+        || !target
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(NuiError::InvalidPayload(format!(
+            "invalid target resource '{target}' in WebView2 message"
+        )));
+    }
 
     Ok(NuiCallbackRequest {
         resource,
         callback,
         req_id,
         payload_json,
+        target,
     })
 }
 
@@ -699,7 +798,7 @@ fn find_json_field_value_start(json: &str, field: &str) -> Option<usize> {
     None
 }
 
-fn extract_json_string_field(json: &str, field: &str) -> Option<String> {
+pub(crate) fn extract_json_string_field(json: &str, field: &str) -> Option<String> {
     let start = find_json_field_value_start(json, field)?;
     let bytes = json.as_bytes();
     if bytes.get(start) != Some(&b'"') {
@@ -1465,7 +1564,7 @@ mod win_impl {
             unsafe extern "system" fn(*mut c_void, *mut c_void, *mut EventRegistrationToken) -> HResult,
         remove_web_message_received: *const c_void,
         call_dev_tools_protocol_method: *const c_void,
-        get_browser_process_id: *const c_void,
+        get_browser_process_id: unsafe extern "system" fn(*mut c_void, *mut u32) -> HResult,
         get_can_go_back: *const c_void,
         get_can_go_forward: *const c_void,
         go_back: *const c_void,
@@ -2321,11 +2420,13 @@ mod win_impl {
             }
         }
 
-        /// Allows the dev tools (off unless `AMERICASM_NUI_DEVTOOLS=1`) and opens their window.
-        fn open_dev_tools(&self) {
+        /// `true`: allows the dev tools (off unless `AMERICASM_NUI_DEVTOOLS=1`) and opens their
+        /// window. `false`: closes the browser's dev tools windows and turns the dev tools off.
+        fn set_dev_tools(&mut self, enabled: bool) {
             if self.webview.is_null() {
                 return;
             }
+            self.allow_devtools = enabled;
             unsafe {
                 let vtbl = *(self.webview as *const *const ICoreWebView2Vtbl);
                 let mut settings: *mut c_void = ptr::null_mut();
@@ -2333,10 +2434,14 @@ mod win_impl {
                     && !settings.is_null()
                 {
                     let s_vtbl = *(settings as *const *const ICoreWebView2SettingsVtbl);
-                    let _ = ((*s_vtbl).put_are_dev_tools_enabled)(settings, 1);
+                    let _ = ((*s_vtbl).put_are_dev_tools_enabled)(settings, i32::from(enabled));
                     com_release(settings);
                 }
-                let _ = ((*vtbl).open_dev_tools_window)(self.webview);
+                if enabled {
+                    let _ = ((*vtbl).open_dev_tools_window)(self.webview);
+                } else {
+                    close_dev_tools_windows(super::browser_process_id());
+                }
             }
         }
 
@@ -2420,6 +2525,12 @@ mod win_impl {
         }
 
         fn on_process_failed(&mut self) {
+            super::push_frame_status(super::FrameStatus {
+                resource: "*".to_owned(),
+                event: "crashed".to_owned(),
+                ms: 0,
+                rev: self.readiness.generation(),
+            });
             let action = self
                 .readiness
                 .on_process_failed(std::time::Instant::now());
@@ -2454,7 +2565,11 @@ mod win_impl {
                     return true;
                 }
                 NuiHostCmd::OpenDevTools => {
-                    self.open_dev_tools();
+                    self.set_dev_tools(true);
+                    return true;
+                }
+                NuiHostCmd::SetDevTools { enabled } => {
+                    self.set_dev_tools(*enabled);
                     return true;
                 }
                 NuiHostCmd::SetFocus { has_focus, .. } => {
@@ -2664,6 +2779,13 @@ mod win_impl {
                 return;
             }
             // `get_CoreWebView2` already returned an AddRef'd pointer; `StaRuntime::drop` releases it.
+            {
+                let vtbl = *(webview as *const *const ICoreWebView2Vtbl);
+                let mut pid: u32 = 0;
+                if ((*vtbl).get_browser_process_id)(webview, &mut pid) == S_OK {
+                    super::BROWSER_PID.store(pid, Ordering::Release);
+                }
+            }
 
             let (allow_devtools, resolver, cb_tx) = {
                 let mut rt = rt_rc.borrow_mut();
@@ -2735,9 +2857,7 @@ mod win_impl {
 
                 let env_vtbl = *(env_for_req as *const *const ICoreWebView2EnvironmentVtbl);
                 let mut response: *mut c_void = ptr::null_mut();
-                if uri.starts_with(VIRTUAL_HOST_PREFIX)
-                    && let Ok(asset) = (resolver)(&uri)
-                {
+                if let Some(asset) = crate::host::resolve_virtual_request(&*resolver, &uri) {
                     let stream = SHCreateMemStream(asset.body.as_ptr(), asset.body.len() as u32);
                     // Sandboxed frames have an opaque origin, so their CORS-mode loads (fonts) need
                     // an explicit allow. Every virtual-host asset is public resource data.
@@ -2788,6 +2908,13 @@ mod win_impl {
             com_release(res_handler);
 
             // Runtime WebRTC lockdown before any NUI document script executes (`SEC-MED-09`).
+            // DUI mouse input and per-origin cookie lockdown in every page frame.
+            let frame_init_w = to_wide(crate::host::FRAME_DOCUMENT_INIT_SCRIPT);
+            let _ = ((*wv_vtbl).add_script_to_execute_on_document_created)(
+                webview,
+                frame_init_w.as_ptr(),
+                ptr::null_mut(),
+            );
             let webrtc_init_w = to_wide(super::WEBRTC_DISABLE_INIT_SCRIPT);
             let _ = ((*wv_vtbl).add_script_to_execute_on_document_created)(
                 webview,
@@ -2899,6 +3026,16 @@ mod win_impl {
                 };
                 if let Ok(status) = super::parse_dui_status_message(origin_only, &raw) {
                     super::push_dui_status(status);
+                    return S_OK;
+                }
+                if let Ok(status) = super::parse_frame_status_message(origin_only, &raw) {
+                    super::push_frame_status(status);
+                    return S_OK;
+                }
+                if let Ok(stats) = super::parse_shell_stats_message(origin_only, &raw) {
+                    if let Ok(mut slot) = super::SHELL_STATS.lock() {
+                        *slot = Some(stats);
+                    }
                     return S_OK;
                 }
                 if let Ok(ack) = parse_shell_ready_message(origin_only, &raw) {
@@ -3027,11 +3164,125 @@ mod win_impl {
 
             let _ = ((*ctrl_vtbl).put_is_visible)(controller, 1);
             let shell_gen = rt_rc.borrow().readiness.generation();
+            rt_rc
+                .borrow_mut()
+                .readiness
+                .on_navigate_issued(std::time::Instant::now());
             let shell_url = to_wide(&format!("{VIRTUAL_HOST_SHELL_URL}?gen={shell_gen}"));
             let _ = ((*wv_vtbl).navigate)(webview, shell_url.as_ptr());
             let raw_input_snapshot = rt_rc.borrow().raw_input_snapshot.clone();
             restore_process_raw_input(&raw_input_snapshot);
         }
+    }
+
+    /// Closes every top-level dev tools window of the browser process `browser_pid` (WebView2
+    /// has no call to close them; they are the browser's own windows titled `DevTools`).
+    pub(super) fn close_dev_tools_windows(browser_pid: u32) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextW, GetWindowThreadProcessId,
+        };
+        if browser_pid == 0 {
+            return;
+        }
+        unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let pid_wanted = lparam as u32;
+            let mut pid: u32 = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                if pid != pid_wanted {
+                    return 1;
+                }
+                let mut buf = [0u16; 64];
+                let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+                let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+                if title.starts_with("DevTools") {
+                    let _ = PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
+            1
+        }
+        unsafe {
+            let _ = EnumWindows(Some(visit), browser_pid as LPARAM);
+        }
+    }
+
+    /// Process count, memory and CPU time of `browser_pid` and every process it started.
+    pub(super) fn process_tree_stats(browser_pid: u32) -> super::BrowserProcessStats {
+        use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        };
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        };
+        use windows_sys::Win32::System::Threading::{
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let mut parents: Vec<(u32, u32)> = Vec::new();
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+                return super::BrowserProcessStats::default();
+            }
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    parents.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+        let mut tree = vec![browser_pid];
+        let mut i = 0;
+        while i < tree.len() {
+            let parent = tree[i];
+            for (pid, ppid) in &parents {
+                if *ppid == parent && *pid != parent && !tree.contains(pid) {
+                    tree.push(*pid);
+                }
+            }
+            i += 1;
+        }
+        let mut stats = super::BrowserProcessStats::default();
+        let ft = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        for pid in tree {
+            unsafe {
+                let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                if h.is_null() {
+                    continue;
+                }
+                stats.processes += 1;
+                let mut mem: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+                mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+                if K32GetProcessMemoryInfo(
+                    h,
+                    (&mut mem as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+                    mem.cb,
+                ) != 0
+                {
+                    stats.working_set += mem.WorkingSetSize as u64;
+                    stats.private_bytes += mem.PrivateUsage as u64;
+                }
+                let zero = FILETIME {
+                    dwLowDateTime: 0,
+                    dwHighDateTime: 0,
+                };
+                let (mut c, mut e, mut k, mut u) = (zero, zero, zero, zero);
+                if GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) != 0 {
+                    stats.cpu_ms += (ft(k) + ft(u)) / 10_000;
+                }
+                CloseHandle(h);
+            }
+        }
+        stats
     }
 
     pub fn spawn_webview2_sta(
@@ -3444,8 +3695,8 @@ pub const NUI_SHELL_READY_TIMEOUT: std::time::Duration = std::time::Duration::fr
 pub const NUI_SHELL_MAX_RETRIES: u32 = 2;
 
 /// Hard queue bounds for outbound WebView2 commands and per-slice draining (U11).
-pub const MAX_PENDING_NUI_CMDS: usize = 256;
-pub const MAX_PENDING_NUI_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_PENDING_NUI_CMDS: usize = 4096;
+pub const MAX_PENDING_NUI_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_DRAIN_CMDS_PER_SLICE: usize = 64;
 pub const MAX_DRAIN_BYTES_PER_SLICE: usize = 256 * 1024;
 pub const MAX_DRAIN_TIME_PER_SLICE: std::time::Duration = std::time::Duration::from_millis(4);
@@ -3525,6 +3776,150 @@ pub fn parse_dui_status_message(origin: &str, raw_json: &str) -> Result<DuiStatu
     Ok(DuiStatus { id, event, size })
 }
 
+/// A resource page's load report from the host shell. `event`:
+/// - `queued`: waiting for a load turn (pages load a few at a time);
+/// - `loading`: its iframe is loading;
+/// - `loaded`: the page has loaded (`ms` = load time, queued messages delivered);
+/// - `slow`: still loading after its turn ran out (it keeps loading, the next page starts);
+/// - `crashed` (resource `*`): the page process failed; every page is loaded again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FrameStatus {
+    pub resource: String,
+    pub event: String,
+    pub ms: u64,
+    pub rev: u64,
+}
+
+/// The host shell's counters (F8 `nui_stats`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ShellStats {
+    pub frames: u64,
+    pub loaded: u64,
+    pub loading: u64,
+    pub waiting: u64,
+    pub queued_messages: u64,
+    pub dropped_messages: u64,
+    pub pending_replies: u64,
+    pub duis: u64,
+    pub generation: u64,
+}
+
+/// At most this many unread frame reports are kept (the oldest give way).
+#[cfg_attr(not(windows), allow(dead_code))]
+const MAX_FRAME_STATUS_BACKLOG: usize = 4096;
+
+static FRAME_STATUS: std::sync::Mutex<std::collections::VecDeque<FrameStatus>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+static SHELL_STATS: std::sync::Mutex<Option<ShellStats>> = std::sync::Mutex::new(None);
+static BROWSER_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn push_frame_status(status: FrameStatus) {
+    if let Ok(mut q) = FRAME_STATUS.lock() {
+        while q.len() >= MAX_FRAME_STATUS_BACKLOG {
+            q.pop_front();
+        }
+        q.push_back(status);
+    }
+}
+
+/// Takes the page load reports received since the last call.
+pub fn drain_frame_status() -> Vec<FrameStatus> {
+    FRAME_STATUS
+        .lock()
+        .map(|mut q| q.drain(..).collect())
+        .unwrap_or_default()
+}
+
+/// The host shell's last counters report (sent after [`NuiHostCmd::RequestStats`]).
+pub fn last_shell_stats() -> Option<ShellStats> {
+    SHELL_STATS.lock().ok().and_then(|s| *s)
+}
+
+/// The process id of the live WebView2 browser process (0 = none yet).
+pub fn browser_process_id() -> u32 {
+    BROWSER_PID.load(AtomicOrdering::Acquire)
+}
+
+/// Parses a `{"__nuiFrameStatus":true,...}` page load report from the host shell.
+pub fn parse_frame_status_message(origin: &str, raw_json: &str) -> Result<FrameStatus, NuiError> {
+    validate_nui_origin(origin)?;
+    validate_nui_json_payload(raw_json)?;
+    if !raw_json.trim_start().starts_with(r#"{"__nuiFrameStatus":true,"#) {
+        return Err(NuiError::InvalidPayload(
+            "message is not a frame status report".to_owned(),
+        ));
+    }
+    let resource = extract_json_string_field(raw_json, "resource")
+        .filter(|r| {
+            !r.is_empty()
+                && r.len() <= 64
+                && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .ok_or_else(|| NuiError::InvalidPayload("bad frame status 'resource'".to_owned()))?;
+    let event = extract_json_string_field(raw_json, "event")
+        .filter(|e| matches!(e.as_str(), "queued" | "loading" | "loaded" | "slow"))
+        .ok_or_else(|| NuiError::InvalidPayload("bad frame status 'event'".to_owned()))?;
+    Ok(FrameStatus {
+        resource,
+        event,
+        ms: extract_json_u64_field(raw_json, "ms").unwrap_or(0),
+        rev: extract_json_u64_field(raw_json, "rev").unwrap_or(0),
+    })
+}
+
+/// Parses a `{"__nuiShellStats":true,...}` counters report from the host shell.
+pub fn parse_shell_stats_message(origin: &str, raw_json: &str) -> Result<ShellStats, NuiError> {
+    validate_nui_origin(origin)?;
+    validate_nui_json_payload(raw_json)?;
+    if !raw_json.trim_start().starts_with(r#"{"__nuiShellStats":true,"#) {
+        return Err(NuiError::InvalidPayload(
+            "message is not a shell stats report".to_owned(),
+        ));
+    }
+    let n = |field| extract_json_u64_field(raw_json, field).unwrap_or(0);
+    Ok(ShellStats {
+        frames: n("frames"),
+        loaded: n("loaded"),
+        loading: n("loading"),
+        waiting: n("waiting"),
+        queued_messages: n("queuedMessages"),
+        dropped_messages: n("droppedMessages"),
+        pending_replies: n("pendingReplies"),
+        duis: n("duis"),
+        generation: n("generation"),
+    })
+}
+
+/// The browser's processes: the WebView2 browser process and every process it started
+/// (renderers, GPU, utility).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BrowserProcessStats {
+    pub processes: u32,
+    /// Sum of the processes' working sets, in bytes.
+    pub working_set: u64,
+    /// Sum of the processes' private (committed) bytes.
+    pub private_bytes: u64,
+    /// Sum of the processes' kernel + user CPU time, in milliseconds.
+    pub cpu_ms: u64,
+}
+
+/// [`BrowserProcessStats`] for the process tree under `browser_pid` (`None` off Windows or for
+/// pid 0).
+pub fn browser_process_stats(browser_pid: u32) -> Option<BrowserProcessStats> {
+    if browser_pid == 0 {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        Some(win_impl::process_tree_stats(browser_pid))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShellFailureReason {
     NavigationFailed,
@@ -3556,6 +3951,11 @@ pub struct ShellReadinessGate {
     ready: bool,
     fallback: Option<ShellFailureReason>,
     started_at: std::time::Instant,
+    /// The current attempt's navigation has not reported `NavigationCompleted` yet.
+    nav_pending: bool,
+    /// Navigations replaced by a retry before they completed. WebView2 still reports them
+    /// (as cancelled, `is_success == false`); those reports belong to the old attempt.
+    stale_navigations: u32,
 }
 
 impl ShellReadinessGate {
@@ -3568,7 +3968,16 @@ impl ShellReadinessGate {
             ready: false,
             fallback: None,
             started_at: now,
+            nav_pending: true,
+            stale_navigations: 0,
         }
+    }
+
+    /// The shell page navigation was issued: the ready timeout counts from here, not from the
+    /// start of the browser (a cold browser start can take seconds).
+    pub fn on_navigate_issued(&mut self, now: std::time::Instant) {
+        self.started_at = now;
+        self.nav_pending = true;
     }
 
     pub fn generation(&self) -> u64 {
@@ -3595,6 +4004,11 @@ impl ShellReadinessGate {
             self.retries_used += 1;
             self.generation = self.generation.saturating_add(1);
             self.started_at = now;
+            // A crashed process does not report its navigation; a replaced one does.
+            if self.nav_pending && reason != ShellFailureReason::ProcessFailed {
+                self.stale_navigations = self.stale_navigations.saturating_add(1);
+            }
+            self.nav_pending = true;
             ShellReadinessAction::RetryNavigate {
                 next_generation: self.generation,
                 release_focus: true,
@@ -3617,8 +4031,17 @@ impl ShellReadinessGate {
             return ShellReadinessAction::None;
         }
         if !is_success {
+            if self.stale_navigations > 0 {
+                // The cancelled navigation of an attempt a retry already replaced.
+                self.stale_navigations -= 1;
+                return ShellReadinessAction::None;
+            }
+            self.nav_pending = false;
             return self.fail_attempt(ShellFailureReason::NavigationFailed, now);
         }
+        // Only the newest navigation can still succeed.
+        self.stale_navigations = 0;
+        self.nav_pending = false;
         self.nav_succeeded = true;
         if self.app_ready && !self.ready {
             self.ready = true;
@@ -3679,9 +4102,13 @@ fn estimate_host_cmd_bytes(cmd: &NuiHostCmd) -> usize {
         NuiHostCmd::UnmountDui { .. } | NuiHostCmd::SetDuiHidden { .. } => 24,
         NuiHostCmd::PostDuiMessage { json, .. } => 40 + json.len(),
         NuiHostCmd::PlaceDui { matrix, .. } => 32 + matrix.as_deref().map_or(0, str::len),
+        NuiHostCmd::CallbackRefused { resource, .. } => 80 + resource.len(),
+        NuiHostCmd::DuiInput { .. } => 64,
         NuiHostCmd::Resize { .. }
         | NuiHostCmd::SetAudioMuted { .. }
         | NuiHostCmd::OpenDevTools
+        | NuiHostCmd::SetDevTools { .. }
+        | NuiHostCmd::RequestStats
         | NuiHostCmd::Shutdown => 16,
     }
 }
@@ -3693,6 +4120,11 @@ fn is_replaceable_visual_cmd(cmd: &NuiHostCmd) -> bool {
             | NuiHostCmd::PostDuiMessage { .. }
             | NuiHostCmd::PlaceDui { .. }
             | NuiHostCmd::SetDuiUrl { .. }
+            | NuiHostCmd::DuiInput {
+                input: DuiInput::Move { .. },
+                ..
+            }
+            | NuiHostCmd::RequestStats
     )
 }
 
@@ -3842,11 +4274,53 @@ impl BoundedNuiCommandQueue {
                 }
             }
             NuiHostCmd::PostResourceMessage { .. } => {
-                if let Some((res, key)) = visual_message_coalesce_key(&cmd)
+                // Below the caps every message is kept and delivered in order (a page may get
+                // many messages of one type, e.g. one per chat line). At a cap, the oldest
+                // queued message of the same type gives way before anything is dropped.
+                let at_cap = self.items.len() >= MAX_PENDING_NUI_CMDS
+                    || self
+                        .queued_bytes
+                        .saturating_add(estimate_host_cmd_bytes(&cmd))
+                        > MAX_PENDING_NUI_BYTES;
+                if at_cap
+                    && let Some((res, key)) = visual_message_coalesce_key(&cmd)
                     && let Some(idx) = self.items.iter().rposition(|c| {
                         visual_message_coalesce_key(c)
                             .is_some_and(|(r, k)| r == res && k == key)
                     })
+                {
+                    self.remove_at(idx);
+                    self.coalesced_count = self.coalesced_count.saturating_add(1);
+                }
+            }
+            NuiHostCmd::DuiInput {
+                id,
+                input: DuiInput::Move { .. },
+            } => {
+                // A newer pointer position replaces one not yet delivered, unless a button or
+                // wheel event for that DUI came in between (order matters for clicks).
+                let target_id = *id;
+                if let Some(idx) = self
+                    .items
+                    .iter()
+                    .rposition(|c| matches!(c, NuiHostCmd::DuiInput { id: cid, .. } if *cid == target_id))
+                    && matches!(
+                        self.items[idx],
+                        NuiHostCmd::DuiInput {
+                            input: DuiInput::Move { .. },
+                            ..
+                        }
+                    )
+                {
+                    self.remove_at(idx);
+                    self.coalesced_count = self.coalesced_count.saturating_add(1);
+                }
+            }
+            NuiHostCmd::RequestStats => {
+                if let Some(idx) = self
+                    .items
+                    .iter()
+                    .rposition(|c| matches!(c, NuiHostCmd::RequestStats))
                 {
                     self.remove_at(idx);
                     self.coalesced_count = self.coalesced_count.saturating_add(1);
@@ -3896,6 +4370,7 @@ impl BoundedNuiCommandQueue {
                         NuiHostCmd::SetDuiUrl { id: cid, .. }
                         | NuiHostCmd::PostDuiMessage { id: cid, .. }
                         | NuiHostCmd::PlaceDui { id: cid, .. }
+                        | NuiHostCmd::DuiInput { id: cid, .. }
                         | NuiHostCmd::SetDuiHidden { id: cid, .. } => *cid == target_id,
                         _ => false,
                     };
@@ -4103,6 +4578,43 @@ mod u10_u11_tests {
     }
 
     #[test]
+    fn u10_a_replaced_navigation_does_not_use_up_the_next_attempt() {
+        let t0 = Instant::now();
+        let mut gate = ShellReadinessGate::new(t0);
+        // A slow browser start: the timeout counts from the navigation, not from creation.
+        let t_nav = t0 + Duration::from_secs(4);
+        gate.on_navigate_issued(t_nav);
+        assert_eq!(
+            gate.on_tick(t0 + NUI_SHELL_READY_TIMEOUT),
+            ShellReadinessAction::None
+        );
+        // Generation 1 is still navigating when it times out: generation 2 replaces it.
+        assert_eq!(
+            gate.on_tick(t_nav + NUI_SHELL_READY_TIMEOUT),
+            ShellReadinessAction::RetryNavigate {
+                next_generation: 2,
+                release_focus: true,
+            }
+        );
+        // Generation 1's cancelled navigation reports a failure: not generation 2's.
+        let t1 = t_nav + NUI_SHELL_READY_TIMEOUT + Duration::from_millis(5);
+        assert_eq!(
+            gate.on_navigation_completed(false, t1),
+            ShellReadinessAction::None
+        );
+        assert_eq!(gate.generation(), 2);
+        assert_eq!(gate.on_navigation_completed(true, t1), ShellReadinessAction::None);
+        assert_eq!(
+            gate.on_app_ready_ack(ShellReadyAck {
+                version: NUI_SHELL_PROTOCOL_VERSION,
+                generation: 2
+            }),
+            ShellReadinessAction::FlushPending
+        );
+        assert!(gate.is_ready() && !gate.is_fallback());
+    }
+
+    #[test]
     fn u10_failed_nav_timeout_and_process_crash_release_focus_retry_and_fallback() {
         let t0 = Instant::now();
         let mut gate = ShellReadinessGate::new(t0);
@@ -4182,9 +4694,10 @@ mod u10_u11_tests {
             ok: true,
             payload_json: r#"{"ok":true}"#.to_owned(),
         });
-        // Flood 1,000 visual updates (mix of same-type coalescable & distinct large payloads).
+        // Flood visual updates well past both caps (mix of same-type coalescable & distinct
+        // large payloads); below the caps nothing is coalesced, at the caps it is.
         let pad = "x".repeat(4096);
-        for i in 0..1000 {
+        for i in 0..(MAX_PENDING_NUI_CMDS + 1024) {
             let json = if i % 2 == 0 {
                 format!(r#"{{"type":"hud:speed","speed":{i},"pad":"{pad}"}}"#)
             } else {
@@ -4276,6 +4789,7 @@ mod u10_u11_tests {
             callback: "submit".to_owned(),
             req_id: 42,
             payload_json: "{}".to_owned(),
+            target: String::new(),
         })
         .expect("enqueue cb");
 
@@ -4311,7 +4825,7 @@ mod u10_u11_tests {
         // 2. Flood of 64 KiB PostDuiMessage payloads must never exceed MAX_PENDING_NUI_BYTES
         // or MAX_PENDING_NUI_CMDS.
         let big_payload = format!(r#"{{"blob":"{}"}}"#, "x".repeat(60 * 1024));
-        for _ in 0..200 {
+        for _ in 0..(MAX_PENDING_NUI_BYTES / (60 * 1024) + 64) {
             q.push(NuiHostCmd::PostDuiMessage {
                 id: 7,
                 json: big_payload.clone(),
@@ -4376,7 +4890,7 @@ mod u10_u11_tests {
         assert_eq!(q.len(), 1, "SetDuiUrl for same id must coalesce to latest");
 
         // Flood SetDuiUrl across distinct ids to verify byte/count caps evict replaceable URLs.
-        for id in 2..2_000u32 {
+        for id in 2..(MAX_PENDING_NUI_BYTES / 2048 + 2_000) as u32 {
             q.push(NuiHostCmd::SetDuiUrl {
                 id,
                 url: format!("https://americasm-nui.local/tv/{id}/{}", "b".repeat(2048)),
