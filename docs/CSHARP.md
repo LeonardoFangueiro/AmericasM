@@ -110,7 +110,7 @@ dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/release/dotnet
 
 ## FiveM C# server resources
 
-`CitizenFX.Core.Server.dll` ships in the same `dotnet` folder and gives FiveM's server C# API (namespace `CitizenFX.Core`) over this runtime. FiveM C# server resources build against it unchanged, and prebuilt ones that target .NET 8 (or `netstandard2.0`) load as they are. `americasm-cli import-fivem` keeps their `*.net.dll` server scripts and adds the FiveM layer (`americasm-compat-fivem`), which the `API.*` natives call into. The server owner still has to allow the resource (see [Allow a resource](#allow-a-resource)).
+`CitizenFX.Core.Server.dll` ships in the same `dotnet` folder and gives FiveM's server C# API (namespace `CitizenFX.Core`) over this runtime. FiveM C# server resources build against it from source. Prebuilt FiveM assemblies reference the same assembly name, so they should load too, but that has not been tested with a real FiveM build yet. `americasm-cli import-fivem` keeps their `*.net.dll` server scripts and adds the FiveM layer (`americasm-compat-fivem`), which the `API.*` natives call into. The server owner still has to allow the resource (see [Allow a resource](#allow-a-resource)).
 
 What works:
 - `BaseScript` with `EventHandlers["name"] += new Action<...>(...)` (also from clients, as on FiveM), `[EventHandler("name")]`, `[Command("name")]`, `[Tick]`, `Tick +=`, `Delay`.
