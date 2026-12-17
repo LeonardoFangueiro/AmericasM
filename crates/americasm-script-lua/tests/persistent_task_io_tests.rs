@@ -231,3 +231,48 @@ exports("result", function() return result end)
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_db_call_error_names_the_limit_in_force() {
+    // While the resource file loads the allowance is 64; in every later turn it is 8.
+    let (dir, bundle) = make_resource(
+        r#"
+local load_msg = "none"
+for i = 1, 70 do
+    local ok, err = pcall(SchedulePersistentTask, "io.load_job", { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { i = i })
+    if not ok then load_msg = tostring(err); break end
+end
+exports("runJob", function(_) return true end)
+exports("loadMsg", function() return load_msg end)
+exports("turnMsg", function()
+    for i = 1, 20 do
+        local ok, err = pcall(SchedulePersistentTask, "io.turn_job", { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { i = i })
+        if not ok then return tostring(err) end
+    end
+    return "none"
+end)
+"#,
+    );
+    let host = InMemoryHostApi::new();
+    host.set_persistent_task_bridge(Some(Arc::new(SlowStore {
+        inner: Mutex::new(PersistentScheduler::new()),
+        write_delay: Duration::ZERO,
+    })));
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, LuaSandboxConfig::default());
+    rt.load_resource(&bundle, &host).unwrap();
+    let text = |v: ScriptValue| match v {
+        ScriptValue::Str(s) => s,
+        other => panic!("expected a string, got {other:?}"),
+    };
+    let load_msg = text(rt.call_export("task-io", "loadMsg", vec![], &host).unwrap());
+    assert!(
+        load_msg.contains("maximum DB calls per tick (64) exceeded"),
+        "{load_msg}"
+    );
+    let turn_msg = text(rt.call_export("task-io", "turnMsg", vec![], &host).unwrap());
+    assert!(
+        turn_msg.contains("maximum DB calls per tick (8) exceeded"),
+        "{turn_msg}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

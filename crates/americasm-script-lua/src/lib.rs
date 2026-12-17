@@ -151,8 +151,14 @@ const MAX_DB_CALLS_ON_LOAD: usize = 64;
 fn take_db_call(regs: &Mutex<LocalReg>) -> mlua::Result<()> {
     let mut r = regs.lock_recover();
     if r.db_calls_remaining == 0 {
+        // The allowance in force: larger while the resource file loads than in later turns.
+        let limit = if r.db_calls_limit == 0 {
+            MAX_DB_CALLS_PER_TURN
+        } else {
+            r.db_calls_limit
+        };
         return Err(mlua::Error::RuntimeError(format!(
-            "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
+            "maximum DB calls per tick ({limit}) exceeded"
         )));
     }
     r.db_calls_remaining -= 1;
@@ -2412,7 +2418,7 @@ impl LuaScriptRuntime {
             let mut vm = vm_arc.lock().expect("vm lock");
             let entry: Option<(Function, bool)> = {
                 let mut reg = vm.regs.lock_recover();
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 match reg.command_handlers.get(&cmd_key) {
                     Some((reg_key, restricted)) => vm
                         .lua
@@ -5317,13 +5323,7 @@ impl LuaScriptRuntime {
                             br.check_capability(&res, ResourceCapability::Db)?;
                         }
                         {
-                            let mut r = regs.lock_recover();
-                            if r.db_calls_remaining == 0 {
-                                return Err(mlua::Error::RuntimeError(format!(
-                                    "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
-                                )));
-                            }
-                            r.db_calls_remaining -= 1;
+                            take_db_call(&regs)?;
                         }
                         let bound = lua_table_to_db_params(params)?;
                         validate_resource_sql(&res, &sql, bound.len(), true)
@@ -5357,13 +5357,7 @@ impl LuaScriptRuntime {
                             br.check_capability(&res, ResourceCapability::Db)?;
                         }
                         {
-                            let mut r = regs.lock_recover();
-                            if r.db_calls_remaining == 0 {
-                                return Err(mlua::Error::RuntimeError(format!(
-                                    "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
-                                )));
-                            }
-                            r.db_calls_remaining -= 1;
+                            take_db_call(&regs)?;
                         }
                         let bound = lua_table_to_db_params(params)?;
                         validate_resource_sql(&res, &sql, bound.len(), false)
@@ -5400,13 +5394,7 @@ impl LuaScriptRuntime {
                             br.check_capability(&res, ResourceCapability::Db)?;
                         }
                         {
-                            let mut r = regs.lock_recover();
-                            if r.db_calls_remaining == 0 {
-                                return Err(mlua::Error::RuntimeError(format!(
-                                    "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
-                                )));
-                            }
-                            r.db_calls_remaining -= 1;
+                            take_db_call(&regs)?;
                         }
                         let mut steps = Vec::new();
                         for entry in list.sequence_values::<Table>() {
@@ -5461,13 +5449,7 @@ impl LuaScriptRuntime {
                             br.check_capability(&res, ResourceCapability::Db)?;
                         }
                         {
-                            let mut r = regs.lock_recover();
-                            if r.db_calls_remaining == 0 {
-                                return Err(mlua::Error::RuntimeError(format!(
-                                    "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
-                                )));
-                            }
-                            r.db_calls_remaining -= 1;
+                            take_db_call(&regs)?;
                         }
                         if sql.len() > MAX_DB_SQL_LEN {
                             return Err(mlua::Error::RuntimeError(format!(
@@ -5552,13 +5534,7 @@ impl LuaScriptRuntime {
                             br.check_capability(&res, ResourceCapability::Db)?;
                         }
                         {
-                            let mut r = regs.lock_recover();
-                            if r.db_calls_remaining == 0 {
-                                return Err(mlua::Error::RuntimeError(format!(
-                                    "maximum DB calls per tick ({MAX_DB_CALLS_PER_TURN}) exceeded"
-                                )));
-                            }
-                            r.db_calls_remaining -= 1;
+                            take_db_call(&regs)?;
                         }
                         let mut steps = Vec::new();
                         for entry in list.sequence_values::<Table>() {
@@ -7826,6 +7802,8 @@ struct LocalReg {
     next_thread_seq: u64,
     in_flight_threads: usize,
     db_calls_remaining: usize,
+    /// The allowance `db_calls_remaining` started from (0 = the per-turn one), for the error text.
+    db_calls_limit: usize,
     /// Resource whose cross-resource export call is currently running in this VM
     /// (`GetInvokingResource()`); host-side only, so Lua code can never forge it.
     invoking_resource: Option<String>,
@@ -7864,6 +7842,13 @@ impl Drop for InvokingResourceGuard {
 }
 
 impl LocalReg {
+    /// Starts a new execution turn: the DB call allowance goes back to the per-turn one.
+    #[inline]
+    fn refill_db_calls(&mut self) {
+        self.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+        self.db_calls_limit = MAX_DB_CALLS_PER_TURN;
+    }
+
     #[inline]
     fn active_thread_count(&self) -> usize {
         self.threads
@@ -7922,7 +7907,7 @@ impl LuaScriptRuntime {
             let mut vm = vm_arc.lock().expect("vm lock");
             let func_opt: Option<Function> = {
                 let mut reg = vm.regs.lock_recover();
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 reg.server_callbacks
                     .get(name)
                     .and_then(|k| vm.lua.registry_value::<Function>(k).ok())
@@ -8232,7 +8217,7 @@ impl LuaScriptRuntime {
             // 1. Check callback-style waiters (`TriggerServerCallback`).
             let cb_entry = {
                 let mut reg = vm.regs.lock_recover();
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 reg.pending_rpc_callbacks.remove(&req_id)
             };
             if let Some(pending) = cb_entry {
@@ -8424,7 +8409,7 @@ impl LuaScriptRuntime {
                 let mut reg = vm.regs.lock_recover();
                 // New entry point: charge the listeners to their own turn, not to whatever the
                 // previous tick left of the DB call allowance.
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 if reg.bag_watchers.is_empty() {
                     Vec::new()
                 } else {
@@ -8657,7 +8642,7 @@ impl LuaScriptRuntime {
             }
             let (funcs, typed_funcs) = {
                 let mut reg = vm.regs.lock_recover();
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 let regular = if is_network && !reg.net_events.contains(&ev.name) {
                     EventFuncs::None
                 } else if let Some(keys) = reg.event_handlers.get(&ev.name) {
@@ -8901,7 +8886,7 @@ impl LuaScriptRuntime {
         let now = self.watchdog_now();
         let (res, quarantine_history) = {
             let mut vm = vm_arc.lock().expect("vm lock");
-            vm.regs.lock_recover().db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+            vm.regs.lock_recover().refill_db_calls();
             let res = vm.call_registered_export(invoker, export, &args);
             let quarantine_history = if let Err(ScriptError::WatchdogTimeout {
                 elapsed_us,
@@ -8992,6 +8977,7 @@ impl ScriptRuntime for LuaScriptRuntime {
             })?;
         let local_reg = Arc::new(Mutex::new(LocalReg {
             db_calls_remaining: MAX_DB_CALLS_ON_LOAD,
+            db_calls_limit: MAX_DB_CALLS_ON_LOAD,
             ..LocalReg::default()
         }));
         let manifest_events = Arc::new(res.manifest.events.clone());
@@ -9254,7 +9240,7 @@ impl ScriptRuntime for LuaScriptRuntime {
             }
             let funcs = {
                 let mut reg = vm.regs.lock_recover();
-                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
+                reg.refill_db_calls();
                 match reg.tick_handlers.as_slice() {
                     [] => TickFuncs::None,
                     [single] => match vm.lua.registry_value::<Function>(single) {
