@@ -189,6 +189,7 @@ lib = {}
 ---@class AmericasmExports_americasm_inventory
 ---@field AddItem fun(src: integer, itemId: string, qty: integer): table Adds bounded stack/weight-checked items to a player's inventory.
 ---@field DropItem fun(src: integer, itemId: string, qty: integer): table Drops items from inventory and spawns a synced WorldProp pickup.
+---@field GetFreshness fun(src: integer): table Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade).
 ---@field GetInventory fun(src: integer): table? Returns player's inventory items, slot usage, and weight summary.
 ---@field GetItemDefs fun(): table Every known item: label, weightGrams, stackable, maxStack, usable, description.
 ---@field GetLocalInventory fun(): table Returns locally mirrored inventory state.

@@ -45710,6 +45710,12 @@
           "returns": "nil"
         },
         {
+          "description": "Food that goes bad: { [itemId] = text such as \"goes bad in 12 min\" }.",
+          "name": "GetFreshness",
+          "params": [],
+          "returns": "table"
+        },
+        {
           "description": "Returns locally mirrored inventory state.",
           "name": "GetLocalInventory",
           "params": [],
@@ -45790,6 +45796,14 @@
           "description": "Every known item: label, weightGrams, stackable, maxStack, usable, description.",
           "name": "GetItemDefs",
           "params": [],
+          "returns": "table"
+        },
+        {
+          "description": "Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade).",
+          "name": "GetFreshness",
+          "params": [
+            "src: integer"
+          ],
           "returns": "table"
         },
         {

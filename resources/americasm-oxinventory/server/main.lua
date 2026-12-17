@@ -52,6 +52,7 @@ local function oxItem(name, def)
         server = def.server,
         client = def.client,
         usable = def.usable == true or def.server ~= nil or def.client ~= nil,
+        degrade = tonumber(def.degrade),
     }
 end
 
@@ -62,6 +63,7 @@ local function toInventoryDef(item)
         stack = item.stack,
         description = item.description,
         usable = item.usable,
+        degrade = item.degrade,
     }
 end
 

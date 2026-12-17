@@ -315,6 +315,8 @@ interface AmericasmExports_americasm_inventory {
   AddItem(src: number, itemId: string, qty: number): Record<string, any>;
   /** Drops items from inventory and spawns a synced WorldProp pickup. */
   DropItem(src: number, itemId: string, qty: number): Record<string, any>;
+  /** Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade). */
+  GetFreshness(src: number): Record<string, any>;
   /** Returns player's inventory items, slot usage, and weight summary. */
   GetInventory(src: number): Record<string, any> | null;
   /** Every known item: label, weightGrams, stackable, maxStack, usable, description. */

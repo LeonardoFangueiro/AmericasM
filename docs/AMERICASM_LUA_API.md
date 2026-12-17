@@ -3618,6 +3618,7 @@ Weight & slot SQLite inventory with [I] Flat Industrial NUI menu and synced Worl
 | `exports["americasm-inventory"].DropItem` | `(src: integer, itemId: string, qty: integer)` | `table` | Drops items from inventory and spawns a synced WorldProp pickup. |
 | `exports["americasm-inventory"].RegisterItems` | `(defs: table)` | `table` | Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed. |
 | `exports["americasm-inventory"].GetItemDefs` | `()` | `table` | Every known item: label, weightGrams, stackable, maxStack, usable, description. |
+| `exports["americasm-inventory"].GetFreshness` | `(src: integer)` | `table` | Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade). |
 | `exports["americasm-inventory"].PickupDrop` | `(src: integer, dropId: integer)` | `table` | Picks up a nearby synced WorldProp drop and deletes its prop entity. |
 
 #### Client Exports
@@ -3625,6 +3626,7 @@ Weight & slot SQLite inventory with [I] Flat Industrial NUI menu and synced Worl
 | Export | Signature | Returns | Description |
 |---|---|---|---|
 | `exports["americasm-inventory"].OpenMenu` | `()` | `nil` | Opens the inventory menu. |
+| `exports["americasm-inventory"].GetFreshness` | `()` | `table` | Food that goes bad: { [itemId] = text such as "goes bad in 12 min" }. |
 | `exports["americasm-inventory"].GetLocalInventory` | `()` | `table` | Returns locally mirrored inventory state. |
 
 ### `americasm-jobs-starter` (`v2.0.0`)
