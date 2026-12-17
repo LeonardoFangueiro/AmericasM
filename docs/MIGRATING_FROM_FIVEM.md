@@ -17,7 +17,7 @@ On the client, `Citizen.InvokeNative` shares the same binding and restrictions a
 | `fxmanifest.lua` per resource | Read as is and turned into `resource.toml` on start ([section 1](#1-convert-the-manifest)). |
 | `server.cfg`, `ensure` / `restart` in the console | `server.cfg` or `server.toml`; `ensure`, `start`, `stop`, `restart` work in the console and the panel ([section 10](#10-server-config-and-the-admin-panel)). |
 | txAdmin | Built-in web panel: players, bans, whitelist, live console, logs, resource start / stop / restart. |
-| Lua 5.4 | Lua 5.4, one isolated state per resource. |
+| Lua 5.4 (CfxLua) | Lua 5.4, one isolated state per resource, with FiveM's additions: `+=`, `?.`, `in` unpacking, `{ .a }` sets, `/* */` comments, backtick hashes, `vector3`/`quat`/`glm` ([section 9](#9-languages)). |
 | JavaScript on Node.js with npm | A sandboxed JavaScript subset (`runtime = "js"`), no Node.js or npm ([section 9](#9-languages)). |
 | C# on Mono | C# on .NET 8 ([CSHARP.md](CSHARP.md)). |
 | Natives by name (`GetEntityCoords`) | The common ones are built in; 2,100+ more named natives are added on clients for converted resources ([section 11](#11-natives)). |
@@ -257,6 +257,22 @@ Enable `americasm-compat-framework` in `server.toml`. Resources whose manifests 
 - **Lua 5.4** is the main language, on both server and client. Most FiveM Lua runs after conversion.
 - **JavaScript** runs as a sandboxed subset on the server (`runtime = "js"` under `[resource]`): variables, functions, arrow functions, objects, arrays, loops, `JSON`, events, `exports.register` / `exports.call`. It is not Node.js, so `require`, npm packages, `fs`, timers from Node and network access are not there. One resource runs one language: a FiveM resource that mixes `.js` and `.lua` scripts has to be split in two (the converter says so).
 - **C#** server resources run on .NET 8 when the server allows them. `BaseScript`, `EventHandlers`, `Tick` and `Debug.WriteLine` work as in FiveM. See [CSHARP.md](CSHARP.md).
+
+### FiveM's Lua additions
+
+Lua files may use what FiveM's Lua adds to Lua 5.4. They are turned into plain Lua when the file loads, so line numbers in errors stay right:
+
+- compound assignment: `x += 1`, `t.n -= 2`, `t[k] *= 3`, `/=`, `<<=`, `>>=`, `&=`, `|=` and `^=` (bitwise xor, as in FiveM);
+- safe navigation: `player?.job?.name` is `nil` instead of an error when a part is missing; also `t?[k]`, `obj?:method()`;
+- `in` unpacking: `local name, job in data` is `local name, job = data.name, data.job`;
+- set constructors: `{ .police, .ambulance }` is `{ police = true, ambulance = true }`;
+- C block comments `/* ... */` and backtick hashes `` `adder` ``.
+
+Converted resources also get `type(v) == "vector3"` (and `vector2`, `vector4`, `quat`), `quat(...)`, the `glm` functions popular resources use (`glm.polygon`, `glm.rayPicking`, `glm.quatEulerAngleZYX` ...), `each(t)` and `__ipairs`. Not supported: `defer`.
+
+### Client scripts run every frame
+
+As in FiveM, client scripts run on every game frame: `Wait(0)` waits one frame, so a loop that calls `DrawText`, `DrawMarker` or `DisableControlAction` each time works as written. A server can switch client scripts back to the old fixed 20 runs per second with `setr client_script_rate 20`.
 
 ## 10. Server config and the admin panel
 

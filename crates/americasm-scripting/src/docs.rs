@@ -3789,7 +3789,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         name: "GetFrameTime",
         category: "Controls",
         side: "client",
-        summary: "Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.",
+        summary: "Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.",
         params: &[],
         returns: "number",
         example: "heading = heading + 90.0 * GetFrameTime()",

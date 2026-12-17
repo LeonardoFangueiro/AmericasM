@@ -792,7 +792,7 @@ if IsInputDisabled(2) then print('keyboard') end
 
 ### `GetFrameTime() -> number` (`client`)
 
-Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
 
 ```lua
 heading = heading + 90.0 * GetFrameTime()
