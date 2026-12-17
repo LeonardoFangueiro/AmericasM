@@ -126,3 +126,15 @@ Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedF
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "thrown"), 2, "thrown is flag 2")
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "rifle"), 4, "guns are flag 4")
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "gadget"), 0, "gadgets do not arm the ped")
+
+-- Entity finders (P-cli batch 1): walk the known peds, close the walk; none known -> (-1, 0).
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", name, ...) end
+    Test.assertEq(call("GetCurrentGameName"), "gta5", "GetCurrentGameName")
+    local peds = call("FindWalk", "Ped")
+    Test.assert(peds.handle ~= -1 and #peds.entities >= 2, "Find*Ped walks every known ped")
+    Test.assertEq(peds.open, 0, "EndFindPed closes the walk")
+    local objs = call("FindWalk", "Object")
+    Test.assertEq(objs.handle, -1, "FindFirstObject with no known objects")
+    Test.assertEq(#objs.entities, 0, "no objects listed")
+end
