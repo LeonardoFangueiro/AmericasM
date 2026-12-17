@@ -855,7 +855,11 @@ pub fn perform_signed_github_update_with_progress(
     on_progress(10, "Preparing...");
     // An update cut short earlier is finished or undone first; if that fails, nothing else is
     // touched and the journal + recovery copies stay preserved.
-    ensure_update_recovered_for(target_dir, "update")?;
+    // This stops before any network access, so it must not read as a check that worked.
+    ensure_update_recovered_for(target_dir, "update").map_err(|e| match e {
+        InstallerError::UpdateApply(msg) => InstallerError::UpdateBlocked(msg),
+        other => other,
+    })?;
     let _ = cleanup_stale_old_files(target_dir);
     // Inspect the actual installed binaries against the release key (not just unsigned version
     // metadata or sidecars) so damaged or missing artifacts always trigger repair.

@@ -203,6 +203,10 @@ pub enum InstallerError {
     /// message says otherwise (then the next start finishes the job).
     #[error("update could not be installed: {0}")]
     UpdateApply(String),
+    /// The updater stopped before it contacted anything (an interrupted update is unresolved), so
+    /// nothing says whether an update check would have worked.
+    #[error("{0}")]
+    UpdateBlocked(String),
     /// The installed files the game would load do not match their signatures.
     #[error("installed AmericasM files failed verification: {0}")]
     Integrity(String),

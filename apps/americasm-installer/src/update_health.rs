@@ -130,7 +130,8 @@ pub fn note_check_result(path: &Path, worked: bool, now: u64) {
 }
 
 /// Whether a failed run of the updater still means the check itself worked: an update that was
-/// downloaded fine but could not be installed is not a failure to check.
+/// downloaded fine but could not be installed is not a failure to check. An update stopped by an
+/// unresolved interrupted update never reached the network, so it says nothing either way.
 pub fn error_means_check_worked(err: &crate::InstallerError) -> bool {
     matches!(err, crate::InstallerError::UpdateApply(_))
 }
@@ -240,5 +241,29 @@ mod tests {
             failing_since_unix: T0 + 100 * D,
         };
         assert_eq!(future.stale_notice(T0), None);
+    }
+
+    #[test]
+    fn a_blocked_update_before_any_network_is_not_a_working_check() {
+        // A damaged journal makes the updater stop before it contacts anything.
+        let dir = std::env::temp_dir().join(format!("americasm-uh-jr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(crate::UPDATE_JOURNAL_FILENAME), b"not a journal
+").unwrap();
+        let err = crate::updater::perform_signed_github_update(&dir, &"0".repeat(64), None, false)
+            .expect_err("the journal blocks the update");
+        assert!(err.to_string().contains("interrupted update"), "{err}");
+        assert!(!error_means_check_worked(&err), "{err:?}");
+
+        let path = dir.join(UPDATE_CHECK_FILENAME);
+        note_check_result(&path, false, T0);
+        let outcome: Result<Option<()>, crate::InstallerError> = Err(err);
+        note_update_outcome(&path, &outcome, T0 + 8 * D);
+        assert!(
+            notice_at(&path, T0 + 8 * D).is_some(),
+            "a stuck journal must not hide a week of failures"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }
