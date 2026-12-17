@@ -137,6 +137,8 @@ interface AmericasmExports_americasm_chat {
 
 /** Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically. (v3.1.0) */
 interface AmericasmExports_americasm_compat_fivem {
+  /** Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name. */
+  CallStateGetter(name: string, ...args: any[]): any;
   /** Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance). */
   ClientAppearanceAllowed(src: number): boolean;
   /** True while the player is connected. */
@@ -189,6 +191,8 @@ interface AmericasmExports_americasm_compat_fivem {
   SetVehicleDirtLevel(netId: number, level: number): boolean;
   /** Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag. */
   SetVehicleNumberPlateText(netId: number, text: string): boolean;
+  /** Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value). */
+  StateGetterKinds(): Record<string, any>;
 }
 
 /** Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Also answers exports.qbx_core (Qbox) with the qbx helpers. Converted resources that depend on es_extended, qb-core or qbx_core import it automatically. (v1.0.0) */
