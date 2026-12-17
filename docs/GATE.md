@@ -71,10 +71,11 @@ all of them agree.
 - **R7 Say how far a feature is.** Implemented, tested automatically, tested by two real clients,
   tested under load. Patch notes only claim what was verified.
 - **R8 No test, no fix.** A bug fix comes with a test that failed before the fix.
-- **R9 Clean commit text.** Commit messages, commit authors, pull request titles and bodies
-  carry no AI attribution (co-author lines, "generated with" lines, tool links, session links)
-  and no private names. The CI job "Commit and PR text" checks every new commit and pull
-  request with `tools/ci/check-traces.sh`. Extra words to refuse live in the repository secret
+- **R9 Clean commit text.** The owner's commits (message, author, committer) and the owner's
+  pull request titles and bodies carry no AI attribution (co-author lines, "generated with"
+  lines, tool links, session links) and no private names. The CI job "Commit and PR text"
+  checks them with `tools/ci/check-traces.sh`, plus any commit made under an AI tool's own
+  identity. Contributors' own commits and pull requests are not checked. Extra words to refuse live in the repository secret
   `FORBIDDEN_WORDS` (comma separated), never in the repository. Commits already in the history
   are not rewritten.
 
