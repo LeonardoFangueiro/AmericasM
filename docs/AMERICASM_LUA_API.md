@@ -1653,7 +1653,7 @@ Sends a bounded reliable NetEvent from the client to the server.
 | Parameter | Type | Description |
 |---|---|---|
 | `eventName` | `string` | Server event identifier. |
-| `...` | `any` | Bounded serializable arguments (<= 64 KiB). |
+| `...` | `any` | Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line. |
 
 ```lua
 TriggerServerEvent('cta:spawnCar', 'banshee')
@@ -1667,7 +1667,7 @@ Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadc
 |---|---|---|
 | `eventName` | `string` | Client event identifier. |
 | `target` | `integer` | Target PlayerId (> 0) or -1 to broadcast to all connected clients. |
-| `...` | `any` | Bounded serializable arguments (<= 64 KiB). |
+| `...` | `any` | Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients). |
 
 ```lua
 TriggerClientEvent('cta:notify', -1, 'Welcome to Harbor City!')

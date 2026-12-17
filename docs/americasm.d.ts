@@ -1138,7 +1138,7 @@ declare function TriggerEvent(eventName: string, ...args: any[]): void;
 /**
  * [client] Sends a bounded reliable NetEvent from the client to the server.
  * @param eventName Server event identifier.
- * @param args Bounded serializable arguments (<= 64 KiB).
+ * @param args Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line.
  */
 declare function TriggerServerEvent(eventName: string, ...args: any[]): void;
 
@@ -1146,7 +1146,7 @@ declare function TriggerServerEvent(eventName: string, ...args: any[]): void;
  * [server] Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
  * @param eventName Client event identifier.
  * @param target Target PlayerId (> 0) or -1 to broadcast to all connected clients.
- * @param args Bounded serializable arguments (<= 64 KiB).
+ * @param args Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).
  */
 declare function TriggerClientEvent(eventName: string, target: number, ...args: any[]): void;
 

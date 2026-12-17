@@ -272,6 +272,11 @@ thread_local! {
     static FIRE_CALL_FIRER: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
+/// Server script events that arrive in pieces (`event_fragments`), being put back together.
+static SCRIPT_EVENT_PIECES: std::sync::LazyLock<
+    Mutex<americasm_scripting::event_fragments::Reassembler>,
+> = std::sync::LazyLock::new(Mutex::default);
+
 /// Fast-path gate for the Character Creator front-facing studio camera override in `cam_commit_site`.
 static CREATOR_CAM_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CREATOR_CAM_FRAME: OnceLock<Mutex<Option<[[f32; 4]; 4]>>> = OnceLock::new();
@@ -7346,6 +7351,22 @@ fn handle_client_events(rt: &mut AsiRuntime, events: Vec<ClientEvent>) {
                 payload,
             } => {
                 note_net_event(rt, false, &name, payload.len());
+                // A server script event larger than one network event arrives in pieces: put it
+                // back together, then handle it like any other event.
+                let (name, payload) = if sender_id == PlayerId::SERVER
+                    && name == americasm_scripting::event_fragments::EVENT_FRAGMENT
+                {
+                    let whole = SCRIPT_EVENT_PIECES
+                        .lock()
+                        .ok()
+                        .and_then(|mut r| r.push(&payload, Instant::now()));
+                    match whole {
+                        Some(whole) => whole,
+                        None => continue,
+                    }
+                } else {
+                    (name, payload)
+                };
                 if sender_id == PlayerId::SERVER && name == EVENT_LMP3_ACK {
                     if let Some(neg) = apply_lmp3_ack(client_lmp3_caps(), &payload) {
                         rt.negotiated_lmp3_caps = neg.active_caps;

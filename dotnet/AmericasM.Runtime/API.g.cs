@@ -402,7 +402,7 @@ public static class ServerNatives
     /// <summary>Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).</summary>
     /// <param name="eventName">Client event identifier.</param>
     /// <param name="target">Target PlayerId (&gt; 0) or -1 to broadcast to all connected clients.</param>
-    /// <param name="rest">Bounded serializable arguments (&lt;= 64 KiB).</param>
+    /// <param name="rest">Serializable arguments (&lt;= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).</param>
     public static void TriggerClientEvent(string eventName, long target, params object?[] rest) => Natives.Call("TriggerClientEvent", [eventName, target, ..rest]);
 
     /// <summary>Triggers a local event across all loaded resources on the current side.</summary>

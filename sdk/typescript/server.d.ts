@@ -408,7 +408,7 @@ declare function SetNetEventRateLimit(this: void, eventName: string, count: numb
  * Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
  * @param eventName - Client event identifier.
  * @param target - Target PlayerId (> 0) or -1 to broadcast to all connected clients.
- * @param args - Bounded serializable arguments (<= 64 KiB).
+ * @param args - Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).
  */
 declare function TriggerClientEvent(this: void, eventName: string, target: number, ...args: any[]): void;
 

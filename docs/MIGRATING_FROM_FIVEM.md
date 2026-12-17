@@ -75,7 +75,7 @@ files = ["ui/index.html", "ui/style.css", "ui/app.js"]
 
 ## 2. Events and callbacks
 
-Event payloads have a 64 KiB limit. Choose the function for the side where your script runs.
+`TriggerClientEvent` sends up to 64 KiB of arguments (larger events travel in pieces and arrive whole). `TriggerServerEvent` sends at most 900 bytes; a larger event is refused with a script error. Choose the function for the side where your script runs.
 
 - `RegisterNetEvent(eventName, handler?)` (shared)
 - `AddEventHandler(eventName, handler)` (shared)

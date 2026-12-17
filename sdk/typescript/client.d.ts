@@ -309,7 +309,7 @@ declare function PointerValueInt(this: void): AmericasmPointerValue;
 /**
  * Sends a bounded reliable NetEvent from the client to the server.
  * @param eventName - Server event identifier.
- * @param args - Bounded serializable arguments (<= 64 KiB).
+ * @param args - Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line.
  */
 declare function TriggerServerEvent(this: void, eventName: string, ...args: any[]): void;
 

@@ -150,7 +150,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             ApiParamDoc {
                 name: "...",
                 lua_type: "any",
-                description: "Bounded serializable arguments (<= 64 KiB).",
+                description: "Serializable arguments, at most 900 bytes encoded; a larger event is refused with a script error and an F8 line.",
             },
         ],
         returns: "nil",
@@ -175,7 +175,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             ApiParamDoc {
                 name: "...",
                 lua_type: "any",
-                description: "Bounded serializable arguments (<= 64 KiB).",
+                description: "Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).",
             },
         ],
         returns: "nil",
