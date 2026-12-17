@@ -51,7 +51,7 @@ jobs:
           AMERICASM_CS_TESTS: "1"
         run: |
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --workspace -- --test-threads=1
+          cargo test --locked --no-fail-fast --workspace -- --test-threads=1
       - name: Validate bundled 29-resource V2 RP pack & check conflicts
         run: |
           cargo run --locked -p americasm-cli -- validate resources
@@ -271,7 +271,7 @@ jobs:
             -p americasm-diag -p americasm-api-docgen -p americasm-cli \
             -p americasm-script-js -p americasm-script-wasm -p americasm-pcap -p americasm-bench \
             -- -D warnings
-          cargo test --locked --target ${{ matrix.target }} \
+          cargo test --locked --no-fail-fast --target ${{ matrix.target }} \
             -p americasm-proto -p americasm-aob -p americasm-resources \
             -p americasm-scripting -p americasm-script-lua -p americasm-script-cs -p americasm-vfs \
             -p americasm-nui -p americasm-browser -p americasm-server -p americasm-webpanel \

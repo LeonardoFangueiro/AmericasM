@@ -1,12 +1,17 @@
 name: CI
 
+# Tiers (docs/GATE.md): this workflow is the PR tier on pull requests and the merge tier on
+# pushes to main/dev. Long soak and load runs live in nightly.yml. Any branch can run this
+# workflow by hand (Actions > CI > Run workflow) before it asks to merge.
 on:
   push:
     branches:
       - main
       - dev
       - dev/**
+      - team/40e-gate
   pull_request:
+  workflow_dispatch:
 
 # Pull requests cancel their older run. Branch pushes don't: a busy branch would otherwise never
 # finish a run. GitHub keeps one run going plus the newest one waiting, so the branch is still
@@ -45,7 +50,7 @@ jobs:
         # Fails instead of skipping when Node is missing or too old.
         env:
           AMERICASM_NODE_TESTS: "1"
-        run: cargo test --locked -p americasm-script-node
+        run: cargo test --locked --no-fail-fast -p americasm-script-node
 
   windows-workspace:
     name: Windows (x86_64 full workspace + resources)
@@ -73,7 +78,7 @@ jobs:
         # that shared 2-vCPU CI runners miss when tests compete for the CPU.
         env:
           AMERICASM_CS_TESTS: "1"
-        run: cargo test --locked --workspace -- --test-threads=1
+        run: cargo test --locked --no-fail-fast --workspace -- --test-threads=1
       - name: Validate bundled 29-resource V2 RP pack & check conflicts
         run: |
           cargo run --locked -p americasm-cli -- validate resources
@@ -148,7 +153,7 @@ jobs:
         env:
           AMERICASM_CS_TESTS: "1"
         run: >-
-          cargo test --locked --target ${{ matrix.target }}
+          cargo test --locked --no-fail-fast --target ${{ matrix.target }}
           -p americasm-proto
           -p americasm-aob
           -p americasm-resources
