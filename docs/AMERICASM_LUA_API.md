@@ -1161,6 +1161,8 @@ DrawSpritePoly(tl.x, tl.y, tl.z, tr.x, tr.y, tr.z, br.x, br.y, br.z, 255, 255, 2
 
 Executes a read-only parameterized SQL SELECT confined to this resource's `res_<name>__*` table namespace (positional `?` params, max 256 rows).
 
+Shares the per-turn DB call allowance with `DbExecute`, `DbTransaction`, `MySqlExecute`, `MySqlTransaction` and the persistent task calls (`SchedulePersistentTask`, `AckPersistentTask`, `CancelPersistentTask`): 8 calls per tick, event or export call, 64 while the resource file loads. Past that the call raises `maximum DB calls per tick (8) exceeded`.
+
 | Parameter | Type | Description |
 |---|---|---|
 | `sql` | `string` | Parameterized SELECT statement targeting `res_<resource>__*` tables. |

@@ -185,6 +185,8 @@ Both Lua (`americasm-script-lua`) and JavaScript (`americasm-script-js`) expose 
 - `GetPersistentTask(job_name) -> job_status | nil`
 - `ListPersistentTasks() -> job_status[]`
 
+**Call limit.** `SchedulePersistentTask`, `AckPersistentTask` and `CancelPersistentTask` write to the scheduler's SQLite store, so they share the per-turn DB call allowance with `DbQuery`, `DbExecute`, `DbTransaction` and the MySQL natives: at most 8 calls per server tick, event handler or export call, and 64 while the resource file loads (top-level chunk). One more call raises the Lua error `maximum DB calls per tick (8) exceeded` (`(64)` during load), which `pcall` can catch; the allowance is refilled for the next tick, event or export call. `GetPersistentTask` and `ListPersistentTasks` only read and are not counted. Because the disk time of these calls is not charged to the script's CPU budget, a resource that needs many jobs should schedule them over several ticks rather than in one loop.
+
 Handler exports receive a `ctx` object with `dispatch_id`, `idempotency_key`, `operation_id` (alias of `idempotency_key`), `resource`, `job_name`, `attempt`, `max_attempts`, `scheduled_utc_ms`, `dispatched_utc_ms`, `lease_expires_utc_ms`, `is_catch_up`, `is_retry`, `manual_ack`, `delivery_semantics`, and `payload`.
 
 ---
