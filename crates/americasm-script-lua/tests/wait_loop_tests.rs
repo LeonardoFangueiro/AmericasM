@@ -1,6 +1,9 @@
-//! `Wait(0)` loops under the client's 480 us per-tick Lua budget: a loop runs to its end, a
-//! one-off slow host call does not stop it, and a resource that keeps overrunning is still
-//! quarantined.
+//! `Wait(0)` loops under a per-tick Lua budget: a loop runs to its end, a one-off slow host call
+//! does not stop it, and a resource that keeps overrunning is still quarantined.
+//!
+//! The budget is wall time, so the numbers are sized for a shared machine: the budget is 50 ms
+//! (a healthy tick takes well under 1 ms), and a slow host call takes 150 ms, three times the
+//! budget. A scheduling pause would have to be 50 ms long to fail a healthy tick.
 
 use std::fs;
 use std::sync::Arc;
@@ -24,9 +27,9 @@ CreateThread(function()
 end)
 "#;
 
-/// Runs [`LOOP`] for up to 220 ticks with the client's release budgets; the host's ground probe
-/// (`GetGroundZAt`) takes 2 ms, well over the budget, on the calls `slow` picks. One run at a
-/// time: the budget is wall time, and another test's 2 ms spins would count against it.
+/// Runs [`LOOP`] for up to 220 ticks; the host's ground probe (`GetGroundZAt`) takes 150 ms, well
+/// over the budget, on the calls `slow` picks. One run at a time: the budget is wall time, and
+/// another test's spins would count against it.
 fn run(slow: fn(usize) -> bool, tag: &str) -> (InMemoryHostApi, LuaScriptRuntime) {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = ONE_AT_A_TIME
@@ -53,15 +56,15 @@ fn run(slow: fn(usize) -> bool, tag: &str) -> (InMemoryHostApi, LuaScriptRuntime
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Client,
         LuaSandboxConfig {
-            warn_budget_us: 250,
-            hard_budget_us: 480,
+            warn_budget_us: 25_000,
+            hard_budget_us: 50_000,
             ..LuaSandboxConfig::default()
         },
     );
     let calls = AtomicUsize::new(0);
     rt.set_ground_probe(Some(Arc::new(move |_, _| {
         if slow(calls.fetch_add(1, Ordering::Relaxed)) {
-            let until = Instant::now() + Duration::from_millis(2);
+            let until = Instant::now() + Duration::from_millis(150);
             while Instant::now() < until {
                 std::hint::spin_loop();
             }

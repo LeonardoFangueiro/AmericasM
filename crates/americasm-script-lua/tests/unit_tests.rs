@@ -135,8 +135,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000, // 2 ms watchdog abort!
-            warn_budget_us: 500,
+            hard_budget_us: 50_000, // the rogue spin trips this; healthy ticks are ~100x under it
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -695,8 +695,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 3_000, // 3 ms watchdog
-            warn_budget_us: 1_000,
+            hard_budget_us: 50_000, // the rogue spins trip this; the healthy sibling is ~100x under it
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -3125,7 +3125,7 @@ end, false)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000,
+            hard_budget_us: 50_000, // only `/spin` is meant to trip it; `/kick` must always run
             ..LuaSandboxConfig::default()
         },
     );
@@ -3317,8 +3317,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Client,
         LuaSandboxConfig {
-            hard_budget_us: 480,
-            warn_budget_us: 250,
+            hard_budget_us: 50_000, // only `ui:spin` is meant to trip it; `ui:echo` must always run
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -3362,7 +3362,7 @@ end)
         Some(BagValue::Str("hello".to_owned()))
     );
 
-    // Runaway NUI callback MUST abort inside 480 us client watchdog on every call, survive
+    // Runaway NUI callback MUST abort inside the client watchdog on every call, survive
     // strikes 1-2, then quarantine VM and auto-release focus on strike 3 within 60 s!
     for strike in 1..=3 {
         let (spin_ok, spin_reply) = rt

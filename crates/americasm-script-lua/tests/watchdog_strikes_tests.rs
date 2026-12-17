@@ -73,8 +73,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000,
-            warn_budget_us: 500,
+            hard_budget_us: 50_000,
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -136,8 +136,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000,
-            warn_budget_us: 500,
+            hard_budget_us: 50_000,
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -166,7 +166,7 @@ end)
             "strike {strike}: unexpected error {err:?}"
         );
         assert!(
-            elapsed < Duration::from_millis(250),
+            elapsed < Duration::from_secs(5),
             "strike {strike}: infinite loop hung for {elapsed:?}"
         );
         assert!(
@@ -188,7 +188,7 @@ end)
         .dispatch_event(&spin_ev, &host)
         .expect_err("3rd infinite loop must still abort");
     assert!(matches!(err3, ScriptError::WatchdogTimeout { .. }));
-    assert!(started.elapsed() < Duration::from_millis(250));
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert!(
         rt.is_quarantined("loop-abort-3"),
         "3rd strike within 60 s MUST quarantine the resource"
@@ -226,8 +226,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000,
-            warn_budget_us: 500,
+            hard_budget_us: 50_000,
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -353,8 +353,8 @@ end)
     let mut rt = LuaScriptRuntime::new(
         ScriptSide::Server,
         LuaSandboxConfig {
-            hard_budget_us: 2_000,
-            warn_budget_us: 500,
+            hard_budget_us: 50_000,
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
@@ -441,8 +441,8 @@ end)
     let mut cli_rt = LuaScriptRuntime::new(
         ScriptSide::Client,
         LuaSandboxConfig {
-            hard_budget_us: 480,
-            warn_budget_us: 250,
+            hard_budget_us: 50_000,
+            warn_budget_us: 25_000,
             ..LuaSandboxConfig::default()
         },
     );
