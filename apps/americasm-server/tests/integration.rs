@@ -4004,9 +4004,17 @@ end)
     .unwrap();
 
     // Boot 1: SQLite WAL auto-imports legacy JSON stores + runs Lua DB isolation tests.
+    // The startup handlers make eight SQLite calls each. Their I/O is credited, but the rest runs
+    // against the Lua watchdog's wall clock, and the 2 ms default trips whenever a busy CI runner
+    // preempts the thread mid-handler; the start is then rolled back. This test is about import
+    // and isolation, not the watchdog, so give it the room other server tests use.
     let mut cfg = ServerConfig {
         bind: "127.0.0.1:0".to_owned(),
         db_path: Some(db_path.clone()),
+        lua_sandbox: americasm_script_lua::sandbox::LuaSandboxConfig {
+            hard_budget_us: 200_000,
+            ..americasm_script_lua::sandbox::LuaSandboxConfig::default()
+        },
         characters_path: Some(legacy_chars_path.clone()),
         economy_path: Some(legacy_econ_path.clone()),
         bans_path: Some(legacy_bans_path.clone()),
