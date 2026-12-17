@@ -3,7 +3,7 @@
     "events": 26,
     "functions": 263,
     "natives": 2116,
-    "resources": 45
+    "resources": 46
   },
   "events": [
     {
@@ -45517,6 +45517,40 @@
         }
       ],
       "version": "2.0.0"
+    },
+    {
+      "client": [
+        {
+          "description": "The pasteable forms of a position: { vector3, vector4, heading, json }.",
+          "name": "FormatCoords",
+          "params": [
+            "x: number",
+            "y: number",
+            "z: number",
+            "heading?: number"
+          ],
+          "returns": "table"
+        },
+        {
+          "description": "True while /devhud is showing.",
+          "name": "IsHudOn",
+          "params": [],
+          "returns": "boolean"
+        }
+      ],
+      "description": "Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights).",
+      "resource": "americasm-devtools",
+      "server": [
+        {
+          "description": "True when the player has the ACE devtools (or is the server console).",
+          "name": "IsAllowed",
+          "params": [
+            "src: integer"
+          ],
+          "returns": "boolean"
+        }
+      ],
+      "version": "1.0.0"
     },
     {
       "client": [

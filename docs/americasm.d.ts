@@ -257,6 +257,16 @@ interface AmericasmExports_americasm_death_respawn {
   SetRpDownedEnabled(enabled: boolean): boolean;
 }
 
+/** Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights). (v1.0.0) */
+interface AmericasmExports_americasm_devtools {
+  /** The pasteable forms of a position: { vector3, vector4, heading, json }. */
+  FormatCoords(x: number, y: number, z: number, heading?: number): Record<string, any>;
+  /** True when the player has the ACE devtools (or is the server console). */
+  IsAllowed(src: number): boolean;
+  /** True while /devhud is showing. */
+  IsHudOn(): boolean;
+}
+
 /** Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM lib.target zones, transfer logs) (v2.0.0) */
 interface AmericasmExports_americasm_economy {
   /** Credits a positive integer amount to a player's account. */
@@ -1046,6 +1056,7 @@ interface AmericasmExportsTable {
   "americasm-compat-fivem": AmericasmExports_americasm_compat_fivem;
   "americasm-compat-framework": AmericasmExports_americasm_compat_framework;
   "americasm-death-respawn": AmericasmExports_americasm_death_respawn;
+  "americasm-devtools": AmericasmExports_americasm_devtools;
   "americasm-economy": AmericasmExports_americasm_economy;
   "americasm-emotes": AmericasmExports_americasm_emotes;
   "americasm-freeroam-template": AmericasmExports_americasm_freeroam_template;

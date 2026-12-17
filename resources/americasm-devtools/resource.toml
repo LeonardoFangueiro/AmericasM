@@ -1,0 +1,23 @@
+[resource]
+api_version = 2
+name = "americasm-devtools"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights)."
+dependencies = ["americasm-lib"]
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
+
+[scripts]
+server = ["server/main.lua"]
+client = ["client/main.lua"]
+
+[exports]
+server = [
+    { name = "IsAllowed", params = ["src: integer"], returns = "boolean", description = "True when the player has the ACE devtools (or is the server console)." },
+]
+client = [
+    { name = "FormatCoords", params = ["x: number", "y: number", "z: number", "heading?: number"], returns = "table", description = "The pasteable forms of a position: { vector3, vector4, heading, json }." },
+    { name = "IsHudOn", params = [], returns = "boolean", description = "True while /devhud is showing." },
+]

@@ -160,6 +160,11 @@ lib = {}
 ---@field SetEnabled fun(enabled: boolean): boolean Enables or disables the death/respawn add-on.
 ---@field SetRpDownedEnabled fun(enabled: boolean): boolean Toggles RP downed state vs instant hospital respawn.
 
+---@class AmericasmExports_americasm_devtools
+---@field FormatCoords fun(x: number, y: number, z: number, heading?: number): table The pasteable forms of a position: { vector3, vector4, heading, json }.
+---@field IsAllowed fun(src: integer): boolean True when the player has the ACE devtools (or is the server console).
+---@field IsHudOn fun(): boolean True while /devhud is showing.
+
 ---@class AmericasmExports_americasm_economy
 ---@field AddMoney fun(src: integer, account: string, amount: integer): table Credits a positive integer amount to a player's account.
 ---@field GetActivePlayerCount fun(): integer Returns count of tracked active economy players.
@@ -556,6 +561,7 @@ lib = {}
 ---@field ["americasm-compat-fivem"] AmericasmExports_americasm_compat_fivem
 ---@field ["americasm-compat-framework"] AmericasmExports_americasm_compat_framework
 ---@field ["americasm-death-respawn"] AmericasmExports_americasm_death_respawn
+---@field ["americasm-devtools"] AmericasmExports_americasm_devtools
 ---@field ["americasm-economy"] AmericasmExports_americasm_economy
 ---@field ["americasm-emotes"] AmericasmExports_americasm_emotes
 ---@field ["americasm-freeroam-template"] AmericasmExports_americasm_freeroam_template

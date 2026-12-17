@@ -3538,6 +3538,23 @@ Server-authoritative death handling: hospital respawn for any game mode, plus an
 | `exports["americasm-death-respawn"].GetRecoveryGeneration` | `()` | `integer` | Returns the latest authoritative recovery generation received by the client. |
 | `exports["americasm-death-respawn"].GetLastHospital` | `()` | `table?` | Returns the most recent hospital respawn location. |
 
+### `americasm-devtools` (`v1.0.0`)
+
+Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights).
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-devtools"].IsAllowed` | `(src: integer)` | `boolean` | True when the player has the ACE devtools (or is the server console). |
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-devtools"].FormatCoords` | `(x: number, y: number, z: number, heading?: number)` | `table` | The pasteable forms of a position: { vector3, vector4, heading, json }. |
+| `exports["americasm-devtools"].IsHudOn` | `()` | `boolean` | True while /devhud is showing. |
+
 ### `americasm-economy` (`v2.0.0`)
 
 Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM lib.target zones, transfer logs)
