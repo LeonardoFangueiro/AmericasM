@@ -2392,13 +2392,32 @@ fn soak_wan_5pct_loss_jitter_and_reordering() {
     // Phase 2: Sustained 7s WAN chaos soak (~140 server ticks @ 50 Hz -> exceeds both
     // PLAYER_MODEL_REFRESH_DIVISOR=90 and VEHICLE_MODEL_REFRESH_DIVISOR=60 so any dropped
     // initial `first_sync` model packet MUST recover via periodic refresh!).
+    //
+    // A vehicle model reaches an observer in the first record and then once per 2 s refresh, each
+    // in a datagram the proxy drops with 5% probability. Within 7 s a car has only 3-4 such
+    // chances per observer, so with 16 x 4 (observer, car) pairs about 1 run in 125 would lose
+    // every chance for one pair (measured: 0.8% expected, 0.4-0.6% seen). The soak therefore
+    // keeps running, bounded and still under the same chaos, until every client holds every
+    // model: at least 3 more refresh periods (>= 6 chances per pair) before the assert fails.
     let soak_start = Instant::now();
     let soak_duration = Duration::from_millis(7_000);
+    let model_recovery_deadline = Duration::from_millis(13_000);
+    let models_converged = |clients: &[ClientTransport]| {
+        clients.iter().all(|c| {
+            (0..WAN_VEHICLES).all(|v| {
+                c.vehicles()
+                    .values()
+                    .any(|veh| veh.model == 0x56c8_a500 + v as u64)
+            })
+        })
+    };
     let mut last_send = Instant::now() - Duration::from_millis(25);
     let mut tick_idx: u32 = 0;
     let mut bags_pushed: usize = 0;
 
-    while soak_start.elapsed() < soak_duration {
+    while soak_start.elapsed() < soak_duration
+        || (!models_converged(&clients) && soak_start.elapsed() < model_recovery_deadline)
+    {
         let now = Instant::now();
         if now.duration_since(last_send) >= Duration::from_millis(25) {
             last_send = now;
