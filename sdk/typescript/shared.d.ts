@@ -286,6 +286,34 @@ declare function GetConvarInt(this: void, name: string, defaultValue: number): n
 declare function GetResourceKvpString(this: void, key: string): string | undefined;
 
 /**
+ * Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpString(this: void, resource: string, key: string): string | undefined;
+
+/**
+ * Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpInt(this: void, resource: string, key: string): number;
+
+/**
+ * Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpFloat(this: void, resource: string, key: string): number;
+
+/**
+ * Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param prefix - Only keys that start with this.
+ */
+declare function StartFindExternalKvp(this: void, resource: string, prefix?: string): number;
+
+/**
  * Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
  * @param key - KVP key (1..=128 bytes, no NUL).
  */

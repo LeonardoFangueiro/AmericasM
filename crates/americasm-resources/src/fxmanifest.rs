@@ -1327,6 +1327,10 @@ pub fn convert_fxmanifest(
     manifest.nui.loadscreen_manual_shutdown = fx
         .last_value(&["loadscreen_manual_shutdown"])
         .is_some_and(|v| v.eq_ignore_ascii_case("yes") || v == "true");
+    // Opt-in: other resources may read this resource's KVP (read-only).
+    manifest.capabilities.kvp_shared = fx
+        .last_value(&["kvp_shared"])
+        .is_some_and(|v| v.eq_ignore_ascii_case("yes") || v == "true");
     let mut files = expand_entries(&files_raw, &mut walk_cache, root_dir, &mut notes)?;
     let script_set: Vec<String> = manifest
         .scripts
@@ -1491,6 +1495,7 @@ pub fn convert_fxmanifest(
         "ui_page",
         "loadscreen",
         "loadscreen_manual_shutdown",
+        "kvp_shared",
         "loadscreen_cursor",
         "data_file",
         "dependency",
@@ -1630,6 +1635,7 @@ pub fn render_resource_toml(
         ("ace_mutate", c.ace_mutate),
         ("audio", c.audio),
         ("ped_damage", c.ped_damage),
+        ("kvp_shared", c.kvp_shared),
     ] {
         out.push_str(&format!("{key} = {on}\n"));
     }

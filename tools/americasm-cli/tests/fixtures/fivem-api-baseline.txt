@@ -59,6 +59,9 @@ GetEntityScript
 GetEntitySpeed
 GetEntityType
 GetEntityVelocity
+GetExternalKvpFloat
+GetExternalKvpInt
+GetExternalKvpString
 GetGameName
 GetGamePool
 GetGameTimer
@@ -211,6 +214,7 @@ SetVehicleFuelLevel
 SetVehicleGearRatio
 SetVehicleHighGear
 ShutdownLoadingScreenNui
+StartFindExternalKvp
 StartFindKvp
 StartResource
 StateBagHasKey

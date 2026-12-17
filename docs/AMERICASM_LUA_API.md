@@ -1754,6 +1754,58 @@ Reads a persistent string KVP value owned strictly by the calling resource, or n
 local theme = GetResourceKvpString('ui:theme')
 ```
 
+### `GetExternalKvpString(resource: string, key: string) -> string|nil` (`shared`)
+
+Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local theme = GetExternalKvpString('other-res', 'ui:theme')
+```
+
+### `GetExternalKvpInt(resource: string, key: string) -> integer` (`shared`)
+
+Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local n = GetExternalKvpInt('other-res', 'score')
+```
+
+### `GetExternalKvpFloat(resource: string, key: string) -> number` (`shared`)
+
+Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local r = GetExternalKvpFloat('other-res', 'ratio')
+```
+
+### `StartFindExternalKvp(resource: string, prefix: string?) -> integer` (`shared`)
+
+Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `prefix` | `string?` | Only keys that start with this. |
+
+```lua
+local h = StartFindExternalKvp('other-res', 'user:')
+```
+
 ### `GetResourceKvpInt(key: string) -> integer` (`shared`)
 
 Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
@@ -3517,6 +3569,17 @@ Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citiz
 | `exports["americasm-compat-fivem"].DrawnMarkerCount` | `()` | `integer` | Number of markers DrawMarker is currently showing for this resource. |
 | `exports["americasm-compat-fivem"].SafeExport` | `(resourceName: string, exportName: string, ...: any)` | `boolean, any` | Invokes another resource's client export inside pcall and returns (ok, resultOrError). |
 | `exports["americasm-compat-fivem"].SelfTest` | `()` | `table` | Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }. |
+| `exports["americasm-compat-fivem"].FindFirstPed` | `()` | `integer, integer` | Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none. |
+| `exports["americasm-compat-fivem"].FindNextPed` | `(finder: integer)` | `boolean, integer` | Next ped of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindPed` | `(finder: integer)` | `nil` | Closes a ped walk. |
+| `exports["americasm-compat-fivem"].FindFirstVehicle` | `()` | `integer, integer` | Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0). |
+| `exports["americasm-compat-fivem"].FindNextVehicle` | `(finder: integer)` | `boolean, integer` | Next vehicle of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindVehicle` | `(finder: integer)` | `nil` | Closes a vehicle walk. |
+| `exports["americasm-compat-fivem"].FindFirstObject` | `()` | `integer, integer` | Starts a walk over known objects; none are known to client scripts yet, so (-1, 0). |
+| `exports["americasm-compat-fivem"].EndFindObject` | `(finder: integer)` | `nil` | Closes an object walk. |
+| `exports["americasm-compat-fivem"].FindWalk` | `(kind: string)` | `table` | Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests). |
+| `exports["americasm-compat-fivem"].OpenFinderCount` | `()` | `integer` | Number of entity walks still open (for tests). |
+| `exports["americasm-compat-fivem"].GetCurrentGameName` | `()` | `string` | Always "gta5". |
 
 ### `americasm-compat-framework` (`v1.0.0`)
 

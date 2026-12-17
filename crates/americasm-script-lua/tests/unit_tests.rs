@@ -5024,6 +5024,56 @@ fn watchdog_meters_every_thread_after_coroutines_are_created() {
 }
 
 #[test]
+fn lua_external_kvp_reads_only_from_resources_that_opted_in() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    let src = r#"
+SetResourceKvp("k", "v")
+SetResourceKvpInt("n", 7)
+SetResourceKvpFloat("f", 1.5)
+"#;
+    let (d_open, mut open_b) = make_resource("xkvp_open", "kvp-open", src);
+    open_b.manifest.capabilities.kvp_shared = true;
+    let (d_priv, priv_b) = make_resource("xkvp_priv", "kvp-priv", src);
+    let (d_r, reader) = make_resource(
+        "xkvp_reader",
+        "kvp-reader",
+        r#"
+GlobalState.x_open = GetExternalKvpString("kvp-open", "k")
+GlobalState.x_open_int = GetExternalKvpInt("kvp-open", "n")
+GlobalState.x_open_float = GetExternalKvpFloat("kvp-open", "f")
+GlobalState.x_priv_nil = (GetExternalKvpString("kvp-priv", "k") == nil)
+GlobalState.x_priv_int = GetExternalKvpInt("kvp-priv", "n")
+local h = StartFindExternalKvp("kvp-open", "")
+local keys = {}
+while true do local k = FindKvp(h); if k == nil then break end; keys[#keys + 1] = k end
+EndFindKvp(h)
+GlobalState.x_open_keys = #keys
+local hp = StartFindExternalKvp("kvp-priv", "")
+GlobalState.x_priv_keys = (FindKvp(hp) == nil)
+EndFindKvp(hp)
+SetResourceKvp("mine", "1")
+GlobalState.x_still_isolated = (GetResourceKvpString("k") == nil)
+"#,
+    );
+    rt.load_resource(&open_b, &host).unwrap();
+    rt.load_resource(&priv_b, &host).unwrap();
+    rt.load_resource(&reader, &host).unwrap();
+    let g = |k: &str| host.get_state_bag(BagTarget::Global, k);
+    assert_eq!(g("x_open"), Some(BagValue::Str("v".to_owned())));
+    assert_eq!(g("x_open_int"), Some(BagValue::Int(7)));
+    assert_eq!(g("x_open_float"), Some(BagValue::Float(1.5)));
+    assert_eq!(g("x_priv_nil"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_priv_int"), Some(BagValue::Int(0)));
+    assert_eq!(g("x_open_keys"), Some(BagValue::Int(3)));
+    assert_eq!(g("x_priv_keys"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_still_isolated"), Some(BagValue::Bool(true)));
+    for d in [d_open, d_priv, d_r] {
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
 fn lua_v3_kvp_isolation_find_handle_cap_and_server_info_convar() {
     let host = InMemoryHostApi::new();
     let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());

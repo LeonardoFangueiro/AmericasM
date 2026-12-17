@@ -604,6 +604,13 @@ impl BridgeState {
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))
     }
 
+    /// True when `owner` opted in to other resources reading its KVP (`kvp_shared`).
+    fn kvp_shared(&self, owner: &str) -> bool {
+        self.resource_caps
+            .get(owner)
+            .is_some_and(|(_, caps)| caps.kvp_shared)
+    }
+
     fn alloc_rpc_req_id(&mut self) -> u32 {
         let id = self.next_rpc_req_id.max(1);
         self.next_rpc_req_id = id.wrapping_add(1).max(1);
@@ -4260,6 +4267,85 @@ impl LuaScriptRuntime {
                         .lock_recover()
                         .kvp_find_handles
                         .end_find(&res, handle))
+                })?,
+            )?;
+        }
+
+        // `GetExternalKvp*` / `StartFindExternalKvp`: read-only look at another resource's KVP,
+        // only when that resource set `kvp_shared`; otherwise it looks unset (nil / 0).
+        {
+            let bridge = self.bridge.clone();
+            let wd = Arc::clone(watchdog);
+            let read_external = move |owner: &str, key: &str| -> mlua::Result<Option<crate::KvpValue>> {
+                wd.check_budget()?;
+                let kvp = {
+                    let br = bridge.lock_recover();
+                    if !br.kvp_shared(owner) {
+                        return Ok(None);
+                    }
+                    br.kvp_bridge.clone()
+                };
+                let val = {
+                    let _io = crate::sandbox::pause_watchdog_for_io();
+                    kvp.get_kvp(owner, key)
+                }
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                wd.check_budget()?;
+                Ok(val)
+            };
+            let r1 = read_external.clone();
+            globals.set(
+                "GetExternalKvpString",
+                lua.create_function(move |_, (owner, key): (String, String)| {
+                    Ok(r1(&owner, &key)?.map(|v| v.as_string()))
+                })?,
+            )?;
+            let r2 = read_external.clone();
+            globals.set(
+                "GetExternalKvpInt",
+                lua.create_function(move |_, (owner, key): (String, String)| {
+                    Ok(r2(&owner, &key)?.map_or(0_i64, |v| v.as_int()))
+                })?,
+            )?;
+            let r3 = read_external;
+            globals.set(
+                "GetExternalKvpFloat",
+                lua.create_function(move |_, (owner, key): (String, String)| {
+                    Ok(r3(&owner, &key)?.map_or(0.0_f64, |v| v.as_float()))
+                })?,
+            )?;
+        }
+        {
+            let res = Arc::clone(&res_arc);
+            let bridge = self.bridge.clone();
+            let wd = Arc::clone(watchdog);
+            globals.set(
+                "StartFindExternalKvp",
+                lua.create_function(move |_, (owner, prefix): (String, Option<String>)| {
+                    wd.check_budget()?;
+                    let pref = prefix.unwrap_or_default();
+                    let kvp = {
+                        let br = bridge.lock_recover();
+                        if !br.kvp_shared(&owner) {
+                            None
+                        } else {
+                            Some(br.kvp_bridge.clone())
+                        }
+                    };
+                    let keys = match kvp {
+                        None => Vec::new(),
+                        Some(kvp) => {
+                            let _io = crate::sandbox::pause_watchdog_for_io();
+                            kvp.list_kvp_keys(&owner, &pref)
+                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?
+                        }
+                    };
+                    wd.check_budget()?;
+                    bridge
+                        .lock_recover()
+                        .kvp_find_handles
+                        .start_find(&res, keys)
+                        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))
                 })?,
             )?;
         }

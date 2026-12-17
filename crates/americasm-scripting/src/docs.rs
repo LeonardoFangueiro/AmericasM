@@ -1303,6 +1303,86 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "local theme = GetResourceKvpString('ui:theme')",
     },
     ApiDocEntry {
+        name: "GetExternalKvpString",
+        category: "KVP",
+        side: "shared",
+        summary: "Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Name of the resource that owns the value.",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "KVP key (1..=128 bytes, no NUL).",
+            },
+        ],
+        returns: "string|nil",
+        example: "local theme = GetExternalKvpString('other-res', 'ui:theme')",
+    },
+    ApiDocEntry {
+        name: "GetExternalKvpInt",
+        category: "KVP",
+        side: "shared",
+        summary: "Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Name of the resource that owns the value.",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "KVP key (1..=128 bytes, no NUL).",
+            },
+        ],
+        returns: "integer",
+        example: "local n = GetExternalKvpInt('other-res', 'score')",
+    },
+    ApiDocEntry {
+        name: "GetExternalKvpFloat",
+        category: "KVP",
+        side: "shared",
+        summary: "Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Name of the resource that owns the value.",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "KVP key (1..=128 bytes, no NUL).",
+            },
+        ],
+        returns: "number",
+        example: "local r = GetExternalKvpFloat('other-res', 'ratio')",
+    },
+    ApiDocEntry {
+        name: "StartFindExternalKvp",
+        category: "KVP",
+        side: "shared",
+        summary: "Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Name of the resource that owns the value.",
+            },
+            ApiParamDoc {
+                name: "prefix",
+                lua_type: "string?",
+                description: "Only keys that start with this.",
+            },
+        ],
+        returns: "integer",
+        example: "local h = StartFindExternalKvp('other-res', 'user:')",
+    },
+    ApiDocEntry {
         name: "GetResourceKvpInt",
         category: "KVP",
         side: "shared",

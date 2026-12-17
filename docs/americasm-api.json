@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 26,
-    "functions": 267,
+    "functions": 271,
     "natives": 2116,
     "resources": 46
   },
@@ -1872,6 +1872,86 @@
       "returns": "string|nil",
       "side": "shared",
       "summary": "Reads a persistent string KVP value owned strictly by the calling resource, or nil if unset."
+    },
+    {
+      "category": "KVP",
+      "example": "local theme = GetExternalKvpString('other-res', 'ui:theme')",
+      "name": "GetExternalKvpString",
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "returns": "string|nil",
+      "side": "shared",
+      "summary": "Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil)."
+    },
+    {
+      "category": "KVP",
+      "example": "local n = GetExternalKvpInt('other-res', 'score')",
+      "name": "GetExternalKvpInt",
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`."
+    },
+    {
+      "category": "KVP",
+      "example": "local r = GetExternalKvpFloat('other-res', 'ratio')",
+      "name": "GetExternalKvpFloat",
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "returns": "number",
+      "side": "shared",
+      "summary": "Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`."
+    },
+    {
+      "category": "KVP",
+      "example": "local h = StartFindExternalKvp('other-res', 'user:')",
+      "name": "StartFindExternalKvp",
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "type": "string"
+        },
+        {
+          "description": "Only keys that start with this.",
+          "name": "prefix",
+          "type": "string?"
+        }
+      ],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`."
     },
     {
       "category": "KVP",
@@ -45109,6 +45189,84 @@
           "name": "SelfTest",
           "params": [],
           "returns": "table"
+        },
+        {
+          "description": "Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none.",
+          "name": "FindFirstPed",
+          "params": [],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Next ped of the walk, or (false, 0) at the end.",
+          "name": "FindNextPed",
+          "params": [
+            "finder: integer"
+          ],
+          "returns": "boolean, integer"
+        },
+        {
+          "description": "Closes a ped walk.",
+          "name": "EndFindPed",
+          "params": [
+            "finder: integer"
+          ],
+          "returns": "nil"
+        },
+        {
+          "description": "Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0).",
+          "name": "FindFirstVehicle",
+          "params": [],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Next vehicle of the walk, or (false, 0) at the end.",
+          "name": "FindNextVehicle",
+          "params": [
+            "finder: integer"
+          ],
+          "returns": "boolean, integer"
+        },
+        {
+          "description": "Closes a vehicle walk.",
+          "name": "EndFindVehicle",
+          "params": [
+            "finder: integer"
+          ],
+          "returns": "nil"
+        },
+        {
+          "description": "Starts a walk over known objects; none are known to client scripts yet, so (-1, 0).",
+          "name": "FindFirstObject",
+          "params": [],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Closes an object walk.",
+          "name": "EndFindObject",
+          "params": [
+            "finder: integer"
+          ],
+          "returns": "nil"
+        },
+        {
+          "description": "Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests).",
+          "name": "FindWalk",
+          "params": [
+            "kind: string"
+          ],
+          "returns": "table"
+        },
+        {
+          "description": "Number of entity walks still open (for tests).",
+          "name": "OpenFinderCount",
+          "params": [],
+          "returns": "integer"
+        },
+        {
+          "description": "Always \"gta5\".",
+          "name": "GetCurrentGameName",
+          "params": [],
+          "returns": "string"
         }
       ],
       "description": "Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically.",

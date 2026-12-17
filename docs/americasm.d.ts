@@ -145,8 +145,28 @@ interface AmericasmExports_americasm_compat_fivem {
   DrawMarker(markerType: number, x: number, y: number, z: number, ...args: any[]): void;
   /** Number of markers DrawMarker is currently showing for this resource. */
   DrawnMarkerCount(): number;
+  /** Closes an object walk. */
+  EndFindObject(finder: number): void;
+  /** Closes a ped walk. */
+  EndFindPed(finder: number): void;
+  /** Closes a vehicle walk. */
+  EndFindVehicle(finder: number): void;
   /** The declared vehicle with this model name, or nil. */
   FindDataVehicle(model: string): Record<string, any> | null;
+  /** Starts a walk over known objects; none are known to client scripts yet, so (-1, 0). */
+  FindFirstObject(): [number, number];
+  /** Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none. */
+  FindFirstPed(): [number, number];
+  /** Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0). */
+  FindFirstVehicle(): [number, number];
+  /** Next ped of the walk, or (false, 0) at the end. */
+  FindNextPed(finder: number): [boolean, number];
+  /** Next vehicle of the walk, or (false, 0) at the end. */
+  FindNextVehicle(finder: number): [boolean, number];
+  /** Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests). */
+  FindWalk(kind: string): Record<string, any>;
+  /** Always "gta5". */
+  GetCurrentGameName(): string;
   /** Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model. */
   GetDataVehicles(): Record<string, any>[];
   /** FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty. */
@@ -173,6 +193,8 @@ interface AmericasmExports_americasm_compat_fivem {
   IsPlayerDead(playerId?: number): boolean;
   /** Registers a playerConnecting handler with normalized deferrals (defer/update/done). */
   OnPlayerConnecting(handler: (...args: any[]) => any): boolean;
+  /** Number of entity walks still open (for tests). */
+  OpenFinderCount(): number;
   /** Records the vehicles a converted resource's vehicles.meta declares (called by its generated americasm_data_files.lua). */
   RegisterDataVehicles(resource: string, vehicles: Record<string, any>[]): number;
   /** Invokes another resource's export inside pcall and returns (ok, resultOrError). */
@@ -1623,6 +1645,34 @@ declare function SetMapName(name: string): void;
  * @param key KVP key (1..=128 bytes, no NUL).
  */
 declare function GetResourceKvpString(key: string): string | null;
+
+/**
+ * [shared] Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpString(resource: string, key: string): string | null;
+
+/**
+ * [shared] Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpInt(resource: string, key: string): number;
+
+/**
+ * [shared] Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpFloat(resource: string, key: string): number;
+
+/**
+ * [shared] Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param prefix Only keys that start with this.
+ */
+declare function StartFindExternalKvp(resource: string, prefix?: string): number;
 
 /**
  * [shared] Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).

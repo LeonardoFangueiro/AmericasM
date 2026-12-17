@@ -104,7 +104,17 @@ lib = {}
 ---@field DoesPlayerExist fun(src: integer): boolean True while the player is connected.
 ---@field DrawMarker fun(markerType: integer, x: number, y: number, z: number, ...: any): nil FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn.
 ---@field DrawnMarkerCount fun(): integer Number of markers DrawMarker is currently showing for this resource.
+---@field EndFindObject fun(finder: integer): nil Closes an object walk.
+---@field EndFindPed fun(finder: integer): nil Closes a ped walk.
+---@field EndFindVehicle fun(finder: integer): nil Closes a vehicle walk.
 ---@field FindDataVehicle fun(model: string): table? The declared vehicle with this model name, or nil.
+---@field FindFirstObject fun(): integer, integer Starts a walk over known objects; none are known to client scripts yet, so (-1, 0).
+---@field FindFirstPed fun(): integer, integer Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none.
+---@field FindFirstVehicle fun(): integer, integer Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0).
+---@field FindNextPed fun(finder: integer): boolean, integer Next ped of the walk, or (false, 0) at the end.
+---@field FindNextVehicle fun(finder: integer): boolean, integer Next vehicle of the walk, or (false, 0) at the end.
+---@field FindWalk fun(kind: string): table Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests).
+---@field GetCurrentGameName fun(): string Always "gta5".
 ---@field GetDataVehicles fun(): table[] Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model.
 ---@field GetGamePool fun(name: string): integer[] FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.
 ---@field GetPlayerIdentifier fun(src: integer): string? Returns the verified Ed25519 cta:<hex> identity for a connected player.
@@ -118,6 +128,7 @@ lib = {}
 ---@field IsPedDeadOrDying fun(ped: integer, checkMelee?: boolean): boolean Returns true if the specified ped handle is dead or dying.
 ---@field IsPlayerDead fun(playerId?: integer): boolean Returns true if the specified player (-1 or omitted for local player) is dead.
 ---@field OnPlayerConnecting fun(handler: function): boolean Registers a playerConnecting handler with normalized deferrals (defer/update/done).
+---@field OpenFinderCount fun(): integer Number of entity walks still open (for tests).
 ---@field RegisterDataVehicles fun(resource: string, vehicles: table[]): integer Records the vehicles a converted resource's vehicles.meta declares (called by its generated americasm_data_files.lua).
 ---@field SafeExport fun(resourceName: string, exportName: string, ...: any): boolean, any Invokes another resource's export inside pcall and returns (ok, resultOrError).
 ---@field SelfTest fun(): table Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }.
@@ -1044,6 +1055,30 @@ function SetMapName(name) end
 ---@param key string KVP key (1..=128 bytes, no NUL).
 ---@return string|nil
 function GetResourceKvpString(key) end
+
+--- [shared] Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return string|nil
+function GetExternalKvpString(resource, key) end
+
+--- [shared] Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return integer
+function GetExternalKvpInt(resource, key) end
+
+--- [shared] Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return number
+function GetExternalKvpFloat(resource, key) end
+
+--- [shared] Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param prefix string? Only keys that start with this.
+---@return integer
+function StartFindExternalKvp(resource, prefix) end
 
 --- [shared] Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
 ---@param key string KVP key (1..=128 bytes, no NUL).
