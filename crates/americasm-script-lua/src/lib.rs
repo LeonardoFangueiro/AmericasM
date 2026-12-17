@@ -31,6 +31,7 @@ mod draw_lua;
 pub mod language_tag;
 pub mod sandbox;
 mod dui_lua;
+mod func_ref;
 mod settings_tab_lua;
 mod world_env_lua;
 
@@ -1336,6 +1337,8 @@ struct ResourceVm {
     /// the Lua state it uses.
     assemblies: Option<Box<dyn std::any::Any + Send>>,
     name: String,
+    /// Sends and receives functions across resources.
+    refs: func_ref::FuncRefScope,
     lua: Lua,
     watchdog: Arc<WatchdogState>,
     regs: Arc<Mutex<LocalReg>>,
@@ -1444,7 +1447,7 @@ impl ResourceVm {
         };
         let mut lua_args = MultiValue::new();
         for a in args {
-            let lv = script_to_lua_value(&self.lua, a).map_err(|e| ScriptError::Runtime {
+            let lv = self.refs.to_lua(&self.lua, a).map_err(|e| ScriptError::Runtime {
                 resource: self.name.clone(),
                 message: e.to_string(),
             })?;
@@ -1467,7 +1470,10 @@ impl ResourceVm {
             message: format!("export '{}:{export_name}' failed: {message}", self.name),
         };
         match res {
-            Ok(v) => lua_to_script_value(v, 0).map_err(|e| failed(e.to_string())),
+            Ok(v) => self
+                .refs
+                .to_script(&self.lua, v)
+                .map_err(|e| failed(e.to_string())),
             Err(_e) if tripped => Err(ScriptError::WatchdogTimeout {
                 resource: self.name.clone(),
                 elapsed_us: elapsed,
@@ -1510,6 +1516,8 @@ pub struct LuaScriptRuntime {
     quarantined: Mutex<HashMap<String, ResourceMetrics>>,
     bridge: Arc<Mutex<BridgeState>>,
     export_call_depth: Arc<AtomicUsize>,
+    /// Functions passed between this runtime's resources.
+    func_refs: func_ref::SharedFuncRefs,
     scratch_vms: Vec<Arc<Mutex<ResourceVm>>>,
     /// While set, an event dispatch reaches only this resource (see `settings_changed`).
     event_target: Option<String>,
@@ -1534,6 +1542,7 @@ impl LuaScriptRuntime {
             quarantined: Mutex::new(HashMap::new()),
             bridge: Arc::new(Mutex::new(BridgeState::default())),
             export_call_depth: Arc::new(AtomicUsize::new(0)),
+            func_refs: Arc::default(),
             scratch_vms: Vec::new(),
             event_target: None,
             typed_events: TypedEventRegistry::new(),
@@ -1541,6 +1550,37 @@ impl LuaScriptRuntime {
             draw: Arc::default(),
             watchdog_clock: Arc::new(Instant::now),
         }
+    }
+
+    fn ref_scope(
+        &self,
+        resource: &str,
+        watchdog: &Arc<WatchdogState>,
+        regs: &Arc<Mutex<LocalReg>>,
+    ) -> func_ref::FuncRefScope {
+        func_ref::FuncRefScope {
+            refs: Arc::clone(&self.func_refs),
+            resource: Arc::from(resource),
+            watchdog: Arc::clone(watchdog),
+            regs: Arc::clone(regs),
+            depth: Arc::clone(&self.export_call_depth),
+        }
+    }
+
+    /// Runs a full garbage collection in every resource's VM (frees what scripts dropped,
+    /// including proxies of functions from other resources).
+    pub fn collect_garbage(&self) {
+        let vms: Vec<_> = self.vms.lock_recover().values().cloned().collect();
+        for vm in vms {
+            let vm = vm.lock().expect("vm lock");
+            let _ = vm.lua.gc_collect();
+            let _ = vm.lua.gc_collect();
+        }
+    }
+
+    /// Function references alive in this runtime (all resources).
+    pub fn function_ref_count(&self) -> usize {
+        self.func_refs.lock_recover().len()
     }
 
     /// Overrides the monotonic clock used by the rolling single-call watchdog strike window
@@ -1750,6 +1790,7 @@ impl LuaScriptRuntime {
     ) {
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
         let final_metrics = removed
             .map(|arc| {
                 let mut vm = arc.lock().expect("vm lock");
@@ -1836,6 +1877,7 @@ impl LuaScriptRuntime {
         self.typed_events.unregister_resource(name);
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
         if let Some(vm_arc) = removed {
             let mut vm = vm_arc.lock().expect("vm lock");
             // The resource's assemblies stop before its Lua state goes.
@@ -3560,18 +3602,20 @@ impl LuaScriptRuntime {
         {
             let res = resource_name.to_owned();
             let bridge = self.bridge.clone();
+            let scope = self.ref_scope(resource_name, watchdog, &local_handlers);
             globals.set(
                 "TriggerEvent",
-                lua.create_function(move |_, (name, args): (String, MultiValue)| {
+                lua.create_function(move |lua, (name, args): (String, MultiValue)| {
                     // Backend answers and socket events only ever come from the server itself.
                     if name == EVENT_HTTP_RESPONSE || name.starts_with("onWebSocket") {
                         return Err(mlua::Error::RuntimeError(format!(
                             "cannot TriggerEvent '{name}': it is raised by the server only"
                         )));
                     }
+                    // Local events stay in this process: functions may go along.
                     let mut svs = Vec::with_capacity(args.len());
                     for a in args {
-                        svs.push(lua_to_script_value(a, 0)?);
+                        svs.push(scope.to_script(lua, a)?);
                     }
                     let mut br = bridge.lock_recover();
                     br.queue_event(OutboundEvent::Local {
@@ -7524,6 +7568,7 @@ impl LuaScriptRuntime {
             let regs_for_self_export = local_handlers;
             let caller_wd = Arc::clone(watchdog);
             let export_depth = Arc::clone(&self.export_call_depth);
+            let scope_outer = self.ref_scope(resource_name, watchdog, &regs_for_self_export);
 
             let exports_tbl = lua.create_table()?;
             let exports_mt = lua.create_table()?;
@@ -7551,6 +7596,7 @@ impl LuaScriptRuntime {
                     let self_regs_inner = regs_for_self_export.clone();
                     let wd_outer = Arc::clone(&caller_wd);
                     let depth_outer = Arc::clone(&export_depth);
+                    let scope_mid = scope_outer.clone();
                     proxy_mt.set(
                         "__index",
                         lua.create_function(move |lua, (proxy_tbl, export_name): (Table, String)| {
@@ -7560,6 +7606,7 @@ impl LuaScriptRuntime {
                             let self_regs = self_regs_inner.clone();
                             let wd_call = Arc::clone(&wd_outer);
                             let depth_call = Arc::clone(&depth_outer);
+                            let scope = scope_mid.clone();
                             let proxy_ptr = proxy_tbl.to_pointer() as usize;
                             lua.create_function(move |lua, args: MultiValue| {
                                 wd_call.check_budget()?;
@@ -7573,7 +7620,7 @@ impl LuaScriptRuntime {
                                 }
                                 let mut sv_args = Vec::new();
                                 for a in iter {
-                                    sv_args.push(lua_to_script_value(a, 0)?);
+                                    sv_args.push(scope.to_script(lua, a)?);
                                 }
 
                                 if target_res == self_res {
@@ -7589,7 +7636,7 @@ impl LuaScriptRuntime {
                                     };
                                     let mut mv = MultiValue::new();
                                     for a in &sv_args {
-                                        mv.push_back(script_to_lua_value(lua, a)?);
+                                        mv.push_back(scope.to_lua(lua, a)?);
                                     }
                                     let out = func.call::<Value>(mv)?;
                                     wd_call.check_budget()?;
@@ -7622,7 +7669,7 @@ impl LuaScriptRuntime {
                                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                                 drop(locked);
                                 wd_call.check_budget()?;
-                                script_to_lua_value(lua, &result)
+                                scope.to_lua(lua, &result)
                             })
                         })?,
                     )?;
@@ -8512,7 +8559,13 @@ impl LuaScriptRuntime {
                 } else {
                     let mut mv = MultiValue::new();
                     for arg in effective_args {
-                        let lv = script_to_lua_value(&vm.lua, arg).map_err(|e| {
+                        // Functions only arrive with local events (never from the network).
+                        let lv = if is_network {
+                            script_to_lua_value(&vm.lua, arg)
+                        } else {
+                            vm.refs.to_lua(&vm.lua, arg)
+                        };
+                        let lv = lv.map_err(|e| {
                             ScriptError::Runtime {
                                 resource: vm.name.clone(),
                                 message: e.to_string(),
@@ -8913,6 +8966,7 @@ impl ScriptRuntime for LuaScriptRuntime {
         let vm = ResourceVm {
             assemblies,
             name: name.clone(),
+            refs: self.ref_scope(&name, &watchdog, &local_reg),
             lua,
             watchdog,
             regs: local_reg,
@@ -8940,6 +8994,7 @@ impl ScriptRuntime for LuaScriptRuntime {
     fn unload_resource(&mut self, name: &str) -> Result<(), ScriptError> {
         self.typed_events.unregister_resource(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
         let Some(vm_arc) = removed else {
             return Err(ScriptError::ResourceNotLoaded(name.to_owned()));
         };

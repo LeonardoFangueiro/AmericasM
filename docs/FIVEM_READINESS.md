@@ -15,7 +15,7 @@ AmericasM implements the public FiveM resource API independently. Some functions
 | `fxmanifest.lua` / `__resource.lua` | Works | Read statically (never executed) and converted to `resource.toml` on server start. See [Manifests](#manifests). |
 | Hash literals (`` `adder` ``) | Works | Compile-time hashes are turned into the same integer `GetHashKey` returns before a script is compiled. Backticks inside strings and comments are left as text. |
 | Popular resources | Partial | 55% of the natives 41 popular FiveM repositories call are mapped, 74% with raw game natives. See [Popular resources](#popular-resources). |
-| `exports` | Works | `exports["res"]:fn(...)`, `exports.res.fn(...)`, `exports("name", fn)`. Plain values cross resources (no functions or userdata). |
+| `exports` | Works | `exports["res"]:fn(...)`, `exports.res.fn(...)`, `exports("name", fn)`. Values and Lua functions cross resources, also inside tables, as in FiveM (see [Functions across resources](#functions-across-resources)). Userdata and coroutines don't. |
 | Events | Works | `RegisterNetEvent`, `AddEventHandler`, `TriggerEvent`, `TriggerServerEvent`, `TriggerClientEvent` (`-1` broadcasts), `CancelEvent`, `WasEventCanceled`. Latent variants send at once. |
 | Callbacks | Works | `lib.callback` (ox_lib style) via `americasm-lib`, or native `RegisterServerCallback` / `TriggerServerCallback`. |
 | State bags | Works | `GlobalState`, `Player(src).state`, `Entity(netId).state`, `LocalPlayer.state`, `AddStateBagChangeHandler`. |
@@ -96,6 +96,30 @@ Whole corpus (2026-12-17): **55.3% mapped** (1,670 of 3,020 called names), 74.4%
 | qbcore-framework/qb-target | qb-target | 51% | 79% | 9 |
 | qbcore-framework/qb-vehiclekeys | qb-vehiclekeys | 69% | 86% | 12 |
 | qbcore-framework/qb-vehicleshop | qb-vehicleshop | 78% | 96% | 2 |
+
+---
+
+## Functions across resources
+
+A Lua function can be passed to another resource through an export (as an argument or a result) or a local `TriggerEvent`, also inside a table. This is what ox_target and qb-target options (`onSelect`, `canInteract`), ox_inventory hooks and menu actions need.
+
+```lua
+-- resource "my-shop": the option functions stay in my-shop
+exports.ox_target:addBoxZone({
+    coords = vector3(25.7, -1347.3, 29.5), size = vector3(1, 1, 1),
+    options = {{
+        label = "Open shop",
+        canInteract = function(entity, distance) return distance < 2.0 end,
+        onSelect = function(data) OpenShop() end,
+    }},
+})
+```
+
+- The function always runs in the resource that made it, with that resource's globals; the receiver gets a callable stand-in. Several return values come back, and functions returned or passed in turn work too.
+- A function can call back into a resource that is still running (resource A calls B, B calls A's function).
+- When the owning resource stops, calling the function fails with `resource <name> stopped`. Errors name the resource: `function of resource 'my-shop' failed: ...`.
+- Functions never go over the network: `TriggerServerEvent`, `TriggerClientEvent`, state bags and callbacks still refuse them, as in FiveM.
+- Lua only for now; JavaScript resources receive the reference as a table `{ __cfx_functionReference = "..." }` and can't call it yet.
 
 ---
 

@@ -208,6 +208,11 @@ impl WatchdogState {
         }
     }
 
+    /// Whether a call is running under this watchdog right now.
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Acquire)
+    }
+
     pub fn warned(&self) -> bool {
         self.warned.load(Ordering::Relaxed)
     }
