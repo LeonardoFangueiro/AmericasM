@@ -76,7 +76,9 @@ jobs:
           "base=$base" >> $env:GITHUB_OUTPUT
           Write-Host "Experimental build $ver (from $base)"
       - name: Build the C# runtime
-        run: dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+        run: |
+          dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
       - name: Build Windows binaries
         run: >-
           cargo build --locked --release --target x86_64-pc-windows-msvc
@@ -109,6 +111,7 @@ jobs:
           Copy-Item "server.example.toml" "$dist\server.example.toml"
           Copy-Item -Recurse "resources" "$dist\resources"
           Copy-Item "target\dotnet\AmericasM.Runtime.*" "$dist\dotnet\"
+          Copy-Item "target\dotnet\CitizenFX.Core.Server.*" "$dist\dotnet\"
           $key = Join-Path $env:RUNNER_TEMP "release-signing.key"
           [IO.File]::WriteAllBytes($key, [Convert]::FromBase64String($env:AMERICASM_RELEASE_SIGNING_KEY_B64))
           try {

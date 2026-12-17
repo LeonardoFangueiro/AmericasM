@@ -45,7 +45,9 @@ jobs:
       - name: Build the C# runtime and its test fixture
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy & Test full workspace
         env:
           AMERICASM_CS_TESTS: "1"
@@ -89,6 +91,7 @@ jobs:
           # The C# runtime: americasm-server looks for it in dotnet\ beside itself.
           New-Item -ItemType Directory -Force -Path "$dist\dotnet" | Out-Null
           Copy-Item "target\dotnet\AmericasM.Runtime.*" "$dist\dotnet\"
+          Copy-Item "target\dotnet\CitizenFX.Core.Server.*" "$dist\dotnet\"
           # Release signing with the repository secret AMERICASM_RELEASE_SIGNING_KEY_B64 (base64
           # of the americasm-sign key file). A tag build is a release: it must be signed, so it
           # fails without the secret. A manual run without it builds unsigned files only.
@@ -258,7 +261,9 @@ jobs:
         if: matrix.cross == false
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy & Test native targets
         if: matrix.cross == false
         env:
@@ -300,6 +305,7 @@ jobs:
           cp server.example.toml server.example.cfg "$DIST/"
           cp -r resources "$DIST/resources"
           dotnet build dotnet/AmericasM.Runtime -c Release -o "$DIST/dotnet"
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o "$DIST/dotnet"
           tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

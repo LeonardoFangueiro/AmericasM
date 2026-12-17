@@ -1110,6 +1110,23 @@ pub fn convert_fxmanifest(
         }
     }
 
+    // C# (`*.net.dll`): server assemblies run on .NET with the CitizenFX.Core API; there is no
+    // client C# runtime, so client and shared assemblies are left out.
+    let is_dll = |p: &String| p.to_ascii_lowercase().ends_with(".dll");
+    for list in [&mut manifest.scripts.client, &mut manifest.scripts.shared] {
+        for p in list.iter().filter(|p| is_dll(p)) {
+            notes.push(format!(
+                "'{p}' is a C# client script: AmericasM runs C# on the server only, so it was left out (see docs/CSHARP.md)"
+            ));
+        }
+        list.retain(|p| !is_dll(p));
+    }
+    if manifest.scripts.server.iter().any(is_dll) {
+        notes.push(format!(
+            "C# server scripts run with the CitizenFX.Core API once the server owner allows '{resource_name}' for C# (see docs/CSHARP.md)"
+        ));
+    }
+
     // Runtime: Lua by default, JS when every script is JavaScript.
     let all_scripts: Vec<&String> = manifest
         .scripts

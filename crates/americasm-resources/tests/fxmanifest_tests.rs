@@ -675,3 +675,25 @@ dependencies { 'ox_lib', 'qbx_core' }
     );
     assert!(!m.resource.dependencies.iter().any(|d| d.name == "qbx_core"));
 }
+
+#[test]
+fn csharp_client_assemblies_are_left_out_and_server_ones_kept() {
+    let root = unique_temp_dir("cfxdll");
+    write(
+        &root,
+        "fxmanifest.lua",
+        r#"
+fx_version 'cerulean'
+game 'gta5'
+client_script 'Shop.Client.net.dll'
+server_script 'Shop.Server.net.dll'
+"#,
+    );
+    write(&root, "Shop.Client.net.dll", "");
+    write(&root, "Shop.Server.net.dll", "");
+    let conv = convert_fxmanifest_dir(&root, "cfxshop").unwrap();
+    let m = &conv.manifest;
+    assert!(m.scripts.client.is_empty(), "{:?}", m.scripts.client);
+    assert_eq!(m.scripts.server, vec!["Shop.Server.net.dll".to_owned()]);
+    assert!(conv.notes.iter().any(|n| n.contains("C# client script")), "{:?}", conv.notes);
+}
