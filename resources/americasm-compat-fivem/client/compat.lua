@@ -1809,6 +1809,26 @@ Compat._registerSideInstaller(function(installIfMissing)
             return math.deg(camPitch() or 0.0)
         end,
     }
+    -- Script cameras: FiveM's CreateCam/CreateCamWithParams are the game's CreateCamera and
+    -- CreateCameraWithParams; the camera name is hashed (DEFAULT_SCRIPTED_CAMERA is 0x19286A9 in
+    -- both games). The script camera guard keeps each camera to the resource that made it.
+    local createCamera = Compat.MakeNamedNative(0x15B993B9A8320786, "i", "hb")
+    local createCameraWithParams = Compat.MakeNamedNative(0xD81D29F467466460, "i", "hvvfbi")
+    camShims.CreateCam = function(camName, active)
+        return createCamera(camName, active)
+    end
+    camShims.CreateCamWithParams = function(camName, x, y, z, rx, ry, rz, fov, active, rotOrder)
+        return createCameraWithParams(camName, x, y, z, rx, ry, rz, fov, active, rotOrder or 2)
+    end
+    -- Scenario names go through the hash forms the game has.
+    local isPedUsingScenarioHash = Compat.MakeNamedNative(0xA837DD93CB2953EE, "b", "eh")
+    local setScenarioGroupEnabledHash = Compat.MakeNamedNative(0x9154773266DA1224, "0", "hb")
+    camShims.IsPedUsingScenario = function(ped, scenario)
+        return isPedUsingScenarioHash(ped, scenario) == true
+    end
+    camShims.SetScenarioGroupEnabled = function(group, enabled)
+        setScenarioGroupEnabledHash(group, enabled)
+    end
     -- Fuel is a percent (0..100) for scripts; the game keeps a level per tank and works in fractions.
     local petrol = Compat.MakeNamedNative(0x9D3825FF88C2ACF0, "0", "eFF")
     local setPetrol = Compat.MakeNamedNative(0x27AF2B2CB362AC7B, "0", "ef")
