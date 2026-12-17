@@ -62,10 +62,11 @@ impl UpdateCheckRecord {
         }
     }
 
-    /// A check failed at `now`; the start of a run of failures is kept.
+    /// A check failed at `now`; the start of a run of failures is kept, unless it lies in the
+    /// future (the clock was wrong then), which would keep the notice off until time caught up.
     pub fn with_failure(self, now: u64) -> Self {
         Self {
-            failing_since_unix: if self.failing_since_unix == 0 {
+            failing_since_unix: if self.failing_since_unix == 0 || self.failing_since_unix > now {
                 now
             } else {
                 self.failing_since_unix
@@ -249,8 +250,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("americasm-uh-jr-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(crate::UPDATE_JOURNAL_FILENAME), b"not a journal
-").unwrap();
+        fs::write(dir.join(crate::UPDATE_JOURNAL_FILENAME), b"not a journal\n").unwrap();
         let err = crate::updater::perform_signed_github_update(&dir, &"0".repeat(64), None, false)
             .expect_err("the journal blocks the update");
         assert!(err.to_string().contains("interrupted update"), "{err}");
@@ -265,5 +265,27 @@ mod tests {
             "a stuck journal must not hide a week of failures"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failing_since_in_the_future_is_replaced_by_the_current_time() {
+        // The clock was wrong when the first failure was stored.
+        let rec = UpdateCheckRecord {
+            last_success_unix: T0,
+            failing_since_unix: T0 + 400 * D,
+        };
+        let next = rec.with_failure(T0 + 10 * D);
+        assert_eq!(next.failing_since_unix, T0 + 10 * D);
+        assert_eq!(next.last_success_unix, T0);
+        assert!(next.stale_notice(T0 + 10 * D + 7 * D).is_some());
+        // A start in the past is still kept.
+        let past = UpdateCheckRecord {
+            last_success_unix: T0,
+            failing_since_unix: T0 + 2 * D,
+        };
+        assert_eq!(
+            past.with_failure(T0 + 10 * D).failing_since_unix,
+            T0 + 2 * D
+        );
     }
 }
