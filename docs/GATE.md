@@ -14,6 +14,22 @@ what the gate checks, which tests run where, and the rules every change follows.
 
 Every test step uses `--no-fail-fast`, so one red test binary no longer hides the others.
 
+## Getting a change into dev
+
+`dev` and `main` only take a commit whose CI checks are green on that exact commit (branch
+protection with required checks, no bypass). For work on a branch:
+
+1. Merge the latest `dev` into the branch and push the branch.
+2. Start CI on the branch: Actions > CI > Run workflow, or
+   `gh api -X POST repos/Vonsek/AmericasM/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+3. When all CI jobs are green, fast-forward `dev` to that commit:
+   `git push origin <sha>:dev`. If `dev` moved in the meantime, go back to step 1.
+
+Pull requests get the same checks automatically. A merge commit made locally is a new commit
+without checks, so merge `dev` into the branch first and push `dev` as a fast-forward.
+Releases move `main` the same way: fast-forward to a `dev` commit that is already green; patch
+notes go through `dev` first.
+
 ## Release gate
 
 `tools/release-gate.ps1 -Version <version> -LiveReport <file>` checks one commit before it is
