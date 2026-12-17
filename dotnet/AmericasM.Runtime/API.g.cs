@@ -89,6 +89,11 @@ public static class ServerNatives
     /// <param name="playerId">Connected player ID (`1..=65535`); a numeric string is accepted.</param>
     public static long GetNumPlayerIdentifiers(long playerId) => Natives.Call<long>("GetNumPlayerIdentifiers", playerId)!;
 
+    /// <summary>How many values a resource's manifest has for a metadata key (0 when none).</summary>
+    /// <param name="resource">Resource name.</param>
+    /// <param name="key">Metadata key, such as "dependency".</param>
+    public static long GetNumResourceMetadata(string resource, string key) => Natives.Call<long>("GetNumResourceMetadata", resource, key)!;
+
     /// <summary>Returns the health of a ped this resource spawned with SpawnServerPed, or nil for any other ped (`ped_damage` capability required on `api_version &gt;= 2`).</summary>
     /// <param name="netId">ServerPed NetEntityId returned by SpawnServerPed.</param>
     public static double? GetPedHealth(long netId) => Natives.Call<double?>("GetPedHealth", netId);
@@ -148,6 +153,12 @@ public static class ServerNatives
     /// <summary>Reads a persistent string KVP value owned strictly by the calling resource, or nil if unset.</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
     public static string? GetResourceKvpString(string key) => Natives.Call<string>("GetResourceKvpString", key);
+
+    /// <summary>Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.</summary>
+    /// <param name="resource">Resource name (a name another resource provides works too).</param>
+    /// <param name="key">Metadata key, such as "version".</param>
+    /// <param name="index">Which value, from 0, for keys with several values (dependency). Default 0.</param>
+    public static string? GetResourceMetadata(string resource, string key, long? index = null) => Natives.Call<string>("GetResourceMetadata", resource, key, index);
 
     /// <summary>Returns "started" when the named resource is loaded on this side, otherwise "missing".</summary>
     /// <param name="resourceName">Resource folder name.</param>
