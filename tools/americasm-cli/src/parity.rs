@@ -46,6 +46,9 @@ pub struct DeclList {
     pub decls: Vec<Decl>,
     /// Name -> why this game has no such system.
     pub no_system: BTreeMap<String, String>,
+    /// Names that exist only as a documented default (no real state behind them). They stay in
+    /// the denominator but never count as present.
+    pub stubs: BTreeSet<String>,
 }
 
 impl DeclList {
@@ -70,10 +73,15 @@ impl DeclList {
                 no_system.insert(k.clone(), why.as_str().unwrap_or("").to_owned());
             }
         }
+        let stubs = v["stubs"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
         Ok(Self {
             commit,
             decls,
             no_system,
+            stubs,
         })
     }
 
@@ -162,7 +170,7 @@ pub fn score(list: &DeclList, idents: &BTreeSet<String>) -> ParityScore {
     for d in list.counted() {
         let e = s.per_side.entry(d.side.clone()).or_default();
         e.1 += 1;
-        if idents.contains(&d.name) {
+        if idents.contains(&d.name) && !list.stubs.contains(&d.name) {
             e.0 += 1;
             s.present.insert(d.name.clone());
         } else {
