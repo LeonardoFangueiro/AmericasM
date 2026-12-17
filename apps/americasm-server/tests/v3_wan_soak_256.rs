@@ -270,9 +270,11 @@ fn v3_256_bot_wan_impaired_soak_exit_gates() {
         p99_ms <= 20.0,
         "V3.1/V3.2 exit gate: release 256p p99 server tick must be <= 20.0 ms (got {p99_ms:.2} ms)"
     );
+    // Debug builds only catch gross regressions here. With all 256 bots connected, debug p99 on
+    // GitHub-hosted runners measured 172-188 ms (Linux, Windows) and 278 ms (macOS arm64).
     #[cfg(debug_assertions)]
     assert!(
-        p99_ms <= 160.0,
+        p99_ms <= 400.0,
         "debug 256p p99 tick sanity bound exceeded (got {p99_ms:.2} ms)"
     );
 
