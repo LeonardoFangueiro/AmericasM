@@ -92,17 +92,24 @@ pub enum CfxDefault {
     OneF,
     Empty,
     Nil,
+    /// Two zeros (a pixel position).
+    Zero2,
+    /// Two zero vectors (a ray: start and direction).
+    ZeroVec2,
 }
 
 impl CfxDefault {
-    fn value(self) -> ScriptValue {
+    fn values(self) -> Vec<ScriptValue> {
+        let zero_vec = || ScriptValue::Array(vec![ScriptValue::Float(0.0); 3]);
         match self {
-            CfxDefault::False => ScriptValue::Bool(false),
-            CfxDefault::Zero => ScriptValue::Int(0),
-            CfxDefault::ZeroF => ScriptValue::Float(0.0),
-            CfxDefault::OneF => ScriptValue::Float(1.0),
-            CfxDefault::Empty => ScriptValue::Str(String::new()),
-            CfxDefault::Nil => ScriptValue::Null,
+            CfxDefault::False => vec![ScriptValue::Bool(false)],
+            CfxDefault::Zero => vec![ScriptValue::Int(0)],
+            CfxDefault::ZeroF => vec![ScriptValue::Float(0.0)],
+            CfxDefault::OneF => vec![ScriptValue::Float(1.0)],
+            CfxDefault::Empty => vec![ScriptValue::Str(String::new())],
+            CfxDefault::Nil => vec![ScriptValue::Null],
+            CfxDefault::Zero2 => vec![ScriptValue::Int(0), ScriptValue::Int(0)],
+            CfxDefault::ZeroVec2 => vec![zero_vec(), zero_vec()],
         }
     }
 }
@@ -124,9 +131,9 @@ pub const CFX_HOST_NATIVES: &[CfxNativeSpec] = &[
     // Overhead names.
     ("SetMpGamerTagsVisibleDistance", "-", CfxDefault::Nil),
     // Screen and camera.
-    ("GetWorldCoordFromScreenCoord", "", CfxDefault::Nil),
+    ("GetWorldCoordFromScreenCoord", "", CfxDefault::ZeroVec2),
     // NUI.
-    ("GetNuiCursorPosition", "", CfxDefault::Zero),
+    ("GetNuiCursorPosition", "", CfxDefault::Zero2),
     // Population density, as the `*_THIS_FRAME` setters left it this frame.
     ("GetPedDensityMultiplier", "", CfxDefault::OneF),
     ("GetScenarioPedDensityMultiplier", "", CfxDefault::OneF),
@@ -238,7 +245,7 @@ impl LuaScriptRuntime {
                             None
                         }
                     };
-                    let values = answer.unwrap_or_else(|| vec![default.value()]);
+                    let values = answer.unwrap_or_else(|| default.values());
                     let mut mv = MultiValue::new();
                     for v in &values {
                         mv.push_back(to_lua(lua, v)?);

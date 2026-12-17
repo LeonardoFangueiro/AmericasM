@@ -117,7 +117,9 @@ fn every_host_native_is_a_client_global() {
 fn without_the_client_every_name_gives_its_default() {
     let (mut rt, api, dir) = load(
         "exports('probe', function() return { active = MumbleIsActive(), \
-         peds = GetPedDensityMultiplier(), range = GetAmbientVehicleRangeMultiplier() } end)",
+         peds = GetPedDensityMultiplier(), range = GetAmbientVehicleRangeMultiplier(), \
+         cx = select(2, GetNuiCursorPosition()), \
+         dirLen = #(select(2, GetWorldCoordFromScreenCoord(0.5, 0.5))) } end)",
         None,
     );
     let m = probe(&mut rt, &api);
@@ -125,6 +127,9 @@ fn without_the_client_every_name_gives_its_default() {
     // Density multipliers answer one (the game's neutral value) without the client.
     assert_eq!(m.get("peds"), Some(&ScriptValue::Float(1.0)));
     assert_eq!(m.get("range"), Some(&ScriptValue::Float(1.0)));
+    // Two-value natives still give two values, so `local x, y = ...` keeps working.
+    assert_eq!(m.get("cx"), Some(&ScriptValue::Int(0)));
+    assert_eq!(m.get("dirLen"), Some(&ScriptValue::Int(3)));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -174,5 +179,11 @@ fn nui_zindex_keep_input_and_manual_loading_screen() {
             .any(|(_, op)| *op == americasm_scripting::LoadingScreenOp::SetManual(true)),
         "{ops:?}"
     );
+    // A restart forgets the old "keep input" choice.
+    rt.unload_resource_with_host("cfxhost", &api).unwrap();
+    rt.load_resource(&ResourceBundle::load_from_dir(&dir).unwrap(), &api)
+        .unwrap();
+    let m = probe(&mut rt, &api);
+    assert_eq!(m.get("before"), Some(&ScriptValue::Bool(false)));
     let _ = fs::remove_dir_all(dir);
 }

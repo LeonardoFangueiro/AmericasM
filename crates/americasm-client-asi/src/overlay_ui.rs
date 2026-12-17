@@ -5881,7 +5881,8 @@ impl StandaloneOverlayUi {
             self.chat_open = false;
             self.chat_layout.scroll = 0;
             self.chat_select_all = false;
-            if !msg.is_empty() {
+            // A script turned the chat off while it was open: nothing is sent.
+            if !msg.is_empty() && crate::overlay_input::script_chat_enabled() {
                 return Some(OverlayCommand::SendChat(msg));
             }
         }

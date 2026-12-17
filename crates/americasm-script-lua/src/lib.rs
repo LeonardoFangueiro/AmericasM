@@ -1311,6 +1311,7 @@ impl BridgeState {
     fn purge_resource_pending_ops(&mut self, name: &str) {
         self.resource_caps.remove(name);
         self.blips.retain(|_, owner| owner.as_ref() != name);
+        self.nui_keep_input.remove(name);
         self.blip_looks.retain(|_, b| b.resource != name);
         self.world_markers.retain(|_, owner| owner.as_ref() != name);
         self.world_texts.retain(|_, owner| owner.as_ref() != name);
@@ -2099,6 +2100,8 @@ impl LuaScriptRuntime {
             br.resource_caps.remove(name);
             br.settings_tabs.retain(|(res, _), _| res.as_ref() != name);
             br.settings_tab_ops.retain(|(res, _)| res.as_ref() != name);
+            // A restarted resource starts without its old "keep input" choice.
+            br.nui_keep_input.remove(name);
             let _ = br.ace_engine.lock_recover().revoke_resource(name);
         }
         Ok(host.dispose_resource(name))

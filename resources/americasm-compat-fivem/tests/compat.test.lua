@@ -190,6 +190,9 @@ do
     Test.assertEq(args.a7.a, 7, "fixmap")
     Test.assertEq(unpackHex("9201"), nil, "a truncated payload is refused")
     Test.assertEq(unpackHex("c1"), nil, "an unknown type is refused")
+    -- {[2^40] = 1}: a map key far past the payload is not an argument list.
+    Test.assertEq(unpackHex("81cf000001000000000001"), nil, "a huge index is refused")
+    Test.assertEq(unpackHex("91d7010000000000000000"), nil, "ext types (packed vectors) are refused")
     Test.assertEq(call("SendHexPayload", "x:y", "c1"), false, "bad payload sends nothing")
     Test.assertEq(call("SendHexPayload", "x:y", "9105"), true, "a packed event is sent")
 end

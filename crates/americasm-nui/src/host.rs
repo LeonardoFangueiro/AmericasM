@@ -385,6 +385,8 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
   }
 
   function mountFrame(resource, url, layer, zIndex) {
+    // 0 is a real stacking order (SetNuiZindex(0)); only a missing value means the default.
+    const z = Number.isFinite(Number(zIndex)) && zIndex !== null && zIndex !== "" ? Number(zIndex) : 300;
     if (typeof resource !== "string" || !RESOURCE_NAME.test(resource) || typeof url !== "string") {
       return;
     }
@@ -399,7 +401,7 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
     const existing = frames.get(resource);
     if (existing) {
       existing.layer = String(layer || "modal");
-      existing.zIndex = Number(zIndex || 300);
+      existing.zIndex = z;
       if (existing.iframe) {
         existing.iframe.style.zIndex = String(existing.zIndex);
         existing.iframe.dataset.layer = existing.layer;
@@ -417,7 +419,7 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
       origin: origin,
       ownOrigin: origin !== ORIGIN,
       layer: String(layer || "modal"),
-      zIndex: Number(zIndex || 300),
+      zIndex: z,
       rev: 0,
       iframe: null,
       state: "queued",

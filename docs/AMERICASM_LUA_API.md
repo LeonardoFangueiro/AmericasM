@@ -2261,7 +2261,7 @@ SetNuiZindex(350)
 
 ### `GetNuiCursorPosition() -> integer, integer` (`client`)
 
-The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet.
+The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
 
 ```lua
 local x, y = GetNuiCursorPosition()
@@ -3079,7 +3079,7 @@ SetTimeout(2000, function() print('2s elapsed') end)
 
 ### `GetWorldCoordFromScreenCoord(screenX: number, screenY: number) -> vector3, vector3` (`client`)
 
-The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera.
+The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
 
 | Parameter | Type | Description |
 |---|---|---|

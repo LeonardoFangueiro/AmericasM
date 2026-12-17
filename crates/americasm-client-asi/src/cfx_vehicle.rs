@@ -200,22 +200,28 @@ pub fn with_vehicle<R>(
     };
     type LockFn = unsafe extern "C" fn(*mut u8);
     type FromRefFn = unsafe extern "C" fn(*const GameRef) -> usize;
-    americasm_hook::ffi_guard("cfx_vehicle", None, || {
-        if let Some((obj, enter, _)) = lock {
-            // SAFETY: the resolved script lock, left below.
-            unsafe { std::mem::transmute::<usize, LockFn>(enter)(obj as *mut u8) };
+    /// Leaves the script lock when dropped, so a panic inside `f` cannot keep it held.
+    struct Held(Option<(usize, usize)>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            if let Some((obj, leave)) = self.0 {
+                // SAFETY: the resolved script lock, entered when this was made.
+                unsafe { std::mem::transmute::<usize, LockFn>(leave)(obj as *mut u8) };
+            }
         }
+    }
+    americasm_hook::ffi_guard("cfx_vehicle", None, || {
+        let _held = Held(lock.map(|(obj, enter, leave)| {
+            // SAFETY: the resolved script lock, left by `Held`.
+            unsafe { std::mem::transmute::<usize, LockFn>(enter)(obj as *mut u8) };
+            (obj, leave)
+        }));
         let r = GameRef(handle);
         // SAFETY: the resolved `veh_from_ref`: null unless the handle is a live vehicle.
         let veh = unsafe { std::mem::transmute::<usize, FromRefFn>(from_ref)(&raw const r) };
-        let out = (veh >= 0x1_0000 && veh >> 47 == 0)
+        (veh >= 0x1_0000 && veh >> 47 == 0)
             .then_some(veh)
-            .and_then(|veh| f(&GameMem, tables, &a, veh));
-        if let Some((obj, _, leave)) = lock {
-            // SAFETY: entered above.
-            unsafe { std::mem::transmute::<usize, LockFn>(leave)(obj as *mut u8) };
-        }
-        out
+            .and_then(|veh| f(&GameMem, tables, &a, veh))
     })
 }
 

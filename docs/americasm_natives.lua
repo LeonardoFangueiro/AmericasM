@@ -1471,7 +1471,7 @@ function IsNuiFocusKeepingInput() end
 ---@param zIndex integer Stacking order, 0..899.
 function SetNuiZindex(zIndex) end
 
---- [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet.
+--- [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
 ---@return integer, integer
 function GetNuiCursorPosition() end
 
@@ -1488,7 +1488,7 @@ function SetTextChatEnabled(enabled) end
 ---@param distance number Meters.
 function SetMpGamerTagsVisibleDistance(distance) end
 
---- [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera.
+--- [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
 ---@param screenX number 0..1 from the left.
 ---@param screenY number 0..1 from the top.
 ---@return vector3, vector3

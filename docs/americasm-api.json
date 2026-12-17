@@ -5132,15 +5132,15 @@
       "params": [],
       "returnValues": [
         {
-          "description": "",
-          "name": "",
+          "description": "Pixels from the left.",
+          "name": "x",
           "optional": false,
           "type": "integer",
           "variadic": false
         },
         {
-          "description": "",
-          "name": "",
+          "description": "Pixels from the top.",
+          "name": "y",
           "optional": false,
           "type": "integer",
           "variadic": false
@@ -5148,7 +5148,7 @@
       ],
       "returns": "integer, integer",
       "side": "client",
-      "summary": "The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet."
+      "summary": "The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet."
     },
     {
       "aliases": [],
@@ -5238,15 +5238,15 @@
       ],
       "returnValues": [
         {
-          "description": "",
-          "name": "",
+          "description": "The camera position.",
+          "name": "worldVector",
           "optional": false,
           "type": "vector3",
           "variadic": false
         },
         {
-          "description": "",
-          "name": "",
+          "description": "Unit direction through the screen point.",
+          "name": "normalVector",
           "optional": false,
           "type": "vector3",
           "variadic": false
@@ -5254,7 +5254,7 @@
       ],
       "returns": "vector3, vector3",
       "side": "client",
-      "summary": "The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera."
+      "summary": "The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera."
     },
     {
       "aliases": [],

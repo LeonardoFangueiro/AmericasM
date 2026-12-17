@@ -77,8 +77,8 @@ impl CfxHost for GameCfx {
                 let i = arg(1).int()?;
                 vehicle_read(&arg(0), |m, t, _, veh| {
                     let w = cv::wheel(m, t, veh, i)?;
-                    m.u64(w + cv::WHEEL_FLAGS)
-                        .map(|f| ScriptValue::Int(f as i64))
+                    m.u32(w + cv::WHEEL_FLAGS)
+                        .map(|f| ScriptValue::Int(f.into()))
                 })
             }
             "GetVehicleIndicatorLights" => vehicle_read(&arg(0), |_, _, a, veh| {

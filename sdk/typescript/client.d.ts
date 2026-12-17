@@ -695,7 +695,7 @@ declare function IsNuiFocusKeepingInput(this: void): boolean;
 declare function SetNuiZindex(this: void, zIndex: number): void;
 
 /**
- * The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). Nothing (0) when the game window is not known yet.
+ * The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
  */
 declare function GetNuiCursorPosition(this: void): LuaMultiReturn<[number, number]>;
 
@@ -717,7 +717,7 @@ declare function SetTextChatEnabled(this: void, enabled: boolean): boolean;
 declare function SetMpGamerTagsVisibleDistance(this: void, distance: number): void;
 
 /**
- * The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. nil without a camera.
+ * The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
  * @param screenX - 0..1 from the left.
  * @param screenY - 0..1 from the top.
  */

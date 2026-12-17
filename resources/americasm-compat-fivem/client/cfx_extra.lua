@@ -125,6 +125,9 @@ local function mpDecode(s, pos, depth)
         if n > #s then error("msgpack: bad length") end
         return map(n, p)
     end
+    if (b >= 0xc7 and b <= 0xc9) or (b >= 0xd4 and b <= 0xd8) then
+        error("msgpack: ext type") -- FiveM's packed vectors and quaternions
+    end
     error(("msgpack: unsupported type 0x%02x"):format(b))
 end
 
@@ -145,6 +148,10 @@ function Compat.UnpackEventPayload(payload, len)
         return { n = 0 }
     end
     local ok, v, next = pcall(mpDecode, payload, 1, 0)
+    if not ok and tostring(v):find("msgpack: ext type", 1, true) and type(Compat.Unsupported) == "function" then
+        Compat.Unsupported("packed vector or quaternion event arguments",
+            "send x, y, z as numbers (or a table) instead of vector3 values")
+    end
     if not ok or type(v) ~= "table" or next ~= #payload + 1 then
         return nil
     end
@@ -154,6 +161,10 @@ function Compat.UnpackEventPayload(payload, len)
             return nil
         end
         if k > count then count = k end
+    end
+    -- Every argument takes at least one byte: a bigger index is a hostile map, not arguments.
+    if count > #payload then
+        return nil
     end
     v.n = count
     return v
@@ -271,7 +282,8 @@ end
 
 --- `RegisterRawNuiCallback(name, handler)`: `handler(request, respond)` gets the request as
 --- `{ method, path, headers, body }` (body is the posted text) and answers with
---- `respond({ status, headers, body })`; the page receives `body` (JSON is decoded).
+--- `respond({ status, headers, body })`; the page receives `body` (JSON is decoded). Status and
+--- headers are not passed on: the page always gets HTTP 200.
 function Compat.RegisterRawNuiCallback(name, handler)
     if type(name) ~= "string" or name == "" or type(handler) ~= "function" then
         return
@@ -462,8 +474,9 @@ function Compat.MakeEntitySelect(n)
             return 0
         end
         local from, dir = n.screenRay(x, y)
-        if type(from) ~= "table" and type(from) ~= "userdata" or dir == nil then
-            return 0
+        if type(from) ~= "table" and type(from) ~= "userdata" or dir == nil
+            or (dir.x == 0 and dir.y == 0 and dir.z == 0) then
+            return 0 -- no camera yet
         end
         local to = {
             x = from.x + dir.x * SELECT_DISTANCE,
