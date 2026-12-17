@@ -1,0 +1,58 @@
+name: Fork component (reusable)
+
+# Fork-only (LeonardoFangueiro/AmericasM). Clippy and tests for one component on one OS.
+# The crate list comes from tools/ci/fork-components.py so the planner and the jobs agree.
+
+on:
+  workflow_call:
+    inputs:
+      component: { required: true, type: string }
+      os: { required: true, type: string }
+      dotnet: { required: false, type: boolean, default: false }
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  SOAK_SKIPS: >-
+    --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates
+    --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
+
+jobs:
+  run:
+    name: ${{ inputs.component }}
+    runs-on: ${{ inputs.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-${{ inputs.component }}
+          save-if: ${{ github.event_name == 'push' }}
+      - if: inputs.dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - if: inputs.dotnet
+        name: Build C# runtime and test fixture
+        shell: bash
+        run: |
+          dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+      - name: Crates for this job
+        id: crates
+        shell: bash
+        run: echo "list=$($(command -v python3 || command -v python) tools/ci/fork-components.py crates ${{ inputs.component }} ${{ inputs.os }})" >> "$GITHUB_OUTPUT"
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --locked --all-targets ${{ steps.crates.outputs.list }} -- -D warnings
+      - name: Test
+        shell: bash
+        env:
+          AMERICASM_CS_TESTS: ${{ inputs.dotnet && '1' || '' }}
+        run: cargo test --locked --no-fail-fast ${{ steps.crates.outputs.list }} -- --test-threads=1 $SOAK_SKIPS

@@ -1,0 +1,61 @@
+name: CI (fork, macOS)
+
+# Fork-only (LeonardoFangueiro/AmericasM). Kept apart from ci-fork.yml because GitHub's free
+# macOS arm64 runners are often unavailable: a cancelled or queued macOS run here never holds
+# up or reddens the Linux and Windows results. One job, so it needs one runner, with the same
+# crate list as the upstream macOS job.
+
+on:
+  push:
+    branches: [main, dev, "quality/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-fork-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: macOS arm64
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-macos
+          save-if: ${{ github.event_name == 'push' }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build C# runtime and test fixture
+        run: |
+          dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+      - id: crates
+        run: echo "list=$(python3 tools/ci/fork-components.py crates macos macos)" >> "$GITHUB_OUTPUT"
+      - name: Clippy
+        run: cargo clippy --locked --all-targets ${{ steps.crates.outputs.list }} -- -D warnings
+      - name: Test
+        env:
+          AMERICASM_CS_TESTS: "1"
+        run: >-
+          cargo test --locked --no-fail-fast ${{ steps.crates.outputs.list }} -- --test-threads=1
+          --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates
+          --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
+      - name: Validate bundled resources and check conflicts
+        run: |
+          cargo run --locked -p americasm-cli -- validate resources
+          cargo run --locked -p americasm-cli -- conflicts resources

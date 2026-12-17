@@ -1,0 +1,174 @@
+name: CI (fork, by component)
+
+# Fork-only (LeonardoFangueiro/AmericasM): never sent to the upstream project, whose ci.yml is
+# left untouched. Linux and Windows only; macOS lives in ci-fork-macos.yml so a missing macOS
+# runner never holds up or reddens this one. Pull requests run the components a change can
+# affect (tools/ci/fork-components.py, from cargo metadata; an unclaimed path runs everything);
+# pushes to main/dev/quality/** and manual runs run everything.
+
+on:
+  push:
+    branches: [main, dev, "quality/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-fork-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ steps.p.outputs.core }}
+      scripting: ${{ steps.p.outputs.scripting }}
+      node: ${{ steps.p.outputs.node }}
+      server: ${{ steps.p.outputs.server }}
+      tools: ${{ steps.p.outputs.tools }}
+      client: ${{ steps.p.outputs.client }}
+      installer: ${{ steps.p.outputs.installer }}
+      lint: ${{ steps.p.outputs.lint }}
+      resources: ${{ steps.p.outputs.resources }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: p
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 tools/ci/fork-components.py plan "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 tools/ci/fork-components.py all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  lint:
+    needs: plan
+    if: needs.plan.outputs.lint == 'true'
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-lint
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Commit and PR text (no AI attribution, no private names)
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..$SHA"
+          else range="$SHA"; fi
+          bash tools/ci/check-traces.sh "$range"
+      - name: Generated API docs and editor types are up to date
+        run: sh tools/gen-api.sh --check
+      - name: No gradients in resources/ (Flat Industrial design)
+        run: "! grep -rn 'gradient(' resources"
+      - name: Planner covers every workspace crate
+        run: python3 tools/ci/fork-components.py check
+
+  core:
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: core, os: "${{ matrix.os }}" }
+
+  scripting:
+    needs: plan
+    if: needs.plan.outputs.scripting == 'true'
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: scripting, os: "${{ matrix.os }}", dotnet: true }
+
+  server:
+    needs: plan
+    if: needs.plan.outputs.server == 'true'
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: server, os: "${{ matrix.os }}", dotnet: true }
+
+  tools:
+    needs: plan
+    if: needs.plan.outputs.tools == 'true'
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: tools, os: "${{ matrix.os }}" }
+
+  client:
+    needs: plan
+    if: needs.plan.outputs.client == 'true'
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: client, os: "${{ matrix.os }}" }
+
+  installer:
+    needs: plan
+    if: needs.plan.outputs.installer == 'true'
+    uses: ./.github/workflows/fork-component.yml
+    with: { component: installer, os: windows }
+
+  node:
+    needs: plan
+    if: needs.plan.outputs.node == 'true'
+    name: node (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { node: ["22", "26"] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-node
+          save-if: ${{ github.event_name == 'push' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: cargo clippy --locked --all-targets -p americasm-script-node -- -D warnings
+      - env:
+          AMERICASM_NODE_TESTS: "1"
+        run: cargo test --locked --no-fail-fast -p americasm-script-node
+
+  resources:
+    needs: plan
+    if: needs.plan.outputs.resources == 'true'
+    name: resources (${{ matrix.os }})
+    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-resources
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Validate bundled resources and check conflicts
+        shell: bash
+        run: |
+          cargo run --locked -p americasm-cli -- validate resources
+          cargo run --locked -p americasm-cli -- conflicts resources
+      - if: matrix.os == 'windows'
+        name: Idle performance budget gate (resources/ <= 0.02 ms)
+        run: cargo run --locked --release -p americasm-cli -- test resources --profile --budget-ms 0.02
