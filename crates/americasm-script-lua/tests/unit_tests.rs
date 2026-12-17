@@ -6488,6 +6488,59 @@ print("hashes ok")
 }
 
 #[test]
+fn cfxlua_syntax_runs_on_both_sides_and_keeps_error_lines() {
+    for side in [ScriptSide::Server, ScriptSide::Client] {
+        let (dir, bundle) = make_resource(
+            "lua_cfx_syntax",
+            "cfx-syntax",
+            r#"
+local t = { n = 1, inner = { v = 2 } } /* a C comment */
+t.n += 4
+local missing = nil
+assert(missing?.a?.b == nil, "safe navigation on nil")
+assert(t?.inner?.v == 2, "safe navigation on a table")
+local n, inner in t
+assert(n == 5 and inner.v == 2, "in unpacking")
+local set = { .a, .b }
+assert(set.a and set.b, "set constructor")
+print("cfx ok")
+"#,
+        );
+        let bundle = if side == ScriptSide::Client {
+            let toml = fs::read_to_string(dir.join("resource.toml")).unwrap();
+            fs::write(
+                dir.join("resource.toml"),
+                toml.replace("server = [", "client = ["),
+            )
+            .unwrap();
+            ResourceBundle::load_from_dir(&dir).unwrap()
+        } else {
+            bundle
+        };
+        let host = InMemoryHostApi::new();
+        let mut rt = LuaScriptRuntime::new(side, roomy_config());
+        rt.load_resource(&bundle, &host)
+            .expect("a script with CfxLua syntax loads");
+        assert_eq!(
+            host.drain_logs(),
+            vec![("cfx-syntax".to_owned(), "cfx ok".to_owned())]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    let (dir, bundle) = make_resource(
+        "lua_cfx_syntax_err",
+        "cfx-syntax-err",
+        "local x = 1\nx += 1\nlocal t = {}\n\nerror('boom on five')\n",
+    );
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    let err = rt.load_resource(&bundle, &host).unwrap_err().to_string();
+    assert!(err.contains(":5:"), "the error keeps its line number: {err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn client_vehicle_natives_follow_the_vehicles_players_sit_in() {
     use americasm_scripting::{LocalPlayerSnapshot, ScriptVehicle};
 

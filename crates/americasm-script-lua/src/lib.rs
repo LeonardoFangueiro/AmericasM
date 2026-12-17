@@ -14,7 +14,8 @@
 
 mod audio_lua;
 mod blip_lua;
-mod hash_literals;
+pub mod cfx_syntax;
+pub mod hash_literals;
 mod natives_lua;
 mod discord_lua;
 mod gearbox_lua;
@@ -3854,6 +3855,12 @@ impl LuaScriptRuntime {
                 })?,
             )?;
         }
+
+        // 9a. Run-time helpers for CfxLua syntax (`?.` and `in` unpacking), see `cfx_syntax`.
+        lua.load(crate::cfx_syntax::HELPERS_LUA)
+            .set_name("=@cfx_syntax_helpers")
+            .set_mode(mlua::chunk::ChunkMode::Text)
+            .exec()?;
 
         // 9b. Cooperative Lua 5.4 coroutine scheduler:
         //     `CreateThread(fn)`, `Wait(ms)`, `SetTimeout(ms, fn)` + `Citizen.*` aliases.
@@ -9016,6 +9023,8 @@ impl ScriptRuntime for LuaScriptRuntime {
         for (rel_path, src) in sources {
             // Many mod scripts write model and weapon hashes as `` `name` `` literals.
             let src = crate::hash_literals::rewrite_backtick_hashes(&src);
+            // CfxLua additions (`+=`, `?.`, `in` unpacking, `{ .a }`, `/* */`) become plain Lua.
+            let src = crate::cfx_syntax::rewrite_cfx_syntax(&src).into_owned();
             let exec_res = if let Err(message) = crate::sandbox::reject_to_be_closed_syntax(&src) {
                 Err(mlua::Error::RuntimeError(format!(
                     "{name}/{rel_path}: {message}"
