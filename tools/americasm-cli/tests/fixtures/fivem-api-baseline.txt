@@ -1,4 +1,5 @@
 AddAudioSubmixOutput
+AddConvarChangeListener
 AddStateBagChangeHandler
 AddTextEntry
 AddTextEntryByHash
@@ -40,6 +41,7 @@ GetColshapeRectangleData
 GetColshapeSphereData
 GetConvar
 GetConvarBool
+GetConvarFloat
 GetConvarInt
 GetCurrentPedWeapon
 GetCurrentResourceName
@@ -93,7 +95,9 @@ GetPlayerServerId
 GetPlayerTimeOnline
 GetPlayerToken
 GetPlayerWantedLevel
+GetRegisteredCommands
 GetResourceByFindIndex
+GetResourceCommands
 GetResourceKvpFloat
 GetResourceKvpInt
 GetResourceKvpString
@@ -102,6 +106,8 @@ GetResourcePath
 GetResourceState
 GetSeatPedIsUsing
 GetSelectedPedWeapon
+GetStateBagKeys
+GetStateBagValue
 GetVehicleBodyHealth
 GetVehicleColours
 GetVehicleCurrentGear
@@ -179,6 +185,7 @@ PrintStructuredTrace
 RegisterCommand
 RegisterKeyMapping
 RegisterNuiCallback
+RemoveConvarChangeListener
 RemoveStateBagChangeHandler
 SaveResourceFile
 SendDuiMessage

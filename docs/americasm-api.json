@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 26,
-    "functions": 267,
+    "functions": 270,
     "natives": 2116,
     "resources": 46
   },
@@ -931,6 +931,45 @@
       "returns": "integer",
       "side": "shared",
       "summary": "How many values a resource's manifest has for a metadata key (0 when none)."
+    },
+    {
+      "category": "Resources",
+      "example": "for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end",
+      "name": "GetRegisteredCommands",
+      "params": [],
+      "returns": "table",
+      "side": "shared",
+      "summary": "Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows."
+    },
+    {
+      "category": "Resources",
+      "example": "print(table.concat(GetResourceCommands('my-res'), ', '))",
+      "name": "GetResourceCommands",
+      "params": [
+        {
+          "description": "Resource name.",
+          "name": "resource",
+          "type": "string"
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The command names one resource registered with `RegisterCommand` (empty list when none)."
+    },
+    {
+      "category": "StateBags",
+      "example": "for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end",
+      "name": "GetStateBagKeys",
+      "params": [
+        {
+          "description": "State bag name.",
+          "name": "bagName",
+          "type": "string"
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it."
     },
     {
       "category": "Resources",

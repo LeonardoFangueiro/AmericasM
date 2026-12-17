@@ -1271,6 +1271,23 @@ declare function GetResourceMetadata(resource: string, key: string, index?: numb
 declare function GetNumResourceMetadata(resource: string, key: string): number;
 
 /**
+ * [shared] Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+ */
+declare function GetRegisteredCommands(): Record<string, any>;
+
+/**
+ * [shared] The command names one resource registered with `RegisterCommand` (empty list when none).
+ * @param resource Resource name.
+ */
+declare function GetResourceCommands(resource: string): string[];
+
+/**
+ * [shared] The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+ * @param bagName State bag name.
+ */
+declare function GetStateBagKeys(bagName: string): string[];
+
+/**
  * [shared] How many resources are loaded on this side, the calling resource included.
  */
 declare function GetNumResources(): number;

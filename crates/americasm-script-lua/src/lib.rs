@@ -750,6 +750,17 @@ impl BridgeState {
             .map(|(v, _)| v)
     }
 
+    /// Keys this VM's state bag cache holds for `target`, sorted.
+    fn bag_keys(&self, target: BagTarget) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .bag_cache
+            .get(&target)
+            .map(|m| m.keys().map(|k| k.to_string()).collect())
+            .unwrap_or_default();
+        keys.sort();
+        keys
+    }
+
     /// Writes a State Bag entry with zero-allocation equality dedup & in-place per-tick coalescing.
     fn write_bag(
         &mut self,
@@ -1539,6 +1550,8 @@ type SharedVmMap = Arc<Mutex<BTreeMap<String, Arc<Mutex<ResourceVm>>>>>;
 type SharedAliases = Arc<Mutex<HashMap<String, String>>>;
 /// Manifest values `GetResourceMetadata` reads: resource -> key -> values in order.
 type SharedMetadata = Arc<Mutex<HashMap<String, HashMap<String, Vec<String>>>>>;
+/// Names of the commands each resource registered (`GetRegisteredCommands`): resource -> names.
+type SharedCommandNames = Arc<Mutex<BTreeMap<String, Vec<String>>>>;
 
 /// The FiveM metadata keys a resource's manifest answers for (`version`, `author`, ...).
 fn resource_metadata(res: &ResourceBundle) -> HashMap<String, Vec<String>> {
@@ -1617,6 +1630,8 @@ pub struct LuaScriptRuntime {
     aliases: SharedAliases,
     /// Manifest values of loaded resources for `GetResourceMetadata`.
     metadata: SharedMetadata,
+    /// Commands registered per resource, for `GetRegisteredCommands`.
+    command_names: SharedCommandNames,
     scratch_vms: Vec<Arc<Mutex<ResourceVm>>>,
     /// While set, an event dispatch reaches only this resource (see `settings_changed`).
     event_target: Option<String>,
@@ -1644,6 +1659,7 @@ impl LuaScriptRuntime {
             func_refs: Arc::default(),
             aliases: Arc::default(),
             metadata: Arc::default(),
+            command_names: Arc::default(),
             scratch_vms: Vec::new(),
             event_target: None,
             typed_events: TypedEventRegistry::new(),
@@ -1894,6 +1910,7 @@ impl LuaScriptRuntime {
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
         self.metadata.lock_recover().remove(name);
+        self.command_names.lock_recover().remove(name);
         let final_metrics = removed
             .map(|arc| {
                 let mut vm = arc.lock().expect("vm lock");
@@ -1983,6 +2000,7 @@ impl LuaScriptRuntime {
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
         self.metadata.lock_recover().remove(name);
+        self.command_names.lock_recover().remove(name);
         if let Some(vm_arc) = removed {
             let mut vm = vm_arc.lock().expect("vm lock");
             // The resource's assemblies stop before its Lua state goes.
@@ -3811,11 +3829,19 @@ impl LuaScriptRuntime {
             let res = Arc::clone(&res_arc);
             let bridge = self.bridge.clone();
             let regs = local_handlers.clone();
+            let command_names = self.command_names.clone();
             globals.set(
                 "RegisterCommand",
                 lua.create_function(
                     move |lua, (name, handler, restricted): (String, Function, Option<bool>)| {
                         let key = lua.create_registry_value(handler)?;
+                        {
+                            let mut all = command_names.lock_recover();
+                            let mine = all.entry(res.to_string()).or_default();
+                            if !mine.contains(&name) && mine.len() < 4096 {
+                                mine.push(name.clone());
+                            }
+                        }
                         let cmd_lc = name.trim().to_ascii_lowercase();
                         let is_restricted = restricted.unwrap_or(false);
                         regs.lock_recover()
@@ -4290,6 +4316,23 @@ impl LuaScriptRuntime {
                 })?,
             )?;
         }
+        // `GetStateBagKeys(bagName)` -> sorted list of the keys the bag holds.
+        {
+            let bridge = self.bridge.clone();
+            globals.set(
+                "GetStateBagKeys",
+                lua.create_function(move |lua, bag_spec: mlua::LuaString| {
+                    let target = parse_bag_target(&bag_spec.to_str()?)
+                        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                    let keys = bridge.lock_recover().bag_keys(target);
+                    let out = lua.create_table()?;
+                    for (i, k) in keys.iter().enumerate() {
+                        out.set(i + 1, k.as_str())?;
+                    }
+                    Ok(out)
+                })?,
+            )?;
+        }
         {
             let res = Arc::clone(&res_arc);
             let bridge = self.bridge.clone();
@@ -4610,6 +4653,41 @@ impl LuaScriptRuntime {
                         .get(&name)
                         .and_then(|m| m.get(&key))
                         .map_or(0, Vec::len))
+                })?,
+            )?;
+        }
+        // `GetRegisteredCommands()` -> `{ {resource=, name=}, ... }`, `GetResourceCommands(res)` ->
+        // `{ name, ... }`: the commands loaded resources registered with `RegisterCommand`.
+        {
+            let command_names = self.command_names.clone();
+            globals.set(
+                "GetRegisteredCommands",
+                lua.create_function(move |lua, ()| {
+                    let out = lua.create_table()?;
+                    let mut n = 1;
+                    for (res, names) in command_names.lock_recover().iter() {
+                        for name in names {
+                            let row = lua.create_table()?;
+                            row.set("resource", res.as_str())?;
+                            row.set("name", name.as_str())?;
+                            out.set(n, row)?;
+                            n += 1;
+                        }
+                    }
+                    Ok(out)
+                })?,
+            )?;
+            let command_names = self.command_names.clone();
+            globals.set(
+                "GetResourceCommands",
+                lua.create_function(move |lua, res: String| {
+                    let out = lua.create_table()?;
+                    if let Some(names) = command_names.lock_recover().get(&res) {
+                        for (i, name) in names.iter().enumerate() {
+                            out.set(i + 1, name.as_str())?;
+                        }
+                    }
+                    Ok(out)
                 })?,
             )?;
         }
@@ -9278,6 +9356,7 @@ impl ScriptRuntime for LuaScriptRuntime {
         func_ref::purge_resource(&self.func_refs, name);
         self.aliases.lock_recover().retain(|_, provider| provider != name);
         self.metadata.lock_recover().remove(name);
+        self.command_names.lock_recover().remove(name);
         let Some(vm_arc) = removed else {
             return Err(ScriptError::ResourceNotLoaded(name.to_owned()));
         };
