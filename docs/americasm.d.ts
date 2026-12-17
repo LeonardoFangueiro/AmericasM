@@ -289,16 +289,22 @@ interface AmericasmExports_americasm_economy {
   TransferMoney(fromSrc: number, toSrc: number, account: string, amount: number): Record<string, any>;
 }
 
-/** Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote. (v1.0.0) */
+/** Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it. (v1.0.0) */
 interface AmericasmExports_americasm_emotes {
   /** Closes the emote wheel. */
   CloseWheel(): boolean;
   /** The emotes on the wheel: { id, label, dict, clip, flags }. */
   GetEmotes(): Record<string, any>[];
+  /** The emote ids on the player's wheel, in order (saved on this PC). */
+  GetFavourites(): string[];
   /** Opens the emote wheel. */
   OpenWheel(): boolean;
   /** Plays a wheel emote by id (synced to nearby players). */
   PlayEmoteById(id: string): boolean;
+  /** The emote id a typed name means: id, label, or a unique start of either. */
+  SearchEmote(query: string): string | null;
+  /** Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full). */
+  SetFavourite(id: string, on: boolean): boolean;
 }
 
 /** Reference AmericasM V2 freeroam template demonstrating @americasm-lib/init.lua callbacks, menus, and notifications (v2.0.0) */

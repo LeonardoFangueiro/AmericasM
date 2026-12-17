@@ -3580,7 +3580,7 @@ Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM l
 
 ### `americasm-emotes` (`v1.0.0`)
 
-Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote.
+Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it.
 
 #### Client Exports
 
@@ -3589,6 +3589,9 @@ Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mou
 | `exports["americasm-emotes"].OpenWheel` | `()` | `boolean` | Opens the emote wheel. |
 | `exports["americasm-emotes"].CloseWheel` | `()` | `boolean` | Closes the emote wheel. |
 | `exports["americasm-emotes"].GetEmotes` | `()` | `table[]` | The emotes on the wheel: { id, label, dict, clip, flags }. |
+| `exports["americasm-emotes"].GetFavourites` | `()` | `string[]` | The emote ids on the player's wheel, in order (saved on this PC). |
+| `exports["americasm-emotes"].SetFavourite` | `(id: string, on: boolean)` | `boolean` | Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full). |
+| `exports["americasm-emotes"].SearchEmote` | `(query: string)` | `string?` | The emote id a typed name means: id, label, or a unique start of either. |
 | `exports["americasm-emotes"].PlayEmoteById` | `(id: string)` | `boolean` | Plays a wheel emote by id (synced to nearby players). |
 
 ### `americasm-freeroam-template` (`v2.0.0`)

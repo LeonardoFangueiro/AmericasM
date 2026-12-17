@@ -45660,6 +45660,29 @@
           "returns": "table[]"
         },
         {
+          "description": "The emote ids on the player's wheel, in order (saved on this PC).",
+          "name": "GetFavourites",
+          "params": [],
+          "returns": "string[]"
+        },
+        {
+          "description": "Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full).",
+          "name": "SetFavourite",
+          "params": [
+            "id: string",
+            "on: boolean"
+          ],
+          "returns": "boolean"
+        },
+        {
+          "description": "The emote id a typed name means: id, label, or a unique start of either.",
+          "name": "SearchEmote",
+          "params": [
+            "query: string"
+          ],
+          "returns": "string?"
+        },
+        {
           "description": "Plays a wheel emote by id (synced to nearby players).",
           "name": "PlayEmoteById",
           "params": [
@@ -45668,7 +45691,7 @@
           "returns": "boolean"
         }
       ],
-      "description": "Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote.",
+      "description": "Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it.",
       "resource": "americasm-emotes",
       "server": [],
       "version": "1.0.0"

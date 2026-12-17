@@ -179,8 +179,11 @@ lib = {}
 ---@class AmericasmExports_americasm_emotes
 ---@field CloseWheel fun(): boolean Closes the emote wheel.
 ---@field GetEmotes fun(): table[] The emotes on the wheel: { id, label, dict, clip, flags }.
+---@field GetFavourites fun(): string[] The emote ids on the player's wheel, in order (saved on this PC).
 ---@field OpenWheel fun(): boolean Opens the emote wheel.
 ---@field PlayEmoteById fun(id: string): boolean Plays a wheel emote by id (synced to nearby players).
+---@field SearchEmote fun(query: string): string? The emote id a typed name means: id, label, or a unique start of either.
+---@field SetFavourite fun(id: string, on: boolean): boolean Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full).
 
 ---@class AmericasmExports_americasm_freeroam_template
 ---@field getWelcomeMessage fun(): string Returns the configured freeroam welcome message.
