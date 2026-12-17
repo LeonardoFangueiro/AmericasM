@@ -79,14 +79,29 @@ fn event(name: &str, args: Vec<ScriptValue>) -> ScriptEvent {
     }
 }
 
+/// Runs the spin `SAMPLES` times and returns the shortest wall-clock time. A scheduler pause
+/// can only add time to a sample, never remove it, so the minimum is the closest we get to the
+/// real cost of `n` iterations on a shared runner.
+fn spin_time(rt: &mut LuaScriptRuntime, host: &InMemoryHostApi, n: i64) -> Duration {
+    const SAMPLES: usize = 5;
+    (0..SAMPLES)
+        .map(|_| {
+            let started = Instant::now();
+            rt.dispatch_event(&event("test:spin", vec![ScriptValue::Int(n)]), host)
+                .unwrap();
+            started.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
 /// Finds a loop length whose run takes at least `target` (and well under the 250 ms budget).
+/// Sizing uses the minimum of several samples, so one descheduled calibration run cannot pick a
+/// loop that is really shorter than `target`.
 fn size_spin(rt: &mut LuaScriptRuntime, host: &InMemoryHostApi, target: Duration) -> i64 {
     let mut n: i64 = 50_000;
     loop {
-        let started = Instant::now();
-        rt.dispatch_event(&event("test:spin", vec![ScriptValue::Int(n)]), host)
-            .unwrap();
-        let took = started.elapsed();
+        let took = spin_time(rt, host, n);
         if took >= target || n >= 400_000_000 {
             assert!(took < Duration::from_millis(150), "spin sized at {took:?}");
             return n;
