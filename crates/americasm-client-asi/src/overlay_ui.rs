@@ -16,6 +16,7 @@
 mod browser_home;
 mod browser_shell;
 mod creator_looks;
+mod creator_pieces;
 pub use creator_looks::LookAction;
 #[cfg(test)]
 mod browser_shots_tests;
@@ -1130,6 +1131,14 @@ pub enum HitAction {
     /// Browser row: the model at this position of `PED_MODELS`.
     CreatorBrowsePick(u16),
     CreatorBrowseFocusSearch,
+    /// Opens the piece browser for a Creator row (all its hairstyles, tops ...).
+    CreatorPieces(CreatorField),
+    /// Piece browser sub-category tab (`None` = all), as an index into its sub-categories.
+    CreatorPiecesSub(Option<u8>),
+    /// Piece browser row: the row's position to wear.
+    CreatorPiecesPick(u16),
+    /// Piece browser: wear a random piece from what the list shows.
+    CreatorPiecesRandom,
     Notification(notifications::NotificationHitAction),
     Streamer(streamer::StreamerHitAction),
 }
@@ -3255,6 +3264,10 @@ pub struct StandaloneOverlayUi {
     pub creator_browse_open: bool,
     pub creator_browse_group: Option<PedGroup>,
     pub creator_browse_query: String,
+    /// The row the browser lists pieces for; `None` lists characters.
+    pub creator_pieces: Option<CreatorField>,
+    /// The piece browser's sub-category (`None` = all).
+    pub creator_pieces_sub: Option<&'static str>,
     pub creator_browse_focused: bool,
     pub creator_browse_scroll: usize,
     /// Rows the browser list showed last frame (for the mouse wheel).
@@ -3395,6 +3408,8 @@ impl StandaloneOverlayUi {
             creator_browse_open: false,
             creator_browse_group: None,
             creator_browse_query: String::new(),
+            creator_pieces: None,
+            creator_pieces_sub: None,
             creator_browse_focused: false,
             creator_browse_scroll: 0,
             creator_browse_visible: 12,
@@ -4550,7 +4565,11 @@ impl StandaloneOverlayUi {
             && self.creator_open
             && self.creator_browse_open
         {
-            let len = self.creator_model_list().len();
+            let len = if self.creator_pieces.is_some() {
+                self.creator_piece_list().len() + 1
+            } else {
+                self.creator_model_list().len()
+            };
             let max_scroll = len.saturating_sub(self.creator_browse_visible.max(1));
             if delta < 0 {
                 self.creator_browse_scroll = (self.creator_browse_scroll + 3).min(max_scroll);
@@ -4971,6 +4990,10 @@ impl StandaloneOverlayUi {
             HitAction::CreatorPrevModel => self.step_creator_model(-1),
             HitAction::CreatorNextModel => self.step_creator_model(1),
             HitAction::CreatorBrowseToggle => {
+                if self.creator_pieces.take().is_some() {
+                    // The panel showed pieces: the Look tab's button shows characters instead.
+                    self.creator_browse_open = self.creator_tab == 0 && !self.creator_browse_open;
+                }
                 self.creator_browse_open = !self.creator_browse_open;
                 self.creator_browse_focused = self.creator_browse_open;
                 if self.creator_browse_open {
@@ -4990,6 +5013,36 @@ impl StandaloneOverlayUi {
             HitAction::CreatorBrowseFocusSearch => {
                 self.creator_browse_focused = true;
                 None
+            }
+            HitAction::CreatorPieces(field) => {
+                if self.creator_browse_open && self.creator_pieces == Some(field) {
+                    self.creator_browse_open = false;
+                    self.creator_pieces = None;
+                } else {
+                    self.open_creator_pieces(field);
+                }
+                None
+            }
+            HitAction::CreatorPiecesSub(idx) => {
+                self.creator_pieces_sub = idx.and_then(|i| {
+                    self.creator_piece_subs().get(usize::from(i)).copied()
+                });
+                self.creator_browse_scroll = 0;
+                None
+            }
+            HitAction::CreatorPiecesPick(pos) => self.wear_creator_piece(pos),
+            HitAction::CreatorPiecesRandom => {
+                let list = self.creator_piece_list();
+                if list.is_empty() {
+                    return None;
+                }
+                self.creator_rand_seed = self
+                    .creator_rand_seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let pick = list[(self.creator_rand_seed >> 33) as usize % list.len()];
+                self.scroll_pieces_to(pick.pos);
+                self.wear_creator_piece(pick.pos)
             }
             HitAction::CreatorAdjust(CreatorField::Outfit, delta) => {
                 self.step_creator_outfit(delta)
@@ -5019,6 +5072,9 @@ impl StandaloneOverlayUi {
                     self.anim.tab_since = Some(now);
                 }
                 self.creator_tab = tab;
+                if self.creator_pieces.take().is_some() {
+                    self.creator_browse_open = false;
+                }
                 None
             }
             HitAction::CreatorToggleZoom => {
@@ -6276,6 +6332,8 @@ impl StandaloneOverlayUi {
                     h.bool(self.creator_browse_open);
                     h.u8(self.creator_browse_group.map_or(255, |g| g as u8));
                     h.str(&self.creator_browse_query);
+                    h.u8(self.creator_pieces.map_or(255, |f| f as u8));
+                    h.opt_str(self.creator_pieces_sub);
                     h.bool(self.creator_browse_focused);
                     h.usize(self.creator_browse_scroll);
                     h.u32(u32::from(self.creator_outfit_idx));
@@ -7979,6 +8037,26 @@ impl StandaloneOverlayUi {
                 self.creator_arrow(canvas, right, 1, *right_act);
                 let vx = left.x + left.w + 6;
                 let vw = right.x - vx - 6;
+                // Rows with a catalog open the piece browser from their value.
+                if let HitAction::CreatorAdjust(field, _) = *left_act
+                    && creator_pieces::browsable(field)
+                {
+                    let value_rect = HitRect::new(vx - 4, sy + 2, vw + 8, sh - 4);
+                    let open = self.creator_browse_open && self.creator_pieces == Some(field);
+                    if open || value_rect.contains(self.cursor_x, self.cursor_y) {
+                        canvas.round_rect(
+                            value_rect.x,
+                            value_rect.y,
+                            value_rect.w,
+                            value_rect.h,
+                            6,
+                            Some(COL_BG_HOVER),
+                            None,
+                        );
+                    }
+                    self.hit_rects
+                        .push((value_rect, HitAction::CreatorPieces(field)));
+                }
                 let (vw_text, vh) = OverlayCanvas::measure_text(value, font, 14, 500);
                 let text_x = if vw_text <= vw {
                     vx + (vw - vw_text) / 2
@@ -8091,7 +8169,11 @@ impl StandaloneOverlayUi {
             canvas.fade_rect(mx, my, mw, mh, open_t);
 
             if self.creator_browse_open {
-                self.draw_creator_browser(canvas, mx + mw + 12, my, w, mh);
+                if self.creator_pieces.is_some() {
+                    self.draw_creator_pieces(canvas, mx + mw + 12, my, w, mh);
+                } else {
+                    self.draw_creator_browser(canvas, mx + mw + 12, my, w, mh);
+                }
             }
         }
     }
@@ -8938,6 +9020,19 @@ impl FnvHasher64 {
                 self.u32(u32::from(i));
             }
             Some(HitAction::CreatorBrowseFocusSearch) => self.u8(32),
+            Some(HitAction::CreatorPieces(f)) => {
+                self.u8(105);
+                self.u8(f as u8);
+            }
+            Some(HitAction::CreatorPiecesSub(i)) => {
+                self.u8(106);
+                self.u8(i.unwrap_or(255));
+            }
+            Some(HitAction::CreatorPiecesPick(p)) => {
+                self.u8(107);
+                self.u32(u32::from(p));
+            }
+            Some(HitAction::CreatorPiecesRandom) => self.u8(108),
             Some(HitAction::Notification(act)) => {
                 self.u8(33);
                 match act {
