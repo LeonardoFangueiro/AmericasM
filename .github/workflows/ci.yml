@@ -1,5 +1,8 @@
 name: CI
 
+# Tiers (docs/GATE.md): this workflow is the PR tier on pull requests and the merge tier on
+# pushes to main/dev. Long soak and load runs live in nightly.yml. Any branch can run this
+# workflow by hand (Actions > CI > Run workflow) before it asks to merge.
 on:
   push:
     branches:
@@ -7,6 +10,7 @@ on:
       - dev
       - dev/**
   pull_request:
+  workflow_dispatch:
 
 # Pull requests cancel their older run. Branch pushes don't: a busy branch would otherwise never
 # finish a run. GitHub keeps one run going plus the newest one waiting, so the branch is still
@@ -22,6 +26,36 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  commit-text:
+    name: Commit and PR text (no AI attribution, no private names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check commit messages, authors and the pull request text
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          # Comma-separated words that must never appear, kept as a secret so the list itself
+          # is not in the repository. Empty for pull requests from forks.
+          EXTRA_FORBIDDEN: ${{ secrets.FORBIDDEN_WORDS }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then
+            range="$BEFORE..$SHA"
+          else
+            range="$SHA"
+          fi
+          bash tools/ci/check-traces.sh "$range"
+
   node-runtime:
     name: Node runtime (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
@@ -45,7 +79,7 @@ jobs:
         # Fails instead of skipping when Node is missing or too old.
         env:
           AMERICASM_NODE_TESTS: "1"
-        run: cargo test --locked -p americasm-script-node
+        run: cargo test --locked --no-fail-fast -p americasm-script-node
 
   windows-workspace:
     name: Windows (x86_64 full workspace + resources)
@@ -69,11 +103,14 @@ jobs:
       - name: Clippy (full workspace)
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test (full workspace)
+        # The three WAN soak tests run in release mode in nightly.yml (docs/GATE.md).
         # One test at a time: client/server tests run real sockets and per-tick Lua budgets
         # that shared 2-vCPU CI runners miss when tests compete for the CPU.
         env:
           AMERICASM_CS_TESTS: "1"
-        run: cargo test --locked --workspace -- --test-threads=1
+        run: >-
+          cargo test --locked --no-fail-fast --workspace -- --test-threads=1
+          --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
       - name: Validate bundled 29-resource V2 RP pack & check conflicts
         run: |
           cargo run --locked -p americasm-cli -- validate resources
@@ -143,12 +180,13 @@ jobs:
           -p americasm-bench
           -- -D warnings
       - name: Test (cross-platform server, CLI & shared crates)
+        # The three WAN soak tests run in release mode in nightly.yml (docs/GATE.md).
         # One test at a time: the server tests run real sockets and per-tick time budgets,
         # and the smaller Linux/macOS runners miss those deadlines when tests share the CPU.
         env:
           AMERICASM_CS_TESTS: "1"
         run: >-
-          cargo test --locked --target ${{ matrix.target }}
+          cargo test --locked --no-fail-fast --target ${{ matrix.target }}
           -p americasm-proto
           -p americasm-aob
           -p americasm-resources
@@ -168,6 +206,7 @@ jobs:
           -p americasm-pcap
           -p americasm-bench
           -- --test-threads=1
+          --skip v3_128_bot_wan_impaired_soak_exit_gates --skip v3_256_bot_wan_impaired_soak_exit_gates --skip soak_32_clients_wan_3pct_loss_100ms_rtt_jitter_reordering_and_nat_rebind
       - name: Generated API docs and editor types are up to date
         if: runner.os == 'Linux'
         run: sh tools/gen-api.sh --check
