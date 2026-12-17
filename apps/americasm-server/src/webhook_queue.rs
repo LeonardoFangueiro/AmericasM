@@ -2259,31 +2259,50 @@ fn send_pinned_http_within(
             }
         }
     }
-    // Only the status line is decoded: a body cut inside a multibyte character must not
-    // invalidate a status that already arrived.
-    let line_end = resp.iter().position(|&b| b == b'\n').unwrap_or(resp.len());
-    let line = std::str::from_utf8(&resp[..line_end]).unwrap_or("");
-    let code = line.split_whitespace().nth(1);
-    // A cut-short read must show the byte after the code: `50` of a slow `500` is not a status.
-    let code_is_complete = !cut_short
-        || code.is_some_and(|c| {
-            line.find(c)
-                .is_some_and(|at| line.len() > at + c.len() || line_end < resp.len())
-        });
-    let status = code
-        .filter(|_| code_is_complete)
-        .and_then(|code| code.parse::<u16>().ok())
-        .unwrap_or(0);
+    let status = parse_status_line(&resp, cut_short);
     if status == 0 {
         return Err("remote server returned empty or malformed HTTP status line".to_owned());
     }
     Ok(status)
 }
 
+/// The status code of the HTTP response in `resp`, or 0 when there is none. `cut_short` is true
+/// when the read ended early (deadline or I/O error), so the buffer may stop inside the status line.
+fn parse_status_line(resp: &[u8], cut_short: bool) -> u16 {
+    // Only the status line is decoded: a body cut inside a multibyte character must not
+    // invalidate a status that already arrived.
+    let line_end = resp.iter().position(|&b| b == b'\n').unwrap_or(resp.len());
+    let line = std::str::from_utf8(&resp[..line_end]).unwrap_or("");
+    let code = line.split_whitespace().nth(1);
+    // The code's own end inside the line (not the first place its text occurs: a line cut right
+    // after "HTTP/1.1 1" would otherwise find the "1" of "1.1").
+    let code_end = code.map(|c| c.as_ptr() as usize - line.as_ptr() as usize + c.len());
+    // A cut-short read must show the byte after the code: `50` of a slow `500` is not a status.
+    let code_is_complete =
+        !cut_short || code_end.is_some_and(|end| line.len() > end || line_end < resp.len());
+    code.filter(|_| code_is_complete)
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn a_status_line_cut_inside_the_version_is_not_a_status() {
+        // The deadline cut the line right after the "1" of the version or of the code.
+        for cut in [&b"HTTP/1.1 1"[..], &b"HTTP/1.0 1"[..], &b"HTTP/1.1 50"[..]] {
+            assert_eq!(parse_status_line(cut, true), 0, "{:?}", cut);
+        }
+        // The byte after the code proves it complete.
+        assert_eq!(parse_status_line(b"HTTP/1.1 204 No Content\r\n", true), 204);
+        assert_eq!(parse_status_line(b"HTTP/1.1 204 ", true), 204);
+        assert_eq!(parse_status_line(b"HTTP/1.0 200\r\nx", true), 200);
+        assert_eq!(parse_status_line(b"HTTP/1.1 200", false), 200);
+        assert_eq!(parse_status_line(b"", true), 0);
+    }
 
     fn request_to(addr: SocketAddr) -> OutboundWebhookRequest {
         OutboundWebhookRequest {
