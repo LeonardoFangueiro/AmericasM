@@ -18,6 +18,7 @@ americasm-hook.workspace = true
 americasm-nui.workspace = true
 americasm-resources.workspace = true
 americasm-script-lua.workspace = true
+americasm-script-qjs.workspace = true
 americasm-scripting.workspace = true
 americasm-vfs.workspace = true
 americasm-voice.workspace = true

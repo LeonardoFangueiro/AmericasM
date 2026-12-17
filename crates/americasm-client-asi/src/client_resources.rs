@@ -527,9 +527,10 @@ impl ClientResourceManager {
             hard_budget_us: CLIENT_LUA_HARD_BUDGET_US,
             gc_step_kb: 8,
         };
-        let runtime = LuaScriptRuntime::new(ScriptSide::Client, sandbox);
+        let mut runtime = LuaScriptRuntime::new(ScriptSide::Client, sandbox);
         runtime.set_draw_host(Some(Arc::new(crate::script_draw::GameDrawHost::default())));
         runtime.set_player_language(crate::system_language::read().as_deref());
+        runtime.set_client_js_loader(Some(Arc::new(americasm_script_qjs::QuickJsLoader::new())));
         Self {
             runtime,
             host: InMemoryHostApi::new(),

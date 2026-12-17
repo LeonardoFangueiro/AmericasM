@@ -1109,7 +1109,7 @@ pub fn convert_fxmanifest(
     } else {
         if js_count > 0 {
             notes.push(format!(
-                "{js_count} JavaScript script(s) next to Lua scripts: server JS runs with Node.js once the server owner lists '{resource_name}' in allow_node_resources; client scripts must be Lua"
+                "{js_count} JavaScript script(s) next to Lua scripts: server JS runs with Node.js once the server owner lists '{resource_name}' in allow_node_resources; client JS runs in the game's built-in JavaScript engine"
             ));
         }
         None

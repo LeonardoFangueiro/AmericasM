@@ -255,7 +255,8 @@ Enable `americasm-compat-framework` in `server.toml`. Resources whose manifests 
 ## 9. Languages
 
 - **Lua 5.4** is the main language, on both server and client. Most FiveM Lua runs after conversion.
-- **JavaScript** runs as a sandboxed subset on the server (`runtime = "js"` under `[resource]`): variables, functions, arrow functions, objects, arrays, loops, `JSON`, events, `exports.register` / `exports.call`. It is not Node.js, so `require`, npm packages, `fs`, timers from Node and network access are not there. One resource runs one language: a FiveM resource that mixes `.js` and `.lua` scripts has to be split in two (the converter says so).
+- **JavaScript** runs as a sandboxed subset on the server (`runtime = "js"` under `[resource]`): variables, functions, arrow functions, objects, arrays, loops, `JSON`, events, `exports.register` / `exports.call`. It is not Node.js, so `require`, npm packages, `fs`, timers from Node and network access are not there. Servers that list the resource in `allow_node_resources` run its server JavaScript with Node.js instead.
+- **Client JavaScript** runs in the game's built-in JavaScript engine (ES2023, no Node). FiveM's client JS API works: every native as a global (`GetPlayerPed(-1)`), `on` / `onNet` / `emit` / `emitNet`, `setTick`, `setTimeout` / `setInterval`, `Wait` / `Delay` as promises, `exports`, `console.log`. A resource can mix `.lua` and `.js` client scripts: events, exports and functions passed between them work both ways. A JS script gets 64 MiB of memory, and a loop that does not yield for 1 second is stopped with an error that names the resource.
 - **C#** server resources run on .NET 8 when the server allows them. `BaseScript`, `EventHandlers`, `Tick` and `Debug.WriteLine` work as in FiveM. See [CSHARP.md](CSHARP.md).
 
 ### FiveM's Lua additions
