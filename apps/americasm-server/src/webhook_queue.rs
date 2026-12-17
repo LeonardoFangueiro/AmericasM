@@ -2235,11 +2235,15 @@ fn send_pinned_http_within(
     let mut resp = Vec::with_capacity(512);
     let mut buf = [0u8; 1024];
     let read_deadline = Instant::now() + total;
+    // True when the read stopped for the deadline or an I/O error rather than a clean EOF or the
+    // size cap, so the buffer may end in the middle of the status line.
+    let mut cut_short = false;
     while resp.len() < MAX_WEBHOOK_RESP_BYTES {
         let Some(left) = read_deadline
             .checked_duration_since(Instant::now())
             .filter(|d| !d.is_zero())
         else {
+            cut_short = true;
             break;
         };
         let _ = stream.set_read_timeout(Some(left.min(LIVE_WEBHOOK_IO_TIMEOUT)));
@@ -2249,16 +2253,25 @@ fn send_pinned_http_within(
                 let take = n.min(MAX_WEBHOOK_RESP_BYTES - resp.len());
                 resp.extend_from_slice(&buf[..take]);
             }
-            Err(_) => break,
+            Err(_) => {
+                cut_short = true;
+                break;
+            }
         }
     }
-    let line = std::str::from_utf8(&resp)
-        .ok()
-        .and_then(|s| s.lines().next())
-        .unwrap_or("");
-    let status = line
-        .split_whitespace()
-        .nth(1)
+    // Only the status line is decoded: a body cut inside a multibyte character must not
+    // invalidate a status that already arrived.
+    let line_end = resp.iter().position(|&b| b == b'\n').unwrap_or(resp.len());
+    let line = std::str::from_utf8(&resp[..line_end]).unwrap_or("");
+    let code = line.split_whitespace().nth(1);
+    // A cut-short read must show the byte after the code: `50` of a slow `500` is not a status.
+    let code_is_complete = !cut_short
+        || code.is_some_and(|c| {
+            line.find(c)
+                .is_some_and(|at| line.len() > at + c.len() || line_end < resp.len())
+        });
+    let status = code
+        .filter(|_| code_is_complete)
         .and_then(|code| code.parse::<u16>().ok())
         .unwrap_or(0);
     if status == 0 {
@@ -2322,6 +2335,65 @@ mod tests {
         // The status line arrived before the deadline, so the delivery still counts.
         assert_eq!(outcome, Ok(200));
         drop(server);
+    }
+
+    /// Serves `chunks` (bytes, pause before the next) to one connection and returns the outcome of
+    /// a delivery bounded by `total`.
+    fn drip(chunks: Vec<(Vec<u8>, u64)>, total: Duration) -> Result<u16, String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = conn.read(&mut req);
+            for (bytes, pause_ms) in chunks {
+                if conn.write_all(&bytes).is_err() {
+                    return;
+                }
+                let _ = conn.flush();
+                thread::sleep(Duration::from_millis(pause_ms));
+            }
+        });
+        let outcome = send_pinned_http_within(addr, &request_to(addr), &[], total);
+        drop(server);
+        outcome
+    }
+
+    #[test]
+    fn plain_http_deadline_inside_the_status_code_is_not_a_status() {
+        // `50` of a slowly delivered `500` must not be read as status 50.
+        let outcome = drip(
+            vec![
+                (b"HTTP/1.1 ".to_vec(), 400),
+                (b"50".to_vec(), 800),
+                (b"0 Oops\r\n\r\n".to_vec(), 0),
+            ],
+            Duration::from_millis(600),
+        );
+        assert!(
+            outcome.is_err(),
+            "truncated status code accepted: {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn plain_http_status_survives_a_body_cut_inside_a_utf8_character() {
+        let euro = "\u{20ac}".as_bytes().to_vec();
+        let outcome = drip(
+            vec![
+                (
+                    b"HTTP/1.1 200 OK\r\n\r\n"
+                        .iter()
+                        .copied()
+                        .chain([euro[0]])
+                        .collect(),
+                    800,
+                ),
+                (euro[1..].to_vec(), 0),
+            ],
+            Duration::from_millis(400),
+        );
+        assert_eq!(outcome, Ok(200));
     }
 
     #[test]
