@@ -166,6 +166,10 @@ RegisterNuiCallback
 RemoveStateBagChangeHandler
 SaveResourceFile
 SendDuiMessage
+SendDuiMouseDown
+SendDuiMouseMove
+SendDuiMouseUp
+SendDuiMouseWheel
 SendLoadingScreenMessage
 SendNuiMessage
 SetAudioSubmixEffectParamFloat
