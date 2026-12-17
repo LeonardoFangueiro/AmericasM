@@ -48,6 +48,13 @@ fixed weekday.
 `result` is `PASS` only when every check passed. Other keys are kept for people and ignored by
 the gate.
 
+## Setting the version
+
+`tools/set-version.ps1 -Version <version>` writes the version everywhere it lives:
+`Cargo.toml`, the workspace crates in `Cargo.lock`, and the installer's manifest and version
+resource. Use it instead of editing by hand; the installer test and the release gate check that
+all of them agree.
+
 ## Rules for every change
 
 - **R1 Green dev.** `dev` is green on the merge tier. When it turns red, fixing it comes first.
