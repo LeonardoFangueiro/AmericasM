@@ -1488,6 +1488,25 @@ impl ResourceVm {
 }
 
 type SharedVmMap = Arc<Mutex<BTreeMap<String, Arc<Mutex<ResourceVm>>>>>;
+/// `provides` aliases of loaded resources: alias -> resource that provides it.
+type SharedAliases = Arc<Mutex<HashMap<String, String>>>;
+
+/// The loaded resource a script means by `name`: the resource of that name, else the one that
+/// provides it (a stand-in such as `americasm-target` for `ox_target`).
+fn resolve_resource_name(
+    vms: &BTreeMap<String, Arc<Mutex<ResourceVm>>>,
+    aliases: &SharedAliases,
+    name: &str,
+) -> String {
+    if vms.contains_key(name) {
+        return name.to_owned();
+    }
+    aliases
+        .lock_recover()
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| name.to_owned())
+}
 
 /// Sandboxed Lua 5.4 multi-resource runtime implementing [`ScriptRuntime`].
 /// Runs the compiled .NET assemblies (`.dll`) a server resource lists among its scripts, over
@@ -1518,6 +1537,8 @@ pub struct LuaScriptRuntime {
     export_call_depth: Arc<AtomicUsize>,
     /// Functions passed between this runtime's resources.
     func_refs: func_ref::SharedFuncRefs,
+    /// Names loaded resources provide for others (`[resource] provides`).
+    aliases: SharedAliases,
     scratch_vms: Vec<Arc<Mutex<ResourceVm>>>,
     /// While set, an event dispatch reaches only this resource (see `settings_changed`).
     event_target: Option<String>,
@@ -1543,6 +1564,7 @@ impl LuaScriptRuntime {
             bridge: Arc::new(Mutex::new(BridgeState::default())),
             export_call_depth: Arc::new(AtomicUsize::new(0)),
             func_refs: Arc::default(),
+            aliases: Arc::default(),
             scratch_vms: Vec::new(),
             event_target: None,
             typed_events: TypedEventRegistry::new(),
@@ -1791,6 +1813,7 @@ impl LuaScriptRuntime {
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
         let final_metrics = removed
             .map(|arc| {
                 let mut vm = arc.lock().expect("vm lock");
@@ -1878,6 +1901,7 @@ impl LuaScriptRuntime {
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
         if let Some(vm_arc) = removed {
             let mut vm = vm_arc.lock().expect("vm lock");
             // The resource's assemblies stop before its Lua state goes.
@@ -4457,11 +4481,14 @@ impl LuaScriptRuntime {
         // `GetResourceState(name)` -> "started" for loaded resources, else "missing".
         {
             let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
             let own = resource_name.to_owned();
             globals.set(
                 "GetResourceState",
                 lua.create_function(move |_, name: String| {
-                    let loaded = name == own || vms.lock_recover().contains_key(&name);
+                    let loaded = name == own
+                        || vms.lock_recover().contains_key(&name)
+                        || aliases.lock_recover().contains_key(&name);
                     Ok(if loaded { "started" } else { "missing" })
                 })?,
             )?;
@@ -7564,6 +7591,7 @@ impl LuaScriptRuntime {
         {
             let self_res = resource_name.to_owned();
             let vms_ref = self.vms.clone();
+            let aliases_ref = self.aliases.clone();
             let regs_for_call = local_handlers.clone();
             let regs_for_self_export = local_handlers;
             let caller_wd = Arc::clone(watchdog);
@@ -7593,6 +7621,7 @@ impl LuaScriptRuntime {
                     let proxy_mt = lua.create_table()?;
                     let self_res_inner = self_res.clone();
                     let vms_inner = vms_ref.clone();
+                    let aliases_inner = aliases_ref.clone();
                     let self_regs_inner = regs_for_self_export.clone();
                     let wd_outer = Arc::clone(&caller_wd);
                     let depth_outer = Arc::clone(&export_depth);
@@ -7600,9 +7629,13 @@ impl LuaScriptRuntime {
                     proxy_mt.set(
                         "__index",
                         lua.create_function(move |lua, (proxy_tbl, export_name): (Table, String)| {
-                            let target_res = target_res.clone();
                             let self_res = self_res_inner.clone();
                             let vms = vms_inner.clone();
+                            let target_res = resolve_resource_name(
+                                &vms.lock_recover(),
+                                &aliases_inner,
+                                &target_res,
+                            );
                             let self_regs = self_regs_inner.clone();
                             let wd_call = Arc::clone(&wd_outer);
                             let depth_call = Arc::clone(&depth_outer);
@@ -8765,12 +8798,12 @@ impl LuaScriptRuntime {
         host: &dyn ScriptHostApi,
     ) -> Result<ScriptValue, ScriptError> {
         self.bridge.lock_recover().sync_from_host(host);
-        let vm_arc = self
-            .vms
-            .lock_recover()
-            .get(resource)
-            .cloned()
-            .ok_or_else(|| ScriptError::ResourceNotLoaded(resource.to_owned()))?;
+        let vm_arc = {
+            let vms = self.vms.lock_recover();
+            let name = resolve_resource_name(&vms, &self.aliases, resource);
+            vms.get(&name).cloned()
+        }
+        .ok_or_else(|| ScriptError::ResourceNotLoaded(resource.to_owned()))?;
         let now = self.watchdog_now();
         let (res, quarantine_history) = {
             let mut vm = vm_arc.lock().expect("vm lock");
@@ -9032,6 +9065,12 @@ impl ScriptRuntime for LuaScriptRuntime {
             },
         };
         self.quarantined.lock_recover().remove(&name);
+        {
+            let mut aliases = self.aliases.lock_recover();
+            for alias in &res.manifest.resource.provides {
+                aliases.entry(alias.clone()).or_insert_with(|| name.clone());
+            }
+        }
         self.vms
             .lock_recover()
             .insert(name, Arc::new(Mutex::new(vm)));
@@ -9043,6 +9082,7 @@ impl ScriptRuntime for LuaScriptRuntime {
         self.typed_events.unregister_resource(name);
         let removed = self.vms.lock_recover().remove(name);
         func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
         let Some(vm_arc) = removed else {
             return Err(ScriptError::ResourceNotLoaded(name.to_owned()));
         };

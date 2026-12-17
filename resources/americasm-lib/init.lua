@@ -1822,6 +1822,11 @@ function lib.target.getZones()
     return targetZones
 end
 
+--- True while the Alt target menu is open.
+function lib.target.isOpen()
+    return targetEyeOpen
+end
+
 function lib.target.clear()
     for id in pairs(targetZones) do
         lib.target.removeZone(id)

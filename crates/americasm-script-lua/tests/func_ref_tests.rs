@@ -378,3 +378,47 @@ exports("bad", function(p, r) return LoadResourceModule(p, r) end)
     }
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_stand_in_answers_for_the_resource_it_provides() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config());
+    let (d1, _) = make("provides", "stand-in", TARGET, &["addZone", "select"]);
+    let toml = fs::read_to_string(d1.join("resource.toml")).unwrap();
+    fs::write(
+        d1.join("resource.toml"),
+        toml.replace(
+            "version = \"1.0.0\"\n",
+            "version = \"1.0.0\"\nprovides = [\"ox_target\"]\n",
+        ),
+    )
+    .unwrap();
+    let provider = ResourceBundle::load_from_dir(&d1).unwrap();
+    rt.load_resource(&provider, &host).unwrap();
+    let (d2, user) = make(
+        "provides",
+        "shop",
+        r#"
+assert(GetResourceState("ox_target") == "started")
+exports.ox_target:addZone({ name = "till", onSelect = function(d) return "paid " .. d end })
+"#,
+        &[],
+    );
+    rt.load_resource(&user, &host).unwrap();
+    let out = rt
+        .call_export(
+            "ox_target",
+            "select",
+            vec![ScriptValue::Str("till".into()), ScriptValue::Int(5)],
+            &host,
+        )
+        .unwrap();
+    assert_eq!(out, ScriptValue::Str("paid 5".into()));
+    rt.unload_resource("stand-in").unwrap();
+    assert!(
+        rt.call_export("ox_target", "select", vec![], &host)
+            .is_err()
+    );
+    let _ = fs::remove_dir_all(d1);
+    let _ = fs::remove_dir_all(d2);
+}
