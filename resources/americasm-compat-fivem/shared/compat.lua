@@ -7,6 +7,8 @@ if type(Compat) == "table" and Compat.__americasm_compat == true then
     return Compat
 end
 
+local type = type
+
 local currentResource = (type(GetCurrentResourceName) == "function" and GetCurrentResourceName()) or "unknown"
 
 Compat = {

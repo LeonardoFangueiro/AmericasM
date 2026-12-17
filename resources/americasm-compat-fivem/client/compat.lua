@@ -1,5 +1,7 @@
 -- AmericasM V3 Opt-In Clean-Room Compatibility Adapter (Client)
 -- Provides client-side state bag proxy, ped handle shim, and RPC callback helpers.
+local type = type
+
 
 Compat.IS_SERVER = false
 

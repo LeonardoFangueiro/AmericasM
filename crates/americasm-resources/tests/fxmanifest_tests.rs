@@ -325,6 +325,7 @@ dependency 'es_extended'
         shared,
         &vec![
             "@americasm-compat-fivem/shared/compat.lua".to_owned(),
+            "@americasm-compat-fivem/shared/cfxlua.lua".to_owned(),
             "@americasm-compat-framework/shared/framework.lua".to_owned(),
             "@americasm-compat-framework/shared/locale.lua".to_owned(),
         ]

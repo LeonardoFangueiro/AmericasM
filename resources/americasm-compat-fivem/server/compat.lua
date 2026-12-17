@@ -1,5 +1,7 @@
 -- AmericasM V3 Opt-In Clean-Room Compatibility Adapter (Server)
 -- Provides server-side player roster tracking, identifier/ACE helpers, and RPC callback shims.
+local type = type
+
 
 Compat.IS_SERVER = true
 

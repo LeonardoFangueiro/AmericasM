@@ -6,3 +6,7 @@
 if type(Compat) == "table" and type(Compat.InstallGlobals) == "function" then
     Compat.InstallGlobals()
 end
+
+if type(Compat) == "table" and type(Compat.InstallCfxLua) == "function" then
+    Compat.InstallCfxLua()
+end
