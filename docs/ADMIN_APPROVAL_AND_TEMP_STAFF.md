@@ -2,8 +2,8 @@
 
 This document describes the architecture, security invariants, configuration, HTTP contracts, and operational guidance for:
 
-1. **F18 — Two-Person Admin Approval (Dual Control)** (`apps/americasm-server/src/admin_approval.rs`, `apps/americasm-webpanel/src/authz_features_routes.rs`, `apps/americasm-webpanel/web/authz_features.js`)
-2. **F20 — Temporary Staff Permissions** (`apps/americasm-server/src/temp_permissions.rs`, `apps/americasm-webpanel/src/authz_features_routes.rs`, `apps/americasm-webpanel/web/authz_features.js`)
+1. **F18: Two-Person Admin Approval (Dual Control)** (`apps/americasm-server/src/admin_approval.rs`, `apps/americasm-webpanel/src/authz_features_routes.rs`, `apps/americasm-webpanel/web/authz_features.js`)
+2. **F20: Temporary Staff Permissions** (`apps/americasm-server/src/temp_permissions.rs`, `apps/americasm-webpanel/src/authz_features_routes.rs`, `apps/americasm-webpanel/web/authz_features.js`)
 
 ---
 
@@ -95,7 +95,7 @@ BLAKE3(
 ### 1. Grant Model (Temporary Roles & Individual Permissions)
 
 - **Temporary role grants (`TempStaffRole`):** `viewer (1)`, `moderator (2)`, or `admin (3)`. `superadmin` / `owner` is intentionally excluded at both the Rust type level and HTTP parser level so no temporary grant can ever create an owner.
-- **Individual permission grants (`TempGrantKind::Permission`):** Normalized ACE permission tokens (`1..=128` printable ASCII, lowercase, no whitespace/control chars — matching `crates/americasm-scripting/src/ace.rs`), e.g. `command.kick`, `command.warn`, `admin.resmon`.
+- **Individual permission grants (`TempGrantKind::Permission`):** Normalized ACE permission tokens (`1..=128` printable ASCII, lowercase, no whitespace/control chars, matching `crates/americasm-scripting/src/ace.rs`), e.g. `command.kick`, `command.warn`, `admin.resmon`.
 - **Bounded UTC time windows:** Every grant requires `starts_at_unix_secs < ends_at_unix_secs` with maximum duration capped at **30 days (`2_592_000` seconds)** (`TempPermError::PermanentGrantForbidden`), preventing permanent grants disguised as temporary grants.
 
 ### 2. Optional Recurring Staff Shifts (UTC)

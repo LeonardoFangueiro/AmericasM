@@ -166,9 +166,12 @@ fn v1_heartbeat_stays_valid_with_long_gametype_and_mapname() {
             "{:?}",
             hb.tags
         );
-        if gt == "Freeroam" {
+        // Tags that fit the v1 limit (32 bytes) are sent as before, including ones over the
+        // v2 heartbeat's 24-character tag limit ("gametype:Freeroam Roleplay" is 26 bytes).
+        if gt.len() + "gametype:".len() <= 32 {
+            let expected = format!("gametype:{gt}");
             assert!(
-                hb.tags.iter().any(|t| t == "gametype:Freeroam"),
+                hb.tags.contains(&expected),
                 "a tag that fits is sent: {:?}",
                 hb.tags
             );

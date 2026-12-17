@@ -423,3 +423,230 @@ pub fn https_get_bytes(
         "native WinHTTP HTTPS fetch requires Windows".to_owned(),
     ))
 }
+
+/// Sends `body` as `application/json` with HTTPS POST to `url` (host must be in `allowed_hosts`)
+/// and returns the response body. Redirects are refused; only 200, 201 and 202 count as success.
+#[cfg(windows)]
+pub fn https_post_json(
+    url: &str,
+    allowed_hosts: &[&str],
+    body: &[u8],
+    timeout: Duration,
+) -> Result<Vec<u8>, InstallerError> {
+    use std::ffi::c_void;
+
+    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+    const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
+    const WINHTTP_OPTION_REDIRECT_POLICY_NEVER: u32 = 0;
+    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+    const MAX_RESPONSE: usize = 64 * 1024;
+
+    #[link(name = "winhttp")]
+    unsafe extern "system" {
+        fn WinHttpOpen(
+            agent: *const u16,
+            access_type: u32,
+            proxy: *const u16,
+            proxy_bypass: *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSetTimeouts(
+            handle: *mut c_void,
+            resolve_ms: i32,
+            connect_ms: i32,
+            send_ms: i32,
+            receive_ms: i32,
+        ) -> i32;
+        fn WinHttpSetOption(
+            handle: *mut c_void,
+            option: u32,
+            buffer: *const c_void,
+            buffer_len: u32,
+        ) -> i32;
+        fn WinHttpConnect(
+            session: *mut c_void,
+            server_name: *const u16,
+            server_port: u16,
+            reserved: u32,
+        ) -> *mut c_void;
+        fn WinHttpOpenRequest(
+            connect: *mut c_void,
+            verb: *const u16,
+            object_name: *const u16,
+            version: *const u16,
+            referrer: *const u16,
+            accept_types: *const *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSendRequest(
+            request: *mut c_void,
+            headers: *const u16,
+            headers_len: u32,
+            optional: *mut c_void,
+            optional_len: u32,
+            total_len: u32,
+            context: usize,
+        ) -> i32;
+        fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
+        fn WinHttpQueryHeaders(
+            request: *mut c_void,
+            info_level: u32,
+            name: *const u16,
+            buffer: *mut c_void,
+            buffer_len: *mut u32,
+            index: *mut u32,
+        ) -> i32;
+        fn WinHttpReadData(
+            request: *mut c_void,
+            buffer: *mut c_void,
+            bytes_to_read: u32,
+            bytes_read: *mut u32,
+        ) -> i32;
+        fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    struct Guard(*mut c_void);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: handle exclusively owned by this guard.
+                unsafe {
+                    WinHttpCloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    let parsed = validate_allowed_https_url(url, allowed_hosts)?;
+    let len = u32::try_from(body.len())
+        .map_err(|_| InstallerError::Manifest("request body too large".to_owned()))?;
+    let to_wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let agent_w = to_wide("AmericasM-Launcher");
+    let verb_w = to_wide("POST");
+    let headers_w = to_wide("Content-Type: application/json\r\nAccept: application/json\r\n");
+    let host_w = to_wide(&parsed.host);
+    let path_w = to_wide(&parsed.path_and_query);
+    let timeout_ms = timeout.as_millis().clamp(1_000, 60_000) as i32;
+    let mut body_copy = body.to_vec();
+
+    // SAFETY: all wide strings are NUL-terminated; every handle is wrapped in Guard; the body
+    // buffer outlives the synchronous send.
+    unsafe {
+        let session = Guard(WinHttpOpen(
+            agent_w.as_ptr(),
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        ));
+        if session.0.is_null() {
+            return Err(InstallerError::Manifest("WinHttpOpen failed".to_owned()));
+        }
+        let _ = WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+        let connect = Guard(WinHttpConnect(session.0, host_w.as_ptr(), parsed.port, 0));
+        if connect.0.is_null() {
+            return Err(InstallerError::Manifest(format!(
+                "couldn't connect to {}",
+                parsed.host
+            )));
+        }
+        let request = Guard(WinHttpOpenRequest(
+            connect.0,
+            verb_w.as_ptr(),
+            path_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        ));
+        if request.0.is_null() {
+            return Err(InstallerError::Manifest(
+                "WinHttpOpenRequest failed".to_owned(),
+            ));
+        }
+        let never: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        let _ = WinHttpSetOption(
+            request.0,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            (&raw const never).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        if WinHttpSendRequest(
+            request.0,
+            headers_w.as_ptr(),
+            u32::MAX,
+            body_copy.as_mut_ptr().cast::<c_void>(),
+            len,
+            len,
+            0,
+        ) == 0
+        {
+            return Err(InstallerError::Manifest(format!(
+                "HTTPS request failed for {}",
+                parsed.host
+            )));
+        }
+        if WinHttpReceiveResponse(request.0, std::ptr::null_mut()) == 0 {
+            return Err(InstallerError::Manifest(format!(
+                "no HTTPS response from {}",
+                parsed.host
+            )));
+        }
+        let mut status: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        if WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            std::ptr::null(),
+            (&raw mut status).cast::<c_void>(),
+            &raw mut status_len,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return Err(InstallerError::Manifest(
+                "failed to query HTTPS status code".to_owned(),
+            ));
+        }
+        if !matches!(status, 200..=202) {
+            return Err(InstallerError::Manifest(format!(
+                "{} answered HTTP {status}",
+                parsed.host
+            )));
+        }
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let mut read: u32 = 0;
+            if WinHttpReadData(
+                request.0,
+                chunk.as_mut_ptr().cast::<c_void>(),
+                chunk.len() as u32,
+                &raw mut read,
+            ) == 0
+                || read == 0
+            {
+                break;
+            }
+            if out.len() + read as usize > MAX_RESPONSE {
+                break;
+            }
+            out.extend_from_slice(&chunk[..read as usize]);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn https_post_json(
+    url: &str,
+    allowed_hosts: &[&str],
+    _body: &[u8],
+    _timeout: Duration,
+) -> Result<Vec<u8>, InstallerError> {
+    let _ = validate_allowed_https_url(url, allowed_hosts)?;
+    Err(InstallerError::Manifest(
+        "native WinHTTP HTTPS POST requires Windows".to_owned(),
+    ))
+}

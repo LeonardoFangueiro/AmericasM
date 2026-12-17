@@ -261,7 +261,7 @@ pub fn classify_nat_mapping(
                     mapped_secondary: Some(b),
                     can_host_recommended: true,
                     max_coop_players: MAX_COOP_ROOM_PLAYERS,
-                    guidance: "Cone NAT detected. Direct UDP hole-punching works — you can host a co-op room for up to 16 players.",
+                    guidance: "Your network allows direct connections, so you can host a co-op room for up to 16 players.",
                 }
             }
         }

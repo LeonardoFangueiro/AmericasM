@@ -13,8 +13,11 @@ use crate::security::{
     VIRTUAL_HOST_SHELL_URL, audit_nui_asset_csp_for, mime_type_for_path, validate_nui_url,
 };
 
-/// Hard maximum number of concurrently mounted resource NUI iframes inside `__host__.html`.
-pub const MAX_ACTIVE_NUI_FRAMES: usize = 16;
+/// Default number of concurrently mounted resource NUI iframes inside `__host__.html`. A server
+/// changes it with the replicated convar `nui_max_frames`, within [`NUI_FRAME_LIMIT_RANGE`].
+pub const MAX_ACTIVE_NUI_FRAMES: usize = 64;
+/// The values `nui_max_frames` may take: a server cannot set more than 256 frames.
+pub const NUI_FRAME_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 1..=256;
 
 /// Embedded read-only multi-frame host shell HTML (`https://americasm-nui.local/__host__.html`).
 ///
@@ -103,7 +106,8 @@ pub const HOST_SHELL_JS: &str = r#""use strict";
 (function () {
   const ORIGIN = "https://americasm-nui.local";
   const SHELL_PROTOCOL_VERSION = 1;
-  const MAX_FRAMES = 16;
+  // The Rust host enforces the server's nui_max_frames; this is only the hard ceiling (256).
+  const MAX_FRAMES = 256;
   const MAX_FRAME_QUEUE = 128;
   const MAX_FRAME_QUEUE_BYTES = 512 * 1024;
   const frames = new Map();

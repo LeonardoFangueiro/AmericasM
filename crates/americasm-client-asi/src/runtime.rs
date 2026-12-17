@@ -2310,12 +2310,11 @@ fn init_stall_watch(mp_enabled: bool) -> bool {
     armed
 }
 
-/// Records a main-script-thread heartbeat for the background stall watcher (lock-free, ~1 ns).
+/// Records a script-tick heartbeat for the background stall watcher and keeps the authorized
+/// script-tick thread ID synced with RAGE9's active worker/fiber thread (lock-free, ~1 ns).
 #[inline]
 fn record_script_tick_heartbeat() {
-    if crate::native_invoker::script_main_thread_id() == 0 {
-        crate::native_invoker::register_current_as_script_main_thread();
-    }
+    crate::native_invoker::register_current_as_script_main_thread();
     if STALL_WATCH_ENABLED.load(Ordering::Relaxed) {
         STALL_WATCH_LAST_TICK_MS.store(stall_watch_now_ms(), Ordering::Release);
     }
@@ -2734,6 +2733,9 @@ pub struct AsiRuntime {
     max_health: f32,
     /// The local ped's armor bar (`0..=100`), `None` without armor; re-read with the threshold.
     local_armor: Option<f32>,
+    /// The armor bar a client script asked for (`SetPlayerArmour`), put on the worn pieces at the
+    /// next armor read.
+    pending_local_armor: Option<f32>,
     /// When the last own-health report went to the server, and the value it carried.
     last_vitals_sent: Option<(Instant, Vitals)>,
     /// Vehicle and seat of the last `local_seat` log line.
@@ -3832,6 +3834,7 @@ impl AsiRuntime {
             move_context_resets: 0,
             max_health: 100.0,
             local_armor: None,
+            pending_local_armor: None,
             last_vitals_sent: None,
             last_seat_log: None,
             seat_yield: None,
@@ -6718,6 +6721,25 @@ fn show_script_lines(lines: Vec<(String, String)>) {
 /// be encoded (over the 900-byte wire limit). Nothing was queued; no message is added to the
 /// wire, so this works with every server. At most 5 lines a second, so a loop that fires such
 /// events cannot flood the console. Other errors (not connected) stay silent as before.
+/// Applies the server's NUI page limit (`setr nui_max_frames`, default 64) before resources
+/// start, so their pages mount under the server's limit and not the default.
+fn apply_server_nui_limit(rt: &mut AsiRuntime) {
+    let Some(americasm_proto::state_bag::BagValue::Str(s)) = rt.transport.state_bags().get(
+        americasm_proto::state_bag::BagTarget::Global,
+        "__convar:nui_max_frames",
+    ) else {
+        return;
+    };
+    let Ok(n) = s.trim().parse::<usize>() else {
+        return;
+    };
+    let range = americasm_nui::NUI_FRAME_LIMIT_RANGE;
+    if rt.resources.nui_mut().max_frames() != n.clamp(*range.start(), *range.end()) {
+        let set = rt.resources.nui_mut().set_max_frames(n);
+        crate::diag_log::log("nui_max_frames", &format!("server={n} limit={set}"));
+    }
+}
+
 fn report_script_event_refused(name: &str, size: usize, err: &americasm_proto::TransportError) {
     static GATE: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
     if !matches!(err, americasm_proto::TransportError::Codec(_)) {
@@ -7005,6 +7027,7 @@ fn apply_client_script_flush(rt: &mut AsiRuntime, flush: ClientScriptFlush) {
                     rt.pending_local_weapon = Some(item);
                 }
             }
+            ClientWorldOp::SetArmour { value } => rt.pending_local_armor = Some(value),
             ClientWorldOp::DiscordPresence(op) => {
                 if let americasm_scripting::DiscordPresenceOp::AppId(id) = &op {
                     rt.discord_script_app_id = Some(id.clone());
@@ -7950,6 +7973,7 @@ pub(crate) fn poll_transport_and_events(rt: &mut AsiRuntime) {
     if rt.transport.status() == ConnectionStatus::Connected {
         // Downloads end long before the game's script thread starts: take the batch now so a
         // server loading page covers the world and the spawn.
+        apply_server_nui_limit(rt);
         rt.resources.receive_sync_batch();
         if rt.resources.loading_screen_waits_for_nui() {
             crate::overlay_input::request_nui_attach_on_ui_thread();
@@ -8979,7 +9003,17 @@ fn run_script_tick_inner(paused: bool) {
             // No health component yet: never damaged or set, so what it reads is full.
             rt.max_health = rt.local_health;
         }
-        rt.local_armor = read_u32_safe(local_ped + ENTITY_HANDLE_OFF).and_then(|h| unsafe {
+        let handle = read_u32_safe(local_ped + ENTITY_HANDLE_OFF);
+        if let Some(percent) = rt.pending_local_armor.take()
+            && let (Some(h), Some(rva)) = (handle, title.combat_veh_sync.ped_comp_armor_get)
+        {
+            let written = unsafe { crate::ped_armor::set_ped_armor(title.base, rva, h, percent) };
+            crate::diag_log::log(
+                "script_set_armor",
+                &format!("percent={percent:.1} pieces={written}"),
+            );
+        }
+        rt.local_armor = handle.and_then(|h| unsafe {
             crate::world_sync::engine_read_ped_armor(title.base, &title.combat_veh_sync, h)
         });
         rt.dead_threshold_at = Some(now);
@@ -11851,6 +11885,7 @@ fn run_script_tick_inner(paused: bool) {
                 current_shop: None,
                 weapons: rt_ref.owned_weapons.clone(),
                 held_weapon: rt_ref.held_weapon,
+                armor: rt_ref.local_armor,
                 radio: {
                     // The server's wheel station: installs once the game's radio is loaded.
                     crate::custom_radio::tick(title.base, title.size);
@@ -11926,6 +11961,7 @@ fn run_script_tick_inner(paused: bool) {
             {
                 rt_ref.resources.ensure_gearbox(addrs);
             }
+            apply_server_nui_limit(rt_ref);
             let lua_started = Instant::now();
             let lua_flush = rt_ref.resources.poll_and_tick(
                 now,
@@ -17829,5 +17865,55 @@ mod f06_production_wiring_tests {
             Ok(0),
             "quit watchdog must trigger hard termination even if detach stalls"
         );
+    }
+
+    #[test]
+    fn record_script_tick_heartbeat_updates_registered_tid_across_worker_threads() {
+        use std::sync::mpsc;
+
+        crate::native_invoker::clear_script_main_thread();
+
+        // Keep worker A alive while worker B ticks so the OS cannot recycle worker A's TID.
+        let (a_done_tx, a_done_rx) = mpsc::channel();
+        let (a_release_tx, a_release_rx) = mpsc::channel();
+        let worker_a = std::thread::spawn(move || {
+            record_script_tick_heartbeat();
+            let tid = crate::native_invoker::script_main_thread_id();
+            let on = crate::native_invoker::is_on_script_main_thread();
+            a_done_tx.send((tid, on)).expect("send worker A result");
+            let _ = a_release_rx.recv();
+        });
+        let (tid_a, on_a) = a_done_rx.recv().expect("recv worker A result");
+        assert_ne!(tid_a, 0);
+        assert!(on_a);
+
+        // Tick 2 is dispatched by RAGE9's fiber/worker pool on a different OS thread B:
+        // the heartbeat must update SCRIPT_MAIN_TID so synchronous native calls do not fail
+        // with `SyncInvokeError::WrongThread`.
+        let (b_done_tx, b_done_rx) = mpsc::channel();
+        let (b_release_tx, b_release_rx) = mpsc::channel();
+        let worker_b = std::thread::spawn(move || {
+            record_script_tick_heartbeat();
+            let tid = crate::native_invoker::script_main_thread_id();
+            let on = crate::native_invoker::is_on_script_main_thread();
+            b_done_tx.send((tid, on)).expect("send worker B result");
+            let _ = b_release_rx.recv();
+        });
+        let (tid_b, on_b) = b_done_rx.recv().expect("recv worker B result");
+        assert_ne!(tid_b, 0);
+        assert_ne!(tid_a, tid_b, "concurrent OS worker threads have distinct TIDs");
+        assert!(on_b, "current script-tick worker thread B must be authorized");
+
+        // An unrelated background thread C that never ran a script tick stays unauthorized.
+        let on_c = std::thread::spawn(crate::native_invoker::is_on_script_main_thread)
+            .join()
+            .expect("worker C joined");
+        assert!(!on_c, "unrelated background thread must remain rejected");
+
+        let _ = a_release_tx.send(());
+        let _ = b_release_tx.send(());
+        worker_a.join().expect("worker A joined");
+        worker_b.join().expect("worker B joined");
+        crate::native_invoker::clear_script_main_thread();
     }
 }

@@ -112,12 +112,12 @@ local function refreshDownedCountdown()
     shownSecsLeft = left
     if left > 0 then
         showDownedText(string.format(
-            "Incapacitated — wait for EMS or /respawn in %d:%02d",
+            "You're down. Wait for EMS, or /respawn in %d:%02d",
             math.floor(left / 60),
             left % 60
         ))
     else
-        showDownedText("Incapacitated — type /respawn to go to the hospital")
+        showDownedText("You're down. Type /respawn to go to the hospital")
     end
 end
 

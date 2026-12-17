@@ -60,13 +60,13 @@ anyhow = "1.0.104"
 blake3 = "1.8.7"
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.9", features = ["derive"] }
-ed25519-dalek = "2.1.1"
+ed25519-dalek = "3.0.0"
 flate2 = "1.1"
 getrandom = "0.4.4"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info"] }
 lewton = "0.10.2"
 memchr = "2.8.3"
-mlua = { version = "0.10.5", features = ["lua54", "vendored", "serialize", "send"] }
+mlua = { version = "0.12.3", features = ["lua54", "vendored", "serialize", "send"] }
 opus-pure = "0.2.4"
 rquickjs = "0.15"
 serde = { version = "1", features = ["derive"] }
@@ -78,7 +78,7 @@ png = "0.17"
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-windows = "0.62.2"
+windows = "0.101.0"
 windows-sys = "0.101.0"
 x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
 

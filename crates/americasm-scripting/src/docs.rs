@@ -606,6 +606,28 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "local hp = GetPlayerHealth()",
     },
     ApiDocEntry {
+        name: "GetPlayerArmour",
+        category: "Players",
+        side: "client",
+        summary: "Returns the local player's armor from 0 to 100: the armor pieces they wear, as a share of their full value. Returns 0 when they wear no armor. Another player's armor is the `ped:armor` value of their `player:<id>` state bag.",
+        params: &[],
+        returns: "number",
+        example: "if GetPlayerArmour() < 50 then print('Armor low') end",
+    },
+    ApiDocEntry {
+        name: "SetPlayerArmour",
+        category: "Players",
+        side: "client",
+        summary: "Fills the armor pieces the local player wears to a value from 0 to 100 (clamped). Returns false when they wear no armor: the game cannot give armor to a player without an armor piece. Other players see the new value within a second.",
+        params: &[ApiParamDoc {
+            name: "armour",
+            lua_type: "number",
+            description: "Armor from 0 (empty) to 100 (full).",
+        }],
+        returns: "boolean",
+        example: "if not SetPlayerArmour(100) then print('No vest to fill') end",
+    },
+    ApiDocEntry {
         name: "IsPlayerInVehicle",
         category: "Players",
         side: "shared",

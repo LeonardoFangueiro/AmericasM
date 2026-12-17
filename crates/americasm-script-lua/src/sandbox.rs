@@ -469,7 +469,11 @@ pub fn create_sandboxed_vm(
     globals.set("os", safe_os)?;
 
     // Configure Lua 5.4 generational GC (low pause latency per performance design guidelines §3.3).
-    lua.gc_gen(20, 100);
+    lua.gc_set_mode(mlua::state::GcMode::Generational(
+        mlua::state::GcGenParams::default()
+            .minor_multiplier(20)
+            .minor_to_major(100),
+    ));
 
     // Enforce hard per-VM memory cap.
     lua.set_memory_limit(config.memory_limit_bytes)?;
@@ -482,7 +486,7 @@ pub fn create_sandboxed_vm(
     lua.set_hook(
         HookTriggers::new().every_nth_instruction(WATCHDOG_INSTRUCTION_INTERVAL),
         make_watchdog_hook(watchdog.clone()),
-    );
+    )?;
 
     // Harden `coroutine.create`, `coroutine.wrap`, `coroutine.resume`, `pcall`, `xpcall`,
     // `setmetatable`, `string` metatable, and `string.{find,match,gmatch,gsub,rep}` so scripts
@@ -501,7 +505,8 @@ pub fn create_sandboxed_vm(
 /// coroutine right before it is resumed and re-hook the resumer (`hook_current_thread`) as
 /// soon as control comes back. Never hook a thread that is not about to run.
 pub(crate) fn attach_watchdog_hook(thread: &Thread, watchdog: &Arc<WatchdogState>) {
-    thread.set_hook(
+    // mlua 0.12 returns a Result here; it only fails on a finished or foreign thread.
+    let _ = thread.set_hook(
         HookTriggers::new().every_nth_instruction(WATCHDOG_INSTRUCTION_INTERVAL),
         make_watchdog_hook(watchdog.clone()),
     );
@@ -510,7 +515,7 @@ pub(crate) fn attach_watchdog_hook(thread: &Thread, watchdog: &Arc<WatchdogState
 /// Puts the watchdog hook back on the thread that is running now (the main thread when called
 /// from host code, the calling coroutine when called from inside a Lua callback).
 pub(crate) fn hook_current_thread(lua: &Lua, watchdog: &Arc<WatchdogState>) {
-    lua.set_hook(
+    let _ = lua.set_hook(
         HookTriggers::new().every_nth_instruction(WATCHDOG_INSTRUCTION_INTERVAL),
         make_watchdog_hook(watchdog.clone()),
     );
@@ -658,7 +663,7 @@ pub(crate) fn reject_to_be_closed_syntax(src: &str) -> Result<(), String> {
 
 fn make_watchdog_hook(
     hook_wd: Arc<WatchdogState>,
-) -> impl Fn(&Lua, mlua::Debug<'_>) -> mlua::Result<VmState> + Send + 'static {
+) -> impl Fn(&Lua, &mlua::debug::Debug<'_>) -> mlua::Result<VmState> + Send + 'static {
     move |_lua, _debug| {
         if !hook_wd.active.load(Ordering::Acquire) {
             return Ok(VmState::Continue);
@@ -854,14 +859,14 @@ fn install_metatable_and_finalizer_guards(
         "#,
     )
     .set_name("=@cta_freeze_string_mt")
-    .set_mode(mlua::ChunkMode::Text)
+    .set_mode(mlua::chunk::ChunkMode::Text)
     .exec()?;
 
     // 2. Private C-level metatable helpers (bypass `__metatable` ONLY for installing our internal
     //    guard metatable on tables that are themselves used as metatables; script-facing
     //    `setmetatable` and `getmetatable` preserve standard `__metatable` protection semantics).
     let c_setmt = lua.create_function(|_, (tbl, mt): (Table, Option<Table>)| {
-        tbl.set_metatable(mt);
+        tbl.set_metatable(mt)?;
         Ok(())
     })?;
     let c_getmt = lua.create_function(|_, tbl: Table| Ok(tbl.metatable()))?;
@@ -1075,7 +1080,7 @@ fn install_metatable_and_finalizer_guards(
             "##,
         )
         .set_name("=@cta_metatable_guards")
-        .set_mode(mlua::ChunkMode::Text)
+        .set_mode(mlua::chunk::ChunkMode::Text)
         .eval()?;
 
     installer.call::<()>((c_setmt, c_getmt, c_raw_tostring, check_wd))?;
@@ -1590,26 +1595,31 @@ mod io_credit_tests {
 
     #[test]
     fn slow_db_and_export_wait_do_not_double_credit_or_hide_cpu_spin() {
-        let wd = WatchdogState::new(500, 2_000);
+        // Budgets are large next to the sleeps below: shared CI runners can oversleep by tens of
+        // milliseconds, and the export credit cap (ten times the hard budget) must cover that.
+        let wd = WatchdogState::new(10_000, 50_000);
         let _guard = wd.arm(None);
         {
             let _export = wd.pause_for_export();
-            // Simulate a 150 ms DB commit inside a cross-resource export (> old 100 ms cap).
+            // Simulate a 700 ms DB commit inside a cross-resource export. It is longer than the
+            // export credit cap (500 ms), so a cap on the I/O credit (like the old 100 ms one)
+            // cannot hide behind the export credit and leaves time against the budget.
             {
                 let _io = pause_watchdog_for_io();
-                std::thread::sleep(std::time::Duration::from_millis(150));
+                std::thread::sleep(std::time::Duration::from_millis(700));
             }
-            // Plus 4 ms of callee work inside the export.
-            std::thread::sleep(std::time::Duration::from_millis(4));
+            // Plus 60 ms of callee work inside the export: over the 50 ms budget, so the check
+            // below only passes if the export's non-I/O wait is credited (cap: 500 ms).
+            std::thread::sleep(std::time::Duration::from_millis(60));
         }
         assert!(
             wd.check_budget().is_ok(),
             "slow DB inside export tripped caller watchdog ({} us)",
             wd.elapsed_us()
         );
-        // After the export returns, uncredited CPU time must still trip within the 2 ms budget
-        // (proving the 150 ms DB I/O was not double-subtracted).
-        std::thread::sleep(std::time::Duration::from_millis(3));
+        // After the export returns, uncredited CPU time must still trip the 50 ms budget
+        // (proving the 700 ms DB I/O was not double-subtracted).
+        std::thread::sleep(std::time::Duration::from_millis(60));
         assert!(
             wd.check_budget().is_err(),
             "CPU spin after slow export must still trip the watchdog ({} us)",
@@ -1763,7 +1773,7 @@ mod io_credit_tests {
         //    cannot be injected onto it.
         let raw_host_tbl = lua.create_table().unwrap();
         let raw_host_mt = lua.create_table().unwrap();
-        raw_host_tbl.set_metatable(Some(raw_host_mt));
+        raw_host_tbl.set_metatable(Some(raw_host_mt)).unwrap();
         lua.globals().set("__raw_host_tbl", raw_host_tbl).unwrap();
         let blocked: bool = lua
             .load(

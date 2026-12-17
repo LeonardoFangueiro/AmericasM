@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 pub mod appdata;
+pub mod bug_report;
 pub mod crash_bundle;
 pub mod deeplink;
 pub mod delta_patch;

@@ -212,7 +212,7 @@ RegisterNetEvent("cta:voice:setRadio", function(freq)
         return
     end
     if type(lib) == "table" and type(lib.throttle) == "function" and not lib.throttle("voice:radio", pid, 6, 2) then
-        TriggerClientEvent("cta:voice:radioResult", pid, false, "Slow down — wait before changing radio channel.")
+        TriggerClientEvent("cta:voice:radioResult", pid, false, "Wait a moment before changing the radio channel again.")
         return
     end
     local ok, msg = setPlayerRadio(pid, freq, true)
@@ -462,7 +462,7 @@ local function registerRadioCallbacks()
         lib.callback.register("americasm:voice:setRadio", function(src, freq)
             local pid = parsePlayerId(src)
             if pid ~= nil and not lib.throttle("voice:radio", pid, 6, 2) then
-                return { ok = false, message = "Slow down — wait before changing radio channel." }
+                return { ok = false, message = "Wait a moment before changing the radio channel again." }
             end
             local ok, msg = setPlayerRadio(src, freq, true)
             return { ok = ok, message = msg }

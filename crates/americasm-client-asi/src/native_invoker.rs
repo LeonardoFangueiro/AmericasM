@@ -1375,14 +1375,8 @@ pub unsafe fn drain_on_script_thread() -> usize {
     if !is_active() {
         return 0;
     }
-    if SCRIPT_MAIN_TID.load(Ordering::Acquire) == 0 {
-        let _ = SCRIPT_MAIN_TID.compare_exchange(
-            0,
-            current_os_thread_id(),
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-    }
+    // Keep the authorized script-tick TID synced across RAGE9 worker-pool ticks.
+    SCRIPT_MAIN_TID.store(current_os_thread_id(), Ordering::Release);
     if NATIVE_QUEUE_PENDING.load(Ordering::Acquire) == 0 {
         return 0;
     }

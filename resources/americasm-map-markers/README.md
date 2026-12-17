@@ -54,9 +54,9 @@ MapMarkersConfig = {
 
 Gated on ACE permission `command.marker` (same helper as `americasm-admin`):
 
-- `/marker add <label> [sprite] [colour]` — creates a persistent marker at the admin's current position.
-- `/marker remove <id>` — removes a marker by ID (and deletes it from the database if runtime-created).
-- `/marker list` — lists all active config and runtime markers.
+- `/marker add <label> [sprite] [colour]`: creates a persistent marker at the admin's current position.
+- `/marker remove <id>`: removes a marker by ID (and deletes it from the database if runtime-created).
+- `/marker list`: lists all active config and runtime markers.
 
 ## Server Exports
 

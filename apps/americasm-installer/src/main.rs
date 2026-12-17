@@ -375,7 +375,7 @@ fn main() -> Result<()> {
             true,
         )
         .context("bootstrap single-EXE AppData layout")?;
-        println!("AmericasM single-EXE AppData bootstrap complete!");
+        println!("AmericasM is set up in AppData.");
         println!("  AppData root:       {}", report.layout.root.display());
         println!(
             "  Executable:         {}",
@@ -571,7 +571,7 @@ fn main() -> Result<()> {
             // Shortcuts of an earlier version start the AmericasM-Setup.exe just removed.
             #[cfg(windows)]
             let _ = gui::refresh_own_shortcuts(&target);
-            println!("AmericasM {} installed and verified!", receipt.version);
+            println!("AmericasM {} is installed and checked.", receipt.version);
             println!("  Module:  {}", receipt.installed_asi_path.display());
             println!("  Sidecar: {}", receipt.installed_sig_path.display());
             println!("  Marker:  {}", receipt.marker_path.display());
@@ -818,7 +818,7 @@ fn run_zero_cli_setup_fallback(pubkey_override: Option<&str>, force: bool) -> Re
         let detected = auto_detect_install_dirs();
         let initial_hint = detected.first().map(PathBuf::as_path);
         let Some(picked) = pick_folder_dialog(initial_hint) else {
-            println!("Setup cancelled — no files were modified.");
+            println!("Setup cancelled. No files were changed.");
             return Ok(());
         };
         if let Some(ref sf) = state_file {
@@ -911,7 +911,7 @@ fn run_interactive_wizard() -> Result<()> {
                 expected_pubkey_hex: pubkey,
                 expected_version,
             })
-            .context("installation aborted — target directory was not modified")?;
+            .context("installation stopped; the folder was not changed")?;
 
             writeln!(stdout, "\nSUCCESS: Installed AmericasM {}", receipt.version)?;
             writeln!(

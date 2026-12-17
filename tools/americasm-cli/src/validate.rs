@@ -15,7 +15,8 @@ use americasm_resources::{
     ConflictDetectorConfig, ConflictReport, ConflictSeverity, ResourceBundle, ResourceManifest,
     detect_conflicts_in_dirs, resolve_start_order,
 };
-use mlua::{ChunkMode, Lua};
+use mlua::Lua;
+use mlua::chunk::ChunkMode;
 
 /// Outcome of validating a resource directory or resources collection.
 #[derive(Clone, Debug, Default)]

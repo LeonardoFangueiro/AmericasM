@@ -8,7 +8,7 @@
 
 WelcomeConfig = {
     title = "Welcome",
-    message = "This server runs on AmericasM. These keys get you started; everything else is up to the server's game mode.",
+    message = "This server runs on AmericasM. These keys get you started. The rest depends on the server's game mode.",
     -- Delay after the player is in the world (and done with the character creator) before showing.
     showDelayMs = 2500,
     -- Each key is listed only when its resource runs (resource = nil means always).

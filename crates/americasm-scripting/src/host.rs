@@ -394,6 +394,11 @@ pub enum ClientWorldOp {
     SelectWeapon {
         item: u32,
     },
+    /// Sets the armor the local player's worn armor pieces hold, `0..=100` of their full value
+    /// (`SetPlayerArmour`).
+    SetArmour {
+        value: f32,
+    },
     /// A change to the player's Discord Rich Presence (`SetRichPresence` and friends).
     DiscordPresence(DiscordPresenceOp),
     /// A client script's audio stream (`PlayAudioStream` and friends).
@@ -2414,6 +2419,14 @@ impl ScriptHostApi for InMemoryHostApi {
         if st.client_world_ops.len() < 128 {
             st.client_world_ops
                 .push(ClientWorldOp::SelectWeapon { item });
+        }
+        Ok(true)
+    }
+
+    fn set_armour(&self, _resource: &str, value: f32) -> Result<bool, ScriptError> {
+        let mut st = self.inner.lock().expect("host lock");
+        if st.client_world_ops.len() < 128 {
+            st.client_world_ops.push(ClientWorldOp::SetArmour { value });
         }
         Ok(true)
     }

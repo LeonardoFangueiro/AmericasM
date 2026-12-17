@@ -112,7 +112,7 @@ end
 
 RegisterNetEvent("cta:ui:shopZoneChanged", function(zoneId, zoneKind)
     if zoneId and zoneId ~= "" then
-        notify("Entered " .. tostring(zoneKind or "shop") .. " zone (" .. tostring(zoneId) .. ") — press [E]", "info")
+        notify("Entered " .. tostring(zoneKind or "shop") .. " zone (" .. tostring(zoneId) .. "). Press [E]", "info")
     end
 end)
 

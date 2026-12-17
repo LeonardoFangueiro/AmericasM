@@ -636,7 +636,7 @@ impl Gfx {
             unsafe {
                 rt.FillEllipse(
                     &D2D1_ELLIPSE {
-                        point: Vector2 { X: cx, Y: cy },
+                        point: Vector2 { x: cx, y: cy },
                         radiusX: radius,
                         radiusY: radius,
                     },
@@ -653,7 +653,7 @@ impl Gfx {
             unsafe {
                 rt.DrawEllipse(
                     &D2D1_ELLIPSE {
-                        point: Vector2 { X: cx, Y: cy },
+                        point: Vector2 { x: cx, y: cy },
                         radiusX: radius,
                         radiusY: radius,
                     },
@@ -672,8 +672,8 @@ impl Gfx {
         {
             unsafe {
                 rt.DrawLine(
-                    Vector2 { X: x0, Y: y0 },
-                    Vector2 { X: x1, Y: y1 },
+                    Vector2 { x: x0, y: y0 },
+                    Vector2 { x: x1, y: y1 },
                     &b,
                     width,
                     &round,
@@ -691,13 +691,13 @@ impl Gfx {
             let sink = geom.Open().ok()?;
             sink.BeginFigure(
                 Vector2 {
-                    X: pts[0].0,
-                    Y: pts[0].1,
+                    x: pts[0].0,
+                    y: pts[0].1,
                 },
                 D2D1_FIGURE_BEGIN_FILLED,
             );
             for p in &pts[1..] {
-                sink.AddLine(Vector2 { X: p.0, Y: p.1 });
+                sink.AddLine(Vector2 { x: p.0, y: p.1 });
             }
             sink.EndFigure(if closed {
                 D2D1_FIGURE_END_CLOSED
@@ -879,7 +879,7 @@ impl Gfx {
         {
             unsafe {
                 rt.DrawTextLayout(
-                    Vector2 { X: r.x, Y: r.y },
+                    Vector2 { x: r.x, y: r.y },
                     &layout,
                     &b,
                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
@@ -1064,12 +1064,12 @@ impl Gfx {
             // One noise texel per physical pixel at any DPI.
             let k = 96.0 / self.dpi.max(1.0);
             brush.SetTransform(&Matrix3x2 {
-                M11: k,
-                M12: 0.0,
-                M21: 0.0,
-                M22: k,
-                M31: 0.0,
-                M32: 0.0,
+                m11: k,
+                m12: 0.0,
+                m21: 0.0,
+                m22: k,
+                m31: 0.0,
+                m32: 0.0,
             });
             brush.SetOpacity(strength * self.alpha);
             rt.FillRectangle(&r.d2d(), brush);

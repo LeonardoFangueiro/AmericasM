@@ -380,7 +380,7 @@ fn cli_binary_install_status_and_uninstall_end_to_end() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&out.stdout).contains("AmericasM 0.4.0 installed and verified!")
+        String::from_utf8_lossy(&out.stdout).contains("AmericasM 0.4.0 is installed and checked.")
     );
 
     // Status via CLI

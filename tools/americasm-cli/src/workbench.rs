@@ -180,6 +180,10 @@ impl WorkbenchServerHandle {
                 while !srv_stop.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((stream, _peer)) => {
+                            // BSD sockets (macOS) hand the listener's non-blocking mode to the
+                            // accepted socket, Linux does not. Without this a request that had
+                            // not fully arrived read as WouldBlock and was answered 400.
+                            let _ = stream.set_nonblocking(false);
                             handle_http_connection(stream, addr, started_at, &srv_session);
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {

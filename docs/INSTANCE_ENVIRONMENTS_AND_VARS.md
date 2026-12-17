@@ -3,8 +3,8 @@
 This document specifies the architecture, wire compatibility, lifecycle rules, performance
 bounds, and scripting API for AmericasM 2.0's routing-bucket instance worlds:
 
-- **F09 — Independent Instance Environments** (shipped)
-- **F10 — Instance-Specific Shared Variables** (shipped)
+- **F09: Independent Instance Environments** (shipped)
+- **F10: Instance-Specific Shared Variables** (shipped)
 
 ---
 

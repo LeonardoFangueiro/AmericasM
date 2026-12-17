@@ -176,32 +176,32 @@ pub fn builtin_americasm_3_0_notes() -> Vec<NewsItem> {
             date: "2026-12-13".to_owned(),
             tag: "Major Update".to_owned(),
             title: "Welcome to AmericasM 2.0".to_owned(),
-            summary: "A faster, smoother multiplayer experience with a redesigned launcher, clearer proximity voice, and richer community servers — while keeping your singleplayer saves completely untouched.".to_owned(),
+            summary: "Faster multiplayer, a new launcher, clearer proximity voice and more server tools. Your singleplayer saves are not touched.".to_owned(),
             sections: vec![
                 NewsSection {
                     heading: "What's New".to_owned(),
                     bullets: vec![
-                        "All-new AmericasM 2.0 Launcher with Home news, live server counts, and instant one-click reconnect to your last server.".to_owned(),
-                        "Built-in proximity voice chat and radio channels so crews can talk naturally on foot or on the road.".to_owned(),
-                        "Richer community server tools with custom outfits, player-made jobs, and faster world streaming.".to_owned(),
-                        "Quick preflight readiness checks on Home so you can spot folder or update issues before jumping in.".to_owned(),
+                        "New launcher: news on Home, live server counts, and one click to rejoin your last server.".to_owned(),
+                        "Proximity voice chat and radio channels, on foot or in a car.".to_owned(),
+                        "More tools for server owners: custom outfits, player-made jobs and faster world streaming.".to_owned(),
+                        "Home checks your folders and updates before you play, so problems show up early.".to_owned(),
                     ],
                 },
                 NewsSection {
                     heading: "Improvements".to_owned(),
                     bullets: vec![
-                        "Smoother driving, tighter passenger seating, and more reliable door and stunt timing across busy lobbies.".to_owned(),
-                        "Faster server browser discovery across Internet, LAN, Favorites, and Recent tabs.".to_owned(),
-                        "Cleaner Direct Connect screen that fixes accidental double-pastes and remembers your recent servers.".to_owned(),
-                        "Crisp high-DPI dark interface that stays sharp at 100%, 125%, 150%, and 200% Windows scaling.".to_owned(),
+                        "Smoother driving, better passenger seats, and doors and stunts that time right on busy servers.".to_owned(),
+                        "The server list loads faster on the Internet, LAN, Favorites and Recent tabs.".to_owned(),
+                        "Direct Connect no longer pastes an address twice, and it remembers your recent servers.".to_owned(),
+                        "The dark interface stays sharp at 100%, 125%, 150% and 200% Windows scaling.".to_owned(),
                     ],
                 },
                 NewsSection {
                     heading: "Fixes".to_owned(),
                     bullets: vec![
-                        "Fixed rare hiccups when rejoining a full or restarting server back-to-back.".to_owned(),
-                        "Resolved several cases where character names or outfit previews took an extra moment to refresh.".to_owned(),
-                        "Improved startup recovery so interrupted updates clean up safely without touching singleplayer files.".to_owned(),
+                        "Fixed rare problems when rejoining a full or restarting server several times in a row.".to_owned(),
+                        "Character names and outfit previews update right away instead of lagging behind.".to_owned(),
+                        "An interrupted update now cleans up after itself on the next start, without touching singleplayer files.".to_owned(),
                     ],
                 },
             ],
@@ -212,14 +212,14 @@ pub fn builtin_americasm_3_0_notes() -> Vec<NewsItem> {
             date: "2026-12-10".to_owned(),
             tag: "Community".to_owned(),
             title: "Tips for Finding Your Next Favorite Server".to_owned(),
-            summary: "Make the most of the redesigned Servers and Direct Connect tabs to hop into roleplay, freeroam, drift, and racing lobbies in seconds.".to_owned(),
+            summary: "How to use the Servers and Direct Connect tabs to find roleplay, freeroam, drift and racing servers.".to_owned(),
             sections: vec![
                 NewsSection {
                     heading: "Quick Tips".to_owned(),
                     bullets: vec![
-                        "Click the star icon beside any server to pin it to your Favorites tab for instant access.".to_owned(),
-                        "Use the Home screen Resume button to jump straight back into the last server you played.".to_owned(),
-                        "Paste either a host:port address or an invite link into Direct Connect to join private friend lobbies.".to_owned(),
+                        "Click the star next to a server to add it to your Favorites tab.".to_owned(),
+                        "The Resume button on Home takes you back to the last server you played on.".to_owned(),
+                        "To join a friend's private server, paste a host:port address or an invite link into Direct Connect.".to_owned(),
                         "Back up your Player ID in Settings so your characters follow you if you ever move to a new PC.".to_owned(),
                     ],
                 },
@@ -231,20 +231,20 @@ pub fn builtin_americasm_3_0_notes() -> Vec<NewsItem> {
             date: "2026-11-28".to_owned(),
             tag: "Update".to_owned(),
             title: "Stability & Reliability Refresh".to_owned(),
-            summary: "A maintenance update preparing the launcher and multiplayer client for AmericasM 2.0 with smoother updates and safer repairs.".to_owned(),
+            summary: "A maintenance update that gets the launcher and client ready for AmericasM 2.0, with better updates and repairs.".to_owned(),
             sections: vec![
                 NewsSection {
                     heading: "Improvements".to_owned(),
                     bullets: vec![
                         "Smaller, faster automatic updates that download only what changed between releases.".to_owned(),
-                        "Clearer startup progress notices while the game warms up on first launch.".to_owned(),
+                        "Clearer progress messages while the game starts up for the first time.".to_owned(),
                     ],
                 },
                 NewsSection {
                     heading: "Fixes".to_owned(),
                     bullets: vec![
                         "Fixed an issue where launching twice from a shortcut could try to open a second game window.".to_owned(),
-                        "Improved automatic game folder detection across custom install paths.".to_owned(),
+                        "Setup finds the game folder more often when it is installed somewhere unusual.".to_owned(),
                     ],
                 },
             ],

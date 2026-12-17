@@ -77,7 +77,8 @@ use americasm_scripting::{
     validate_convar_key, validate_economy_account_name, validate_resource_sql,
     validate_typed_event_args,
 };
-use mlua::{Function, Lua, MultiValue, RegistryKey, Table, Thread, ThreadStatus, Value};
+use mlua::{Function, Lua, MultiValue, RegistryKey, Table, Thread, Value};
+use mlua::thread::ThreadStatus;
 
 use crate::convert::{
     bag_to_lua_value, format_bag_target, lua_to_bag_value, lua_to_script_value, parse_bag_target,
@@ -374,6 +375,9 @@ struct BridgeState {
     player_federated_identities: HashMap<PlayerId, Vec<String>>,
     player_headings: HashMap<PlayerId, f32>,
     player_healths: HashMap<PlayerId, f32>,
+    /// Client side: the local player's armor `0..=100`, `None` without worn armor
+    /// (`GetPlayerArmour`).
+    local_armour: Option<f32>,
     player_in_vehicle: HashSet<PlayerId>,
     /// Server side: the cars the server knows, with the players' seats (`GetVehicleState`,
     /// `GetPlayerVehicle`, `GetKnownVehicles`). Clients read their snapshot's list instead.
@@ -491,6 +495,7 @@ impl Default for BridgeState {
             player_federated_identities: HashMap::new(),
             player_headings: HashMap::new(),
             player_healths: HashMap::new(),
+            local_armour: None,
             player_in_vehicle: HashSet::new(),
             world_vehicles: Vec::new(),
             player_buckets: HashMap::new(),
@@ -996,6 +1001,9 @@ impl BridgeState {
                 }
                 ClientWorldOp::SelectWeapon { item } => {
                     let _ = host.select_weapon(&res, item)?;
+                }
+                ClientWorldOp::SetArmour { value } => {
+                    let _ = host.set_armour(&res, value)?;
                 }
                 ClientWorldOp::DiscordPresence(op) => {
                     host.set_discord_presence(&res, op)?;
@@ -2248,6 +2256,12 @@ impl LuaScriptRuntime {
     /// Number of distinct [`BagTarget`] entries currently held in `BridgeState::bag_cache`.
     pub fn bag_cache_target_count(&self) -> usize {
         self.bridge.lock_recover().bag_cache.len()
+    }
+
+    /// Updates the local player's armor read by client `GetPlayerArmour()`: `0..=100`, `None`
+    /// when no armor is worn.
+    pub fn sync_local_armour(&self, armour: Option<f32>) {
+        self.bridge.lock_recover().local_armour = armour.filter(|a| a.is_finite());
     }
 
     /// Updates the cached server-authoritative player health read by `GetPlayerHealth(id)`.
@@ -3897,7 +3911,7 @@ impl LuaScriptRuntime {
             let wait_fn: Function = lua
                 .load(WAIT_SHIM_LUA)
                 .set_name("=@cta_wait_shim")
-                .set_mode(mlua::ChunkMode::Text)
+                .set_mode(mlua::chunk::ChunkMode::Text)
                 .eval()?;
             globals.set("Wait", wait_fn.clone())?;
 
@@ -4251,12 +4265,12 @@ impl LuaScriptRuntime {
         }
 
         // 10. `GetStateBag(bagName, key)` & `SetStateBag(bagName, key, val, [replicated])` + `GlobalState` proxy
-        //     Uses borrowed `mlua::String` so reads and unchanged writes allocate ZERO Rust `String`s!
+        //     Uses borrowed `mlua::LuaString` so reads and unchanged writes allocate ZERO Rust `String`s!
         {
             let bridge = self.bridge.clone();
             globals.set(
                 "GetStateBag",
-                lua.create_function(move |lua, (bag_spec, key): (mlua::String, mlua::String)| {
+                lua.create_function(move |lua, (bag_spec, key): (mlua::LuaString, mlua::LuaString)| {
                     let bag_s = bag_spec.to_str()?;
                     let key_s = key.to_str()?;
                     let target = parse_bag_target(&bag_s)
@@ -4284,8 +4298,8 @@ impl LuaScriptRuntime {
                 lua.create_function(
                     move |_,
                           (bag_spec, key, val, replicated): (
-                        mlua::String,
-                        mlua::String,
+                        mlua::LuaString,
+                        mlua::LuaString,
                         Value,
                         Option<bool>,
                     )| {
@@ -4346,7 +4360,7 @@ impl LuaScriptRuntime {
             let gs_mt = lua.create_table()?;
             gs_mt.set(
                 "__index",
-                lua.create_function(move |lua, (_t, key): (Table, mlua::String)| {
+                lua.create_function(move |lua, (_t, key): (Table, mlua::LuaString)| {
                     let key_s = key.to_str()?;
                     let br = bridge_r.lock_recover();
                     match br.get_bag(BagTarget::Global, &key_s) {
@@ -4364,7 +4378,7 @@ impl LuaScriptRuntime {
             )?;
             gs_mt.set(
                 "__newindex",
-                lua.create_function(move |_, (_t, key, val): (Table, mlua::String, Value)| {
+                lua.create_function(move |_, (_t, key, val): (Table, mlua::LuaString, Value)| {
                     let key_s = key.to_str()?;
                     let bv = lua_to_bag_value(val)?;
                     bridge_w
@@ -4374,7 +4388,7 @@ impl LuaScriptRuntime {
                 })?,
             )?;
             gs_mt.set("__metatable", "protected")?;
-            gs.set_metatable(Some(gs_mt));
+            gs.set_metatable(Some(gs_mt))?;
             globals.set("GlobalState", gs)?;
         }
 
@@ -4384,7 +4398,7 @@ impl LuaScriptRuntime {
             let bridge = self.bridge.clone();
             globals.set(
                 "GetStorySwitch",
-                lua.create_function(move |_, name: mlua::String| {
+                lua.create_function(move |_, name: mlua::LuaString| {
                     let name = name.to_str()?;
                     let mut switches = americasm_proto::SpDisableSwitches::default();
                     let br = bridge.lock_recover();
@@ -4747,6 +4761,45 @@ impl LuaScriptRuntime {
                         None => br.local_player.as_ref().map(|l| l.health),
                     };
                     Ok(hp.map(f64::from))
+                })?,
+            )?;
+        }
+        // Armor of the local player's worn armor pieces, `0..=100` (0 without armor). Other
+        // players' armor is their `player:<id>` state bag `ped:armor`. Client only.
+        if self.side == ScriptSide::Client {
+            let bridge = self.bridge.clone();
+            globals.set(
+                "GetPlayerArmour",
+                lua.create_function(move |_, ()| {
+                    let br = bridge.lock_recover();
+                    Ok(f64::from(br.local_armour.unwrap_or(0.0)))
+                })?,
+            )?;
+        }
+        if self.side == ScriptSide::Client {
+            let res = Arc::clone(&res_arc);
+            let bridge = self.bridge.clone();
+            globals.set(
+                "SetPlayerArmour",
+                lua.create_function(move |_, raw: Value| {
+                    let value = match raw {
+                        Value::Integer(i) => i as f64,
+                        Value::Number(n) => n,
+                        _ => return Ok(false),
+                    };
+                    if !value.is_finite() {
+                        return Ok(false);
+                    }
+                    let mut br = bridge.lock_recover();
+                    // Only worn armor holds a value: without it there is nothing to fill.
+                    if br.local_armour.is_none() || br.client_world_ops.len() >= MAX_PENDING_OPS {
+                        return Ok(false);
+                    }
+                    let value = value.clamp(0.0, 100.0) as f32;
+                    br.local_armour = Some(value);
+                    br.client_world_ops
+                        .push((Arc::clone(&res), ClientWorldOp::SetArmour { value }));
+                    Ok(true)
                 })?,
             )?;
         }
@@ -5658,7 +5711,7 @@ impl LuaScriptRuntime {
                 let wd = Arc::clone(watchdog);
                 globals.set(
                     "MySqlPrepareDump",
-                    lua.create_function(move |lua, text: mlua::String| {
+                    lua.create_function(move |lua, text: mlua::LuaString| {
                         wd.check_budget()?;
                         let bytes = text.as_bytes();
                         let dump =
@@ -5874,7 +5927,7 @@ impl LuaScriptRuntime {
                 globals.set(
                     "WebSocketSend",
                     lua.create_function(
-                        move |_, (id, data, binary): (i64, mlua::String, Option<bool>)| {
+                        move |_, (id, data, binary): (i64, mlua::LuaString, Option<bool>)| {
                             let ws = bridge.lock_recover().websocket_bridge.clone();
                             let Some(ws) = ws else {
                                 return Ok((
@@ -7470,7 +7523,7 @@ impl LuaScriptRuntime {
                 let await_fn: Function = lua
                     .load(RPC_AWAIT_SHIM_LUA)
                     .set_name("=@am_rpc_await_shim")
-                    .set_mode(mlua::ChunkMode::Text)
+                    .set_mode(mlua::chunk::ChunkMode::Text)
                     .call(starter)?;
                 globals.set("AwaitServerCallback", await_fn)?;
             }
@@ -7817,12 +7870,12 @@ impl LuaScriptRuntime {
                         })?,
                     )?;
                     proxy_mt.set("__metatable", "protected")?;
-                    proxy.set_metatable(Some(proxy_mt));
+                    proxy.set_metatable(Some(proxy_mt))?;
                     Ok(proxy)
                 })?,
             )?;
             exports_mt.set("__metatable", "protected")?;
-            exports_tbl.set_metatable(Some(exports_mt));
+            exports_tbl.set_metatable(Some(exports_mt))?;
             globals.set("exports", exports_tbl)?;
         }
 
@@ -8875,7 +8928,7 @@ fn install_module_loader(lua: &Lua, res: &ResourceBundle) -> mlua::Result<()> {
             .map_err(|m| mlua::Error::RuntimeError(format!("{own}/{path}: {m}")))?;
         lua.load(&*src)
             .set_name(format!("@{own}/{path}"))
-            .set_mode(mlua::ChunkMode::Text)
+            .set_mode(mlua::chunk::ChunkMode::Text)
             .call::<Value>(())
     })?;
     lua.globals().set("LoadResourceModule", f)
@@ -9057,7 +9110,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                 // bytecode can NEVER bypass source inspection or exploit the Lua VM!
                 lua.load(&*src)
                     .set_name(format!("@{name}/{rel_path}"))
-                    .set_mode(mlua::ChunkMode::Text)
+                    .set_mode(mlua::chunk::ChunkMode::Text)
                     .exec()
             };
             let tripped = watchdog.tripped();
@@ -9748,7 +9801,7 @@ impl ScriptRuntime for LuaScriptRuntime {
                 {
                     let gc_budget = hard_budget_us.saturating_sub(spent_us).max(250);
                     let _guard = vm.watchdog.arm(Some(gc_budget));
-                    let _ = vm.lua.gc_step_kbytes(self.config.gc_step_kb);
+                    let _ = vm.lua.gc_step();
                     drop(_guard);
                     if vm.watchdog.tripped() {
                         let elapsed = vm.watchdog.last_elapsed_us();
@@ -10369,7 +10422,7 @@ fn joaat_hash_u32(name: &str) -> u32 {
 }
 
 fn task_anim_name(value: &Value) -> Option<String> {
-    let name = value.as_str()?;
+    let name = value.as_string()?.to_str().ok()?;
     ((1..=americasm_proto::facet::ANIM_NAME_MAX).contains(&name.len())
         && name.bytes().all(|byte| byte.is_ascii_graphic()))
     .then(|| name.to_string())

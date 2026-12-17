@@ -2319,6 +2319,26 @@ Returns a player's current health value (or local player health when omitted on 
 local hp = GetPlayerHealth()
 ```
 
+### `GetPlayerArmour() -> number` (`client`)
+
+Returns the local player's armor from 0 to 100: the armor pieces they wear, as a share of their full value. Returns 0 when they wear no armor. Another player's armor is the `ped:armor` value of their `player:<id>` state bag.
+
+```lua
+if GetPlayerArmour() < 50 then print('Armor low') end
+```
+
+### `SetPlayerArmour(armour: number) -> boolean` (`client`)
+
+Fills the armor pieces the local player wears to a value from 0 to 100 (clamped). Returns false when they wear no armor: the game cannot give armor to a player without an armor piece. Other players see the new value within a second.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `armour` | `number` | Armor from 0 (empty) to 100 (full). |
+
+```lua
+if not SetPlayerArmour(100) then print('No vest to fill') end
+```
+
 ### `IsPlayerInVehicle(playerId?: integer) -> boolean` (`shared`)
 
 Returns true if the specified player (or local player when omitted on client) is seated in a vehicle.

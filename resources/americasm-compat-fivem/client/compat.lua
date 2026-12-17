@@ -766,6 +766,29 @@ function Compat.GetEntityHealth(entity)
     return math.floor(tonumber(hp) or 0)
 end
 
+-- Armor (#165): the local player's worn armor pieces, 0..100. Another player's armor is their
+-- `ped:armor` state bag; only the local player's armor can be set.
+function Compat.GetPedArmour(ped)
+    local pid = math.tointeger(tonumber(ped))
+    if pid == nil or pid == Compat.LocalServerId() then
+        return type(GetPlayerArmour) == "function" and math.floor(tonumber(GetPlayerArmour()) or 0) or 0
+    end
+    local v = type(GetStateBag) == "function" and GetStateBag("player:" .. pid, "ped:armor") or nil
+    return math.floor(tonumber(v) or 0)
+end
+
+function Compat.SetPedArmour(ped, amount)
+    local pid = math.tointeger(tonumber(ped))
+    if (pid ~= nil and pid ~= Compat.LocalServerId()) or type(SetPlayerArmour) ~= "function" then
+        return
+    end
+    SetPlayerArmour(tonumber(amount) or 0)
+end
+
+function Compat.AddArmourToPed(ped, amount)
+    Compat.SetPedArmour(ped, Compat.GetPedArmour(ped) + (tonumber(amount) or 0))
+end
+
 function Compat.IsPedInAnyVehicle(ped, _atGetIn)
     if type(IsPlayerInVehicle) ~= "function" then
         return false
@@ -1209,6 +1232,9 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "GetEntityCoords", Compat.GetEntityCoordsVec },
         { "GetEntityHeading", Compat.GetEntityHeading },
         { "GetEntityHealth", Compat.GetEntityHealth },
+        { "GetPedArmour", Compat.GetPedArmour },
+        { "SetPedArmour", Compat.SetPedArmour },
+        { "AddArmourToPed", Compat.AddArmourToPed },
         { "IsEntityDead", Compat.IsEntityDead },
         { "IsPedDeadOrDying", Compat.IsPedDeadOrDying },
         { "IsPedFatallyInjured", Compat.IsPedDeadOrDying },

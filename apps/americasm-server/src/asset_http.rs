@@ -1581,6 +1581,22 @@ struct VerifiedAssets {
     by_path: HashMap<PathBuf, (u64, SystemTime, String)>,
     /// Files hashed so far (tests read it to see whether the cache was used).
     hashed: u64,
+    /// Verified files read through without hashing, to load their pages before streaming.
+    read_through: u64,
+}
+
+/// Reads a file to its end and drops the bytes, so its pages are in memory before the simulation
+/// thread streams it. Returns false on a read error.
+fn read_through(file: &mut File) -> bool {
+    let mut chunk = [0u8; ASSET_READ_CHUNK_BYTES];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => return true,
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 impl VerifiedAssets {
@@ -1619,6 +1635,18 @@ fn verify_asset_streaming_job(
         && len <= MAX_ASSET_FILE_BYTES as u64
         && verified.is_verified(&job.disk_path, len, modified, &job.hash)
     {
+        // Still read the file through here, only without hashing it: the simulation thread
+        // streams it with blocking reads, so its pages must be in memory before the handoff,
+        // as the hashing pass used to ensure. A warm read costs about a sixth of read + hash.
+        if !read_through(&mut file) {
+            return AssetWorkerResult::Immediate(build_http_response(
+                "404 Not Found",
+                "text/plain",
+                &[],
+                b"asset file read failed",
+            ));
+        }
+        verified.read_through = verified.read_through.saturating_add(1);
         return serve_verified_asset(job, file, len);
     }
     verified.hashed = verified.hashed.saturating_add(1);
@@ -1872,6 +1900,10 @@ mod tests {
         assert_eq!(
             verified.hashed, 1,
             "an unchanged file is hashed once, not per request"
+        );
+        assert_eq!(
+            verified.read_through, 4,
+            "a verified file is still read through before it is handed to the simulation thread"
         );
 
         // A different file at the same path (other size and time) is hashed again and refused.

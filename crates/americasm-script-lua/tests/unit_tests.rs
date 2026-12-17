@@ -8511,3 +8511,78 @@ end)
     assert_eq!(probe(&mut server), "absent", "client only");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn player_armour_reads_the_worn_pieces_and_sets_only_with_armor_worn() {
+    let dir = std::env::temp_dir().join(format!(
+        "cta_lua_test_armour_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(dir.join("lua")).unwrap();
+    fs::write(
+        dir.join("resource.toml"),
+        "[resource]\nname = \"armour\"\nversion = \"1.0.0\"\n[scripts]\nclient = [\"lua/client.lua\"]\nserver = [\"lua/server.lua\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("lua/server.lua"),
+        "exports('probe', function() return GetPlayerArmour == nil and SetPlayerArmour == nil end)\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("lua/client.lua"),
+        r#"
+exports("get", function() return GetPlayerArmour() end)
+exports("set", function(v) return SetPlayerArmour(v) end)
+"#,
+    )
+    .unwrap();
+    let bundle = ResourceBundle::load_from_dir(&dir).unwrap();
+    let host = InMemoryHostApi::new();
+
+    let mut server = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    server.load_resource(&bundle, &host).unwrap();
+    assert_eq!(
+        server
+            .call_export("armour", "probe", vec![], &host)
+            .unwrap(),
+        ScriptValue::Bool(true),
+        "client only"
+    );
+
+    let mut client = LuaScriptRuntime::new(ScriptSide::Client, roomy_config());
+    client.load_resource(&bundle, &host).unwrap();
+    let get =
+        |rt: &mut LuaScriptRuntime| match rt.call_export("armour", "get", vec![], &host).unwrap() {
+            ScriptValue::Float(n) => n,
+            ScriptValue::Int(i) => i as f64,
+            other => panic!("get: {other:?}"),
+        };
+    let set = |rt: &mut LuaScriptRuntime, v: f64| {
+        rt.call_export("armour", "set", vec![ScriptValue::Float(v)], &host)
+            .unwrap()
+    };
+    let _ = host.drain_client_world_ops();
+    assert_eq!(get(&mut client), 0.0, "no armor worn");
+    assert_eq!(
+        set(&mut client, 50.0),
+        ScriptValue::Bool(false),
+        "nothing to fill"
+    );
+    assert!(host.drain_client_world_ops().is_empty());
+
+    client.sync_local_armour(Some(40.0));
+    assert_eq!(get(&mut client), 40.0);
+    assert_eq!(set(&mut client, 250.0), ScriptValue::Bool(true));
+    assert_eq!(get(&mut client), 100.0, "clamped and seen at once");
+    let ops = host.drain_client_world_ops();
+    assert!(
+        matches!(ops.as_slice(), [americasm_scripting::ClientWorldOp::SetArmour { value }] if *value == 100.0),
+        "{ops:?}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}

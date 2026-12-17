@@ -122,6 +122,8 @@ set vehicle_burn_seconds 5
 setr sync_projectiles true
 # Car radio sync for players (on by default)
 setr vehicle_radio true
+# How many resource NUI pages a player loads at once (1-256, default 64)
+setr nui_max_frames 64
 ```
 
 Set `vehicle_fire_copies` to `false` with `setr` to skip fire calls on remote copies.
@@ -566,8 +568,8 @@ Each entry takes `id`, `label` (up to 64 characters), `coords` (`{ x, y, z }`), 
 
 Staff with ACE permission `command.marker` can also manage persistent runtime markers (saved in the `americasm_map_markers` table) directly in-game:
 
-- `/marker add <label> [sprite] [colour]` — places a persistent marker at your current position.
-- `/marker remove <id>` — removes a marker by ID.
-- `/marker list` — lists all active config and runtime markers.
+- `/marker add <label> [sprite] [colour]`: places a persistent marker at your current position.
+- `/marker remove <id>`: removes a marker by ID.
+- `/marker list`: lists all active config and runtime markers.
 
 Server scripts can manage markers dynamically via `exports["americasm-map-markers"]:addMarker(def)`, `updateMarker(id, partial)`, `removeMarker(id)`, and `getMarkers()`.

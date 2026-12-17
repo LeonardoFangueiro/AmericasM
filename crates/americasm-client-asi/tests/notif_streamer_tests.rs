@@ -1025,6 +1025,9 @@ fn f07_tests_every_core_screen_launcher_and_proton_fallback_renderer_with_instan
         ..ServerListing::default()
     };
     let mut ui = StandaloneOverlayUi::new("");
+    // The frames below are compared pixel for pixel, so the console caret must not blink between
+    // two of them (it toggles every 500 ms, which made this test fail at random).
+    ui.accessibility.reduced_motion = true;
     ui.servers = vec![raw_listing.clone()];
     ui.direct_connect = "203.0.113.55:30120".to_owned();
     ui.direct_connect_open = true;

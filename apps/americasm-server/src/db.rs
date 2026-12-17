@@ -984,6 +984,7 @@ impl ServerDb {
         let mut conn = Connection::open(db_path)
             .map_err(|e| format!("failed to open SQLite DB {}: {e}", db_path.display()))?;
         configure_wal_pragmas(&conn)?;
+        backup_before_schema_upgrade(&conn, db_path)?;
         let schema_version = run_migrations(&mut conn)?;
         crate::player_blocks::ensure_player_blocks_schema(&conn)?;
         let mut synced_scripts = None;
@@ -1292,6 +1293,49 @@ fn configure_lua_conn_pragmas(conn: &Connection) -> Result<(), String> {
          PRAGMA max_page_count = {LUA_SQLITE_MAX_PAGE_COUNT};"
     ))
     .map_err(|e| format!("failed to configure isolated Lua SQLite pragmas: {e}"))
+}
+
+/// Copies the database next to itself (`<name>.before-v<new>.bak`) when this version is about to
+/// upgrade its schema, so an owner who forgot a backup can still go back. A new database, one
+/// already at the current version, or one whose copy already exists is left alone. If the copy
+/// cannot be made the server does not start, because the upgrade cannot be undone.
+fn backup_before_schema_upgrade(conn: &Connection, db_path: &Path) -> Result<Option<PathBuf>, String> {
+    let has_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("failed to read the database schema version: {e}"))?;
+    if !has_table {
+        return Ok(None);
+    }
+    let current: i64 = conn
+        .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |row| row.get(0))
+        .map_err(|e| format!("failed to read the database schema version: {e}"))?;
+    if current == 0 || current >= CURRENT_SCHEMA_VERSION {
+        return Ok(None);
+    }
+    let mut name = db_path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".before-v{CURRENT_SCHEMA_VERSION}.bak"));
+    let backup = db_path.with_file_name(name);
+    if backup.exists() {
+        return Ok(None);
+    }
+    conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])
+        .map_err(|e| {
+            format!(
+                "this version upgrades the database from schema {current} to {CURRENT_SCHEMA_VERSION} and could not save a backup first to {}: {e}. Free disk space or copy the database yourself, then start again",
+                backup.display()
+            )
+        })?;
+    tracing::info!(
+        backup = %backup.display(),
+        from = current,
+        to = CURRENT_SCHEMA_VERSION,
+        "saved a copy of the database before upgrading its schema"
+    );
+    Ok(Some(backup))
 }
 
 fn run_migrations(conn: &mut Connection) -> Result<i64, String> {
@@ -4091,5 +4135,44 @@ mod tests {
             .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
             .expect("query foreign_keys after error");
         assert_eq!(fk_after_err, 1);
+    }
+}
+
+#[cfg(test)]
+mod backup_before_upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn an_older_database_is_copied_once_before_its_schema_upgrade() {
+        let dir = std::env::temp_dir().join(format!("am-dbbak-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("americasm.db");
+        let conn = Connection::open(&db).unwrap();
+
+        // A new database has nothing to save.
+        assert_eq!(backup_before_schema_upgrade(&conn, &db).unwrap(), None);
+
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_unix_secs INTEGER NOT NULL);
+             INSERT INTO schema_migrations VALUES (11, 'old', 0);
+             CREATE TABLE keep (v TEXT); INSERT INTO keep VALUES ('player data');",
+        )
+        .unwrap();
+        let backup = backup_before_schema_upgrade(&conn, &db).unwrap().expect("a copy");
+        let copy = Connection::open(&backup).unwrap();
+        let v: String = copy.query_row("SELECT v FROM keep", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, "player data");
+        drop(copy);
+        // The copy is made once; a second start does not overwrite it.
+        assert_eq!(backup_before_schema_upgrade(&conn, &db).unwrap(), None);
+
+        // A database already at the current version is left alone.
+        fs::remove_file(&backup).unwrap();
+        conn.execute("INSERT INTO schema_migrations VALUES (?1, 'new', 0)", [CURRENT_SCHEMA_VERSION])
+            .unwrap();
+        assert_eq!(backup_before_schema_upgrade(&conn, &db).unwrap(), None);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

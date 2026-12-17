@@ -112,6 +112,7 @@ mod vehicle_fire;
 pub mod player_vitals;
 pub mod vehicle_lights;
 pub mod vehicle_look;
+pub mod ped_armor;
 pub mod vehicle_radio;
 pub mod voice_listen;
 pub mod ui_theme;

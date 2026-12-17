@@ -4160,7 +4160,7 @@ impl StandaloneOverlayUi {
         if self.servers.is_empty() {
             self.status_banner = last_error
                 .as_ref()
-                .map(|_| "Server directory offline — use Direct Connect or LAN".to_owned());
+                .map(|_| "Server list is offline. Use Direct Connect or LAN".to_owned());
         } else if stale {
             self.status_banner = Some("Offline \u{2013} cached list".to_owned());
         } else {
@@ -4748,7 +4748,7 @@ impl StandaloneOverlayUi {
                     } else {
                         self.direct_ping_ms = None;
                         self.direct_ping_status =
-                            Some("No UDP reply yet — you can still connect directly.".to_owned());
+                            Some("No reply yet, but you can still connect directly.".to_owned());
                     }
                 }
                 None

@@ -320,7 +320,96 @@ pub fn paint(st: &mut State, g: &mut Gfx) {
     };
     topbar(st, g, main_x, main_w, solid);
     rail(st, g, h, rw);
+    if st.bug_consent == americasm_installer::bug_report::Consent::Ask && st.installed() {
+        bug_consent_popup(st, g, w, h);
+    }
     toasts(st, g);
+}
+
+/// One-time question: send anonymous bug reports? Covers the whole window until answered.
+fn bug_consent_popup(st: &mut State, g: &mut Gfx, w: f32, h: f32) {
+    // Only the popup's buttons can be clicked while it is open.
+    st.hits.clear();
+    g.fill(R::new(0.0, 0.0, w, h), BG_INSET.a(0.78));
+
+    let cw = (w - 64.0).clamp(320.0, 640.0);
+    let pad = 30.0;
+    let iw = cw - pad * 2.0;
+    let title = "Help us fix bugs faster?";
+    let intro = "When the game crashes, or a script, a native or an in-game page stops working, \
+the launcher can send an anonymous report to the AmericasM developers.";
+    let sent = "The error and the log lines around it, the script stack trace, \
+AmericasM and Windows version, memory size, and what broke and when.";
+    let never = "Your name, IP address, player ID, Windows user or PC name, \
+server address, passwords or tokens.";
+    let foot = "You can turn this on or off at any time in Settings \u{2192} Help.";
+    let body_t = ts::BODY.wrap(1.5);
+    let small_t = ts::SMALL.wrap(1.45);
+    let title_t = ts::H2;
+    let col_w = iw - 28.0;
+    let h_intro = g.measure(intro, body_t, iw).1;
+    let h_sent = g.measure(sent, body_t, col_w).1;
+    let h_never = g.measure(never, body_t, col_w).1;
+    let h_foot = g.measure(foot, small_t, iw).1;
+    let card_h = pad + 30.0 + 16.0 + h_intro + 18.0
+        + 22.0 + h_sent + 12.0
+        + 22.0 + h_never + 16.0
+        + h_foot + 24.0 + 44.0 + pad;
+    let card_r = R::new(
+        ((w - cw) / 2.0).round(),
+        ((h - card_h) / 2.0).max(16.0).round(),
+        cw,
+        card_h,
+    );
+    ui::paint_card(g, card_r, 16.0);
+    g.round(R::new(card_r.x, card_r.y + 18.0, 4.0, card_h - 36.0), 2.0, ui::BLUE);
+
+    let x = card_r.x + pad;
+    let mut y = card_r.y + pad;
+    icon(g, Icon::Shield, x, y + 3.0, 24.0, ui::BLUE);
+    g.text(title, R::new(x + 36.0, y, iw - 36.0, 30.0), left(title_t), TEXT);
+    y += 30.0 + 16.0;
+    g.text(intro, R::new(x, y, iw, h_intro + 4.0), body_t, TEXT_2);
+    y += h_intro + 18.0;
+
+    g.text("SENT", R::new(x, y, iw, 18.0), left(ts::EYEBROW), OK);
+    y += 22.0;
+    icon(g, Icon::Check, x, y + 2.0, 18.0, OK);
+    g.text(sent, R::new(x + 28.0, y, col_w, h_sent + 4.0), body_t, TEXT);
+    y += h_sent + 12.0;
+
+    g.text("NEVER SENT", R::new(x, y, iw, 18.0), left(ts::EYEBROW), WARN);
+    y += 22.0;
+    icon(g, Icon::Lock, x, y + 2.0, 18.0, WARN);
+    g.text(never, R::new(x + 28.0, y, col_w, h_never + 4.0), body_t, TEXT);
+    y += h_never + 16.0;
+
+    g.text(foot, R::new(x, y, iw, h_foot + 4.0), small_t, TEXT_3);
+    y += h_foot + 24.0;
+
+    let right = card_r.right() - pad;
+    let bl = button_rtl(
+        st,
+        g,
+        Id::BugConsentYes,
+        right,
+        y,
+        44.0,
+        "Send anonymous reports",
+        Some(Icon::Check),
+        BtnKind::Primary,
+    );
+    button_rtl(
+        st,
+        g,
+        Id::BugConsentNo,
+        bl - 10.0,
+        y,
+        44.0,
+        "No thanks",
+        None,
+        BtnKind::Secondary,
+    );
 }
 
 fn scrollbar(st: &mut State, g: &mut Gfx, scroll: f32) {
@@ -835,9 +924,9 @@ fn onboarding_card(st: &mut State, g: &mut Gfx, r: R) -> f32 {
     ui::chip(g, &progress, hx + tw + 12.0, hy + 1.0, pfg, pbg);
 
     let subtitle = if all_done {
-        "Everything is in place. Click Continue whenever you're ready to jump in."
+        "All set. Click Continue to play."
     } else {
-        "Complete these three quick steps once. Singleplayer saves are never touched."
+        "Do these three steps once. Your singleplayer saves are never touched."
     };
     g.text(
         subtitle,
@@ -872,7 +961,7 @@ fn onboarding_card(st: &mut State, g: &mut Gfx, r: R) -> f32 {
             .as_deref()
             .map_or_else(|| "AmericasM ready".to_owned(), |v| format!("v{v} ready"))
     } else {
-        "Verify isolated MP files & jump straight in.".to_owned()
+        "Check the multiplayer files and start playing.".to_owned()
     };
 
     let steps: [(bool, &str, &str, bool, Id, &str, Icon); 3] = [
@@ -1090,7 +1179,7 @@ fn hero(st: &mut State, g: &mut Gfx, r: R) {
 
     let desc_y = title_y + mark_sz + 24.0;
     g.text(
-        "Encrypted community worlds, proximity voice, and isolated multiplayer profiles.",
+        "Community servers, proximity voice, and multiplayer data kept apart from your story saves.",
         R::new(col_x, desc_y, left_max_w.min(540.0), 40.0),
         T::new(14.5, Weight::Regular).wrap(1.45),
         TEXT_2,
@@ -2037,7 +2126,7 @@ fn empty_servers(st: &mut State, g: &mut Gfx, x: f32, y: f32, w: f32) -> f32 {
         )
     } else if st.hide_empty || st.hide_full {
         (
-            "No servers match your active toggles",
+            "No servers match your toggles",
             "Turn off Hide Empty or Hide Full to see more servers.",
         )
     } else {
@@ -3217,7 +3306,7 @@ fn paint_whitelist_status(st: &mut State, g: &mut Gfx, endpoint: &str, ir: R, pa
                         Some((Id::WhitelistRefresh, "Refresh")),
                     ),
                     Some(ApplicationStatus::Pending) => (
-                        "Application submitted and awaiting staff review.",
+                        "Application sent. Waiting for staff to review it.",
                         WARN,
                         Some(("Pending review", WARN, WARN.a(0.14))),
                         Some((
@@ -3237,7 +3326,7 @@ fn paint_whitelist_status(st: &mut State, g: &mut Gfx, endpoint: &str, ir: R, pa
                             if can_reapply {
                                 "Previous application was declined."
                             } else {
-                                "Previous application declined (cooldown active)."
+                                "Your last application was declined. You can apply again after the wait."
                             },
                             DANGER,
                             Some(("Declined", DANGER, DANGER.a(0.14))),
@@ -4100,6 +4189,18 @@ fn settings(st: &mut State, g: &mut Gfx, y0: f32) -> f32 {
 
     // Help.
     y = group(g, "Help", x, y, w);
+    let rr = R::new(x, y, w, 84.0);
+    row_card(g, rr);
+    row_text(
+        g,
+        rr,
+        "Send anonymous bug reports",
+        "Crashes and broken scripts, natives or in-game pages are sent without your name, IP or player ID.",
+        100.0,
+    );
+    let on = st.bug_consent == americasm_installer::bug_report::Consent::Yes;
+    toggle_for(st, g, R::new(rr.right() - 66.0, rr.y, 44.0, rr.h), Id::BugReportsToggle, on);
+    y += rr.h + 10.0;
     let rr = R::new(x, y, w, 84.0);
     row_card(g, rr);
     let bl = button_rtl(

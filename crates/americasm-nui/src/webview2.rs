@@ -107,6 +107,17 @@ pub const WEBRTC_IP_POLICY_FLAG: &str = "--force-webrtc-ip-handling-policy=disab
 /// runtime WebRTC APIs cannot be reached even via computed property lookups (`window["RTC"+"PeerConnection"]`).
 pub const WEBRTC_DISABLE_INIT_SCRIPT: &str = "(function(){try{var b=function(){throw new Error('WebRTC disabled by AmericasM NUI security policy');};var ks=['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'];for(var i=0;i<ks.length;i++){try{Object.defineProperty(window,ks[i],{value:b,writable:false,configurable:false});}catch(_){}}}catch(_){}})();";
 
+/// NUI callback the bug-report page script reports page errors on. The client writes them to
+/// `americasm.log` (`[nui_js_error]`) and never hands them to Lua.
+pub const BUG_JS_CALLBACK: &str = "americasmBugJs";
+
+/// Pre-document script on every NUI page: reports uncaught errors, unhandled promise rejections
+/// and `console.error` to [`BUG_JS_CALLBACK`] the way resource frames send every callback
+/// (`parent.postMessage({callback, reqId, payload})`; the host shell names the resource by frame),
+/// so broken in-game pages show up in the log and in anonymous bug reports. At most 30 reports a
+/// page; text is cut and defanged so the host's XSS screen accepts it. Never throws.
+pub const BUG_INIT_SCRIPT: &str = r#"(function(){try{if(window.__amBug)return;window.__amBug=1;var n=0;var clean=function(v){var s;try{s=(typeof v==='string')?v:(v&&v.stack)?String(v.stack):(v&&v.message)?String(v.message):JSON.stringify(v);}catch(_){s=String(v);}s=String(s).slice(0,1500);return s.replace(/</g,'\u2039').replace(/>/g,'\u203a').replace(/(eval|function|settimeout|setinterval)(\s*)\(/gi,'$1$2\u207d').replace(/\bon([a-z]{2,28})(\s*)=/gi,'on$1$2\u2261').replace(/(java|vb)script:/gi,'$1script\ua789').replace(/document\.write/gi,'document\u00b7write').replace(/srcdoc(\s*)=/gi,'srcdoc$1\u2261');};var send=function(kind,msg,src,line,col,stack){try{if(window.parent===window||n++>=30)return;window.parent.postMessage({callback:'americasmBugJs',reqId:0,payload:{kind:kind,msg:clean(msg),src:clean(src||''),line:line|0,col:col|0,stack:stack?clean(stack):''}},'*');}catch(_){}};window.addEventListener('error',function(e){if(e&&e.target&&e.target!==window&&e.target.tagName){send('resource_error',(e.target.tagName||'')+' failed to load',e.target.src||e.target.href||'',0,0,'');return;}send('error',e&&e.message,e&&e.filename,e&&e.lineno,e&&e.colno,e&&e.error);},true);window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;send('unhandledrejection',r,'',0,0,r);});var o=console.error;console.error=function(){try{send('console.error',Array.prototype.map.call(arguments,clean).join(' '),'',0,0,'');}catch(_){}return o.apply(console,arguments);};}catch(_){}})();"#;
+
 /// Computes the hardened `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` value from `current`:
 /// 1. Ensures `IsolateSandboxedIframes` is present in `--disable-features=...`.
 /// 2. Unconditionally strips any pre-existing `--force-webrtc-ip-handling-policy*` switch (case-
@@ -2783,6 +2794,13 @@ mod win_impl {
                 webrtc_init_w.as_ptr(),
                 ptr::null_mut(),
             );
+            // Page errors go to the log (and from there into anonymous bug reports).
+            let bug_init_w = to_wide(super::BUG_INIT_SCRIPT);
+            let _ = ((*wv_vtbl).add_script_to_execute_on_document_created)(
+                webview,
+                bug_init_w.as_ptr(),
+                ptr::null_mut(),
+            );
 
             // NavigationStarting handler: hard-cancel any non-virtual-host navigation.
             let nav_handler =
@@ -3961,6 +3979,19 @@ mod u10_u11_tests {
     };
     use crate::host::HOST_SHELL_JS;
     use crate::security::VIRTUAL_HOST_ORIGIN;
+
+    /// What the host shell forwards for a page error reported by [`BUG_INIT_SCRIPT`] passes the
+    /// inbound checks and arrives as the `americasmBugJs` callback of that resource.
+    #[test]
+    fn bug_page_error_envelope_is_accepted() {
+        use super::{BUG_INIT_SCRIPT, BUG_JS_CALLBACK, parse_inbound_web_message};
+        assert!(BUG_INIT_SCRIPT.contains("window.parent.postMessage({callback:'americasmBugJs'"));
+        let raw = r#"{"__nuiCallback":true,"resource":"shop","callback":"americasmBugJs","reqId":0,"payload":{"kind":"error","msg":"x is undefined","src":"https://nui-game-internal/shop/app.js","line":3,"col":5,"stack":"TypeError: x is undefined\n    at render (https://nui-game-internal/shop/app.js:3:5)\n    at ‹anonymous›"}}"#;
+        let req = parse_inbound_web_message(VIRTUAL_HOST_ORIGIN, raw).expect("accepted");
+        assert_eq!(req.resource, "shop");
+        assert_eq!(req.callback, BUG_JS_CALLBACK);
+        assert!(req.payload_json.contains("x is undefined"));
+    }
 
     #[test]
     fn u10_host_shell_js_emits_versioned_positive_app_ready_ack() {

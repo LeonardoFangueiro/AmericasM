@@ -8722,9 +8722,8 @@ impl Server {
             .unwrap_or_else(|| self.local_addr.to_string());
         let mut tags = self.config.tags.clone();
         // The list verifier refuses a v1 heartbeat with more than 16 tags or a tag over 32
-        // bytes, and then the whole server drops off the list. Resource-set values go through
-        // the same `sanitize_tag` the v2 heartbeat uses and are dropped, not sent, when they do
-        // not fit.
+        // bytes, and then the whole server drops off the list. Resource-set values that do not
+        // fit those limits are dropped, not sent; the ones that fit are sent as before.
         for meta in [
             self.gametype().map(|v| format!("gametype:{v}")),
             self.mapname().map(|v| format!("mapname:{v}")),
@@ -8732,19 +8731,15 @@ impl Server {
         .into_iter()
         .flatten()
         {
-            match sanitize_tag(&meta) {
-                Ok(clean)
-                    if clean.len() <= HEARTBEAT_V1_MAX_TAG_BYTES
-                        && tags.len() < HEARTBEAT_V1_MAX_TAGS =>
-                {
-                    if !tags.contains(&clean) {
-                        tags.push(clean);
-                    }
+            if meta.len() <= HEARTBEAT_V1_MAX_TAG_BYTES && tags.len() < HEARTBEAT_V1_MAX_TAGS {
+                if !tags.contains(&meta) {
+                    tags.push(meta);
                 }
-                _ => tracing::debug!(
+            } else {
+                tracing::debug!(
                     tag = %meta,
                     "left out of the v1 heartbeat: the list accepts 16 tags of 32 bytes"
-                ),
+                );
             }
         }
         if self

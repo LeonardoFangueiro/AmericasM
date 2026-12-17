@@ -294,7 +294,7 @@ pub fn format_restart_hold_display_lines(
             });
             Some((
                 addr_disp.into_owned(),
-                "Server restart window elapsed — re-establishing session...".to_owned(),
+                "The server should be back by now. Reconnecting...".to_owned(),
             ))
         }
         RestartHoldPhase::Inactive => None,
@@ -358,7 +358,7 @@ pub fn draw_restart_hold_screen_with_privacy(
             } => {
                 let rem_secs = state.remaining(now).as_secs();
                 let status = if *cancelled {
-                    "Auto-reconnect cancelled — use F8 or Server Browser to rejoin".to_owned()
+                    "Auto-reconnect cancelled. Use F8 or the server browser to rejoin".to_owned()
                 } else {
                     format!("Reconnecting automatically in {rem_secs}s...")
                 };

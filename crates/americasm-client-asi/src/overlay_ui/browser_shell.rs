@@ -1390,7 +1390,7 @@ impl StandaloneOverlayUi {
 
         if visible.is_empty() {
             let msg = self.status_banner.as_deref().unwrap_or(
-                "No servers match the active filters — clear search, adjust toggles, or click Refresh.",
+                "No servers match your filters. Clear the search, change the toggles or click Refresh.",
             );
             canvas.draw_text_clipped(
                 base_x + 24,

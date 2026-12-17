@@ -5535,7 +5535,7 @@ pub const BUILTIN_PANEL_JS: &str = r#""use strict";
       starterBtn.disabled = false;
       if (r.ok && r.data && r.data.restart_required === true) {
         el("active-starter").textContent = starter + " (restart required)";
-        setMsg(msg, "Saved " + starter + " to server.toml. Restart required to apply — running resources are unchanged.", "ok");
+        setMsg(msg, "Saved " + starter + " to server.toml. Restart the server to apply it. Running resources are unchanged.", "ok");
       } else {
         setMsg(msg, r.ok ? "The server did not confirm the startup list." : describe(r), "err");
       }
@@ -6780,7 +6780,7 @@ mod tests {
         );
         // Both /setup save handlers must explicitly surface restart_required: true.
         assert!(
-            BUILTIN_PANEL_JS.contains("Restart required to apply")
+            BUILTIN_PANEL_JS.contains("Restart the server to apply it")
                 && BUILTIN_PANEL_JS.contains("(restart required)")
                 && BUILTIN_PANEL_JS.contains("Restart required for changes to take effect."),
             "BUILTIN_PANEL_JS must clearly surface restart_required: true on /setup"

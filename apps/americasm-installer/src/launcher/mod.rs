@@ -101,6 +101,7 @@ const WM_APP_WHITELIST: u32 = WM_APP + 44;
 const WM_APP_PREFETCH: u32 = WM_APP + 45;
 const WM_APP_CACHE_SCAN: u32 = WM_APP + 46;
 const WM_APP_SERVER_INFO: u32 = WM_APP + 47;
+const WM_APP_BUG_REPORTS: u32 = WM_APP + 48;
 
 const TIMER_CARET: usize = 3102;
 const TIMER_TOAST: usize = 3103;
@@ -443,6 +444,9 @@ pub struct State {
     pub series_s: bool,
     /// The player follows the experimental update channel.
     pub experimental: bool,
+    /// The player's answer to "send anonymous bug reports?" (Ask shows the popup).
+    pub bug_consent: americasm_installer::bug_report::Consent,
+    bug_rx: Option<Receiver<americasm_installer::bug_report::RunOutcome>>,
     pub onboarding_dismissed: bool,
     pub onboarding_active: bool,
     pub force_show_onboarding: bool,
@@ -636,6 +640,16 @@ impl State {
             cache_scan_gen: 0,
             series_s,
             experimental: read_update_channel() == UpdateChannel::Experimental,
+            // Tests must not read this machine's answer: the one-time popup would cover the page.
+            bug_consent: if cfg!(test) {
+                americasm_installer::bug_report::Consent::No
+            } else {
+                AppDataLayout::resolve().map_or(
+                    americasm_installer::bug_report::Consent::No,
+                    |l| americasm_installer::bug_report::BugReportSettings::load(&l.app_dir).consent,
+                )
+            },
+            bug_rx: None,
             onboarding_dismissed,
             onboarding_active: false,
             force_show_onboarding: false,
@@ -772,6 +786,110 @@ impl State {
         self.start_preflight();
         self.start_local_resource_cache_scan();
         self.refresh_servers();
+        self.start_bug_reports();
+    }
+
+    /// Launcher app folder plus the log and crash-log files the game may have written.
+    fn bug_report_paths(&self) -> Option<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)> {
+        let app_dir = AppDataLayout::resolve()?.app_dir;
+        let mut layouts: Vec<AppDataLayout> = Vec::new();
+        if let Some(l) = self
+            .target_dir
+            .as_deref()
+            .and_then(|d| resolve_active_appdata_for_target(d, false))
+        {
+            layouts.push(l);
+        }
+        if let Some(l) = AppDataLayout::resolve() {
+            layouts.push(l);
+        }
+        let mut logs: Vec<PathBuf> = Vec::new();
+        let mut crashes: Vec<PathBuf> = Vec::new();
+        for l in &layouts {
+            logs.push(l.logs_dir.join("americasm.log"));
+            logs.push(l.root.join("americasm.log"));
+            crashes.push(l.data_mp_dir.join("asi-crash.log"));
+        }
+        if let Some(d) = &self.target_dir {
+            logs.push(d.join("logs").join("americasm.log"));
+            crashes.push(d.join("data-mp").join("asi-crash.log"));
+        }
+        logs.dedup();
+        crashes.dedup();
+        Some((app_dir, logs, crashes))
+    }
+
+    /// With reports on: looks for new problems and sends them on a worker thread.
+    fn start_bug_reports(&mut self) {
+        use americasm_installer::bug_report;
+        if self.bug_consent != bug_report::Consent::Yes || self.bug_rx.is_some() {
+            return;
+        }
+        let Some((app_dir, logs, crashes)) = self.bug_report_paths() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        self.bug_rx = Some(rx);
+        let hwnd = self.hwnd as usize;
+        std::thread::spawn(move || {
+            let out = bug_report::run_once(&app_dir, &logs, &crashes, &bug_report::send_report);
+            let _ = tx.send(out);
+            unsafe {
+                PostMessageW(hwnd as HWND, WM_APP_BUG_REPORTS, 0, 0);
+            }
+        });
+    }
+
+    fn apply_bug_reports(&mut self) {
+        let Some(rx) = &self.bug_rx else { return };
+        let Ok(out) = rx.try_recv() else { return };
+        self.bug_rx = None;
+        if out.sent > 0 {
+            self.toast(
+                if out.sent == 1 {
+                    "Sent an anonymous bug report to the developers. Thanks for helping!".to_owned()
+                } else {
+                    format!(
+                        "Sent {} anonymous bug reports to the developers. Thanks for helping!",
+                        out.sent
+                    )
+                },
+                ToastKind::Success,
+            );
+        }
+        self.invalidate();
+    }
+
+    /// Saves the player's answer (popup or Settings switch).
+    fn set_bug_consent(&mut self, on: bool) {
+        use americasm_installer::bug_report::{self, BugReportSettings};
+        let Some((app_dir, _, crashes)) = self.bug_report_paths() else {
+            self.toast("Couldn't save the bug report setting.", ToastKind::Error);
+            return;
+        };
+        let mut s = BugReportSettings::load(&app_dir);
+        s.set_consent(
+            on,
+            &bug_report::utc_ts(SystemTime::now()),
+            bug_report::newest_mtime(&crashes),
+        );
+        if s.save(&app_dir).is_err() {
+            self.toast("Couldn't save the bug report setting.", ToastKind::Error);
+            return;
+        }
+        self.bug_consent = s.consent;
+        if on {
+            self.toast(
+                "Anonymous bug reports are on. Thank you! Change it any time in Settings.",
+                ToastKind::Success,
+            );
+        } else {
+            bug_report::clear_queue(&app_dir);
+            if self.page == Page::Settings {
+                self.toast("Anonymous bug reports are off.", ToastKind::Info);
+            }
+        }
+        self.invalidate();
     }
 
     fn start_preflight(&mut self) {
@@ -1219,7 +1337,7 @@ impl State {
         }
         let Some((host_port, specs)) = self.prefetch_specs.get(&key).cloned() else {
             self.toast(
-                "Pre-download isn't published by this server yet — assets will download on join.",
+                "This server doesn't offer pre-download yet. Its files download when you join.",
                 ToastKind::Info,
             );
             self.invalidate();
@@ -1338,11 +1456,11 @@ impl State {
                             },
                         );
                         let msg = if report.bytes_downloaded == 0 {
-                            "Server assets verified in local cache — ready for instant join."
+                            "This server's files are already downloaded. You can join right away."
                                 .to_owned()
                         } else {
                             let mb = (report.bytes_downloaded as f64 / (1024.0 * 1024.0)).max(0.1);
-                            format!("Pre-downloaded {mb:.1} MB — ready for instant join.")
+                            format!("Downloaded {mb:.1} MB. You can join right away.")
                         };
                         self.toast(msg, ToastKind::Success);
                     }
@@ -1900,7 +2018,7 @@ impl State {
                     if let Some((st, note)) = notif {
                         let (msg, kind) = match st {
                             ApplicationStatus::Accepted => (
-                                "Your whitelist application was approved — you can join now!"
+                                "Your whitelist application was approved. You can join now."
                                     .to_owned(),
                                 ToastKind::Success,
                             ),
@@ -2725,6 +2843,11 @@ impl State {
             }
             Id::SeriesToggle => self.set_series_s(!self.series_s),
             Id::ExperimentalToggle => self.set_experimental(!self.experimental),
+            Id::BugReportsToggle => self.set_bug_consent(
+                self.bug_consent != americasm_installer::bug_report::Consent::Yes,
+            ),
+            Id::BugConsentYes => self.set_bug_consent(true),
+            Id::BugConsentNo => self.set_bug_consent(false),
             Id::Recent(i) => {
                 if let Some(e) = self.recents().get(i).map(|e| e.endpoint.clone()) {
                     self.connect(&e);
@@ -3250,6 +3373,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             WM_APP_NEWS => {
                 st.apply_news();
+                0
+            }
+            WM_APP_BUG_REPORTS => {
+                st.apply_bug_reports();
                 0
             }
             WM_APP_PREFLIGHT => {

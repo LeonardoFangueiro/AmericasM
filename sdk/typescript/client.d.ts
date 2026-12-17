@@ -353,6 +353,17 @@ declare function StopScreenEffect(this: void, hash: number | string, group?: num
 declare function SetGameDeathScreenEnabled(this: void, enabled: boolean): void;
 
 /**
+ * Returns the local player's armor from 0 to 100: the armor pieces they wear, as a share of their full value. Returns 0 when they wear no armor. Another player's armor is the `ped:armor` value of their `player:<id>` state bag.
+ */
+declare function GetPlayerArmour(this: void): number;
+
+/**
+ * Fills the armor pieces the local player wears to a value from 0 to 100 (clamped). Returns false when they wear no armor: the game cannot give armor to a player without an armor piece. Other players see the new value within a second.
+ * @param armour - Armor from 0 (empty) to 100 (full).
+ */
+declare function SetPlayerArmour(this: void, armour: number): boolean;
+
+/**
  * Creates a resource-owned map blip for a place (shown on the pause map and minimap, max 64 per resource) and returns its id. Optional 5th and 6th arguments set the sprite and colour as SetBlipSprite and SetBlipColour do.
  * @param x - World X coordinate.
  * @param y - World Y coordinate.

@@ -91,7 +91,7 @@ local function openJobCenterMenu()
             onSelect = function()
                 lib.callback.trigger("americasm:jobs:select", function(ok, res)
                     if ok and type(res) == "table" and res.ok then
-                        notifyJobs("Selected job: " .. tostring(def.label) .. ". Type /duty to start!", "success")
+                        notifyJobs("Selected job: " .. tostring(def.label) .. ". Type /duty to start working.", "success")
                     else
                         notifyJobs("Could not change job.", "error")
                     end

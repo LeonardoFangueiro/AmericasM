@@ -546,6 +546,11 @@ pub trait ScriptHostApi: Send + Sync {
         Ok(false)
     }
 
+    /// Sets the armor of the local player's worn armor pieces, `0..=100` of their full value.
+    fn set_armour(&self, _resource: &str, _value: f32) -> Result<bool, ScriptError> {
+        Ok(false)
+    }
+
     /// Changes the local player's Discord Rich Presence (client scripts only).
     fn set_discord_presence(
         &self,

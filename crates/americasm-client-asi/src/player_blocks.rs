@@ -1468,7 +1468,7 @@ impl ClientBlockManager {
         }
         if exact.len() > 1 {
             return Err(format!(
-                "AMBIGUOUS PLAYER NAME '{query}' — USE NUMERIC PLAYER ID INSTEAD"
+                "MORE THAN ONE PLAYER IS NAMED '{query}'. USE THE PLAYER ID INSTEAD"
             ));
         }
         if prefix.len() == 1 {
@@ -1476,7 +1476,7 @@ impl ClientBlockManager {
         }
         if prefix.len() > 1 {
             return Err(format!(
-                "AMBIGUOUS PLAYER PREFIX '{query}' — USE NUMERIC PLAYER ID INSTEAD"
+                "MORE THAN ONE PLAYER STARTS WITH '{query}'. USE THE PLAYER ID INSTEAD"
             ));
         }
         Err(format!("NO ONLINE PLAYER MATCHING '{query}'"))
@@ -1504,7 +1504,7 @@ impl ClientBlockManager {
         }
         if exact.len() > 1 {
             return Err(format!(
-                "AMBIGUOUS BLOCKED NAME '{query}' — USE `blocks` AND `unblock blk:...`"
+                "MORE THAN ONE BLOCKED PLAYER IS NAMED '{query}'. USE `blocks`, THEN `unblock blk:...`"
             ));
         }
         if prefix.len() == 1 {
@@ -1512,7 +1512,7 @@ impl ClientBlockManager {
         }
         if prefix.len() > 1 {
             return Err(format!(
-                "AMBIGUOUS BLOCKED PREFIX '{query}' — USE `blocks` AND `unblock blk:...`"
+                "MORE THAN ONE BLOCKED PLAYER STARTS WITH '{query}'. USE `blocks`, THEN `unblock blk:...`"
             ));
         }
         Err(format!("NO BLOCKED PLAYER MATCHING '{query}'"))

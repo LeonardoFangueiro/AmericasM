@@ -1315,6 +1315,17 @@ declare function GetPlayerHeading(playerId?: number): number | null;
 declare function GetPlayerHealth(playerId?: number): number | null;
 
 /**
+ * [client] Returns the local player's armor from 0 to 100: the armor pieces they wear, as a share of their full value. Returns 0 when they wear no armor. Another player's armor is the `ped:armor` value of their `player:<id>` state bag.
+ */
+declare function GetPlayerArmour(): number;
+
+/**
+ * [client] Fills the armor pieces the local player wears to a value from 0 to 100 (clamped). Returns false when they wear no armor: the game cannot give armor to a player without an armor piece. Other players see the new value within a second.
+ * @param armour Armor from 0 (empty) to 100 (full).
+ */
+declare function SetPlayerArmour(armour: number): boolean;
+
+/**
  * [shared] Returns true if the specified player (or local player when omitted on client) is seated in a vehicle.
  * @param playerId Optional PlayerId (defaults to the local player on client).
  */

@@ -46,10 +46,10 @@ americasm-cli validate ./resources
 
 | Exit Code | Meaning |
 | --- | --- |
-| `0` | Clean — zero confirmed conflicts (and within strictness policy). |
-| `1` | Operational error — invalid target or `--resources-dir`, no target manifests, or a missing or unreadable target manifest or script. |
+| `0` | Clean: zero confirmed conflicts (and within strictness policy). |
+| `1` | Operational error: invalid target or `--resources-dir`, no target manifests, or a missing or unreadable target manifest or script. |
 | `2` | Confirmed conflict(s) detected (`ERROR` diagnostics present). |
-| `3` | Strict policy violation — zero `ERROR`s, but `--strict-unknown` failed on `UNKNOWN` findings or `--fail-on-warnings` failed on `WARNING`s. |
+| `3` | Strict policy violation: zero `ERROR`s, but `--strict-unknown` failed on `UNKNOWN` findings or `--fail-on-warnings` failed on `WARNING`s. |
 
 Target manifests and scanned Lua or JavaScript sources must be readable UTF-8. A readable manifest that fails parsing yields `UNKNOWN`, as do dynamic registrations, oversized scripts and scripts rejected by path confinement. Use `--strict-unknown` to fail on these findings. The current detector emits no `WARNING` diagnostics, so `--fail-on-warnings` alone does not change the result.
 

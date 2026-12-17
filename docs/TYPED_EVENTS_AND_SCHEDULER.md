@@ -15,7 +15,7 @@ AmericasM provides an **optional** typed network event system declared directly 
 
 Two equivalent TOML syntaxes are supported:
 
-1. **Table-of-tables (`[[events]]`)** — recommended for readable multi-field events:
+1. **Table-of-tables (`[[events]]`)**: recommended for readable multi-field events:
 
 ```toml
 [[events]]
@@ -42,7 +42,7 @@ args = [
 ]
 ```
 
-2. **Inline section (`[events]`)** — compact style matching `[exports]`:
+2. **Inline section (`[events]`)**: compact style matching `[exports]`:
 
 ```toml
 [events]

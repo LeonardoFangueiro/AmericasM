@@ -15,7 +15,7 @@ RegisterNetEvent("cta:creator:open", function(info)
     creatorOpen = true
     local city = (type(info) == "table" and info.city) or CreatorConfig.defaultCity
     print("[Creator] Opened first-login character studio for " .. tostring(city))
-    notify("Welcome to " .. tostring(city) .. " — create and lock your character.", "info")
+    notify("Welcome to " .. tostring(city) .. ". Make your character, then lock it in.", "info")
     -- With asx-identity the name is already known and the platform creator is on screen, so a
     -- second name dialog would sit on top of it.
     local deferred = type(GlobalState) == "table" and GlobalState["americasm:creator_deferred"] == true

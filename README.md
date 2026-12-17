@@ -25,11 +25,11 @@
 The installer above (`AmericasM-Setup.exe`, **~5.3 MB**) is a native Direct2D/DirectWrite launcher for **Windows 10 or 11 (64-bit)**. You need your own copy of the game. Your singleplayer saves and settings stay separate in an isolated `data-mp` folder.
 
 1. Run [AmericasM-Setup.exe](https://github.com/Vonsek/AmericasM/releases/latest/download/AmericasM-Setup.exe) and follow the **3-step Get ready to play** checklist on Home:
-   - **Step 1 — Launcher folder:** Choose the folder of your host runtime, such as VODKA or larp (auto-detects **74/74 reachable PC host forks**, including `larp`, `VODKA`, `HyperPort`, `Ravana`, `Delphinium`, and single-folder Xbox/OceanDrive layouts).
-   - **Step 2 — Game files folder:** Choose the folder holding `game_scarlett_master.exe` (auto-detected when present).
-   - **Step 3 — Install AmericasM:** Verifies and installs the signed client files into your isolated multiplayer folder.
+   - **Step 1, launcher folder:** Choose the folder of your host runtime, such as VODKA or larp (auto-detects **74/74 reachable PC host forks**, including `larp`, `VODKA`, `HyperPort`, `Ravana`, `Delphinium`, and single-folder Xbox/OceanDrive layouts).
+   - **Step 2, game files folder:** Choose the folder holding `game_scarlett_master.exe` (auto-detected when present).
+   - **Step 3, install AmericasM:** Checks and installs the signed client files into your isolated multiplayer folder.
 2. Open **Servers**, pick a community server from **All**, **Favorites**, **Recent**, or **LAN**, inspect its profile/banner/whitelist status, and select **Join server**.
-3. Your singleplayer graphics settings, frame-rate cap, and upscaler / frame-generation runtimes (DLSS, FSR, XeSS) carry straight into multiplayer automatically.
+3. Your singleplayer graphics settings, frame-rate cap, and upscaler / frame-generation runtimes (DLSS, FSR, XeSS) carry over to multiplayer on their own.
 
 Already have an address? Use **Direct Connect** or open an `americasm://connect/<address>` link.
 
@@ -90,7 +90,7 @@ The screenshot is the standalone staff panel, [`americasm-webpanel`](apps/americ
 <details>
 <summary>Can I bring over a FiveM server?</summary>
 
-AmericasM reads `fxmanifest.lua` and `server.cfg` and supports common natives and events — including all 361 control IDs (`IsControlPressed`, `DisableControlAction`), blip natives (`AddBlipForEntity`/`Radius`, 17 sprites, colours, labels), world clock/weather natives, and player identifiers. Its built-in database runs `oxmysql` and `mysql-async` scripts. Check the [migration guide](docs/MIGRATING_FROM_FIVEM.md) before switching.
+AmericasM reads `fxmanifest.lua` and `server.cfg` and supports common natives and events, including all 361 control IDs (`IsControlPressed`, `DisableControlAction`), blip natives (`AddBlipForEntity`/`Radius`, 17 sprites, colours, labels), world clock/weather natives, and player identifiers. Its built-in database runs `oxmysql` and `mysql-async` scripts. Check the [migration guide](docs/MIGRATING_FROM_FIVEM.md) before switching.
 
 </details>
 
@@ -135,7 +135,7 @@ See the [server admin guide](docs/SERVER_ADMIN_GUIDE.md) for permissions, bans, 
 
 ## Make a gamemode
 
-Start with a Lua chat command — or check [docs/CSHARP.md](docs/CSHARP.md) for `.NET 8` C# server scripts. Create `resources/my-mode/` with two files:
+Start with a Lua chat command, or see [docs/CSHARP.md](docs/CSHARP.md) for `.NET 8` C# server scripts. Create `resources/my-mode/` with two files:
 
 **`resource.toml`**
 

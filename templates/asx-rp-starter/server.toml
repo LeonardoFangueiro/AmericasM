@@ -92,6 +92,12 @@ allow_http_resources = []
 allow_ace_mutate_resources = ["americasm-permissions", "asx-jobs"]
 allow_csharp_resources = []
 
+[scripting]
+# A new roleplay database builds all of its tables in asx-core's first tick. On a slow or busy
+# machine that can pass the default 2 ms Lua watchdog and stop asx-core. 8 ms leaves room for it
+# and still stops a runaway script.
+watchdog_hard_us = 8000
+
 [characters]
 game_characters = true
 locked_groups = []

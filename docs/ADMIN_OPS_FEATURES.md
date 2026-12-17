@@ -2,8 +2,8 @@
 
 This document describes the architecture, security invariants, API contracts, and operational usage for:
 
-- **F16 — Visual Resource Configuration** (`crates/americasm-resources/src/config_schema.rs`, `apps/americasm-server/src/resource_config_store.rs`)
-- **F19 — Reliable Webhook Delivery** (`apps/americasm-server/src/webhook_queue.rs`)
+- **F16: Visual Resource Configuration** (`crates/americasm-resources/src/config_schema.rs`, `apps/americasm-server/src/resource_config_store.rs`)
+- **F19: Reliable Webhook Delivery** (`apps/americasm-server/src/webhook_queue.rs`)
 - **Admin Web Panel Integration** (`apps/americasm-webpanel/src/ops_features_routes.rs`, `apps/americasm-webpanel/web/ops_features.js`)
 
 ---

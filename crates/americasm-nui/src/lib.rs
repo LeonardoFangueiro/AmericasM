@@ -25,7 +25,7 @@ pub use americasm_resources::NuiLayer;
 use thiserror::Error;
 
 pub use host::{
-    HOST_SHELL_CSS, HOST_SHELL_HTML, HOST_SHELL_JS, MAX_ACTIVE_NUI_FRAMES, VirtualAssetResponse,
+    HOST_SHELL_CSS, HOST_SHELL_HTML, HOST_SHELL_JS, MAX_ACTIVE_NUI_FRAMES, NUI_FRAME_LIMIT_RANGE, VirtualAssetResponse,
     VirtualHostMapper,
 };
 pub use platform::{
@@ -47,7 +47,7 @@ pub use security::{
     validate_callback_name, validate_nui_json_payload, validate_nui_origin, validate_nui_url,
 };
 pub use webview2::{
-    AssetResolver, EdgeWebViewRuntime, MAX_RAW_INPUT_DEVICES, NuiCallbackRequest, NuiHostCmd,
+    AssetResolver, BUG_INIT_SCRIPT, BUG_JS_CALLBACK, EdgeWebViewRuntime, MAX_RAW_INPUT_DEVICES, NuiCallbackRequest, NuiHostCmd,
     DuiStatus, css_matrix3d, drain_dui_status,
     RawInputApi, RawInputDeviceRecord, RawInputQueryResult, RawInputSnapshot, WebView2Bridge,
     WebView2Config, discover_edge_webview_runtime, is_verified_absolute_dll_path,
@@ -190,7 +190,7 @@ struct FocusClaim {
     keep_input: bool,
 }
 
-/// Manages the WebView2 NUI overlay lifecycle, multi-frame stacking (`MAX_ACTIVE_NUI_FRAMES = 16`),
+/// Manages the WebView2 NUI overlay lifecycle, multi-frame stacking (`MAX_ACTIVE_NUI_FRAMES = 64` unless the server sets `nui_max_frames`),
 /// exclusive Focus Lease ownership, outbound `SendNUIMessage` queue, `RegisterNUICallback`
 /// dispatch, and RP-locked character/shop UI guards.
 pub struct NuiManager {
@@ -205,6 +205,8 @@ pub struct NuiManager {
     rp_policy: RpUiPolicyState,
     active_url: Option<String>,
     mounted_frames: BTreeMap<String, MountedNuiFrame>,
+    /// How many resource frames may be mounted at once (`nui_max_frames`).
+    max_frames: usize,
     /// Mounted resource frames hidden under active F07 Streamer Privacy Mode.
     hidden_frames: BTreeSet<String>,
     /// Active DUI iframes tracked across headless/pre-attach and WebView2 re-attach lifecycles.
@@ -291,6 +293,7 @@ impl NuiManager {
             rp_policy: RpUiPolicyState::default(),
             active_url: None,
             mounted_frames: BTreeMap::new(),
+            max_frames: MAX_ACTIVE_NUI_FRAMES,
             hidden_frames: BTreeSet::new(),
             mounted_duis: BTreeMap::new(),
             hidden_duis: BTreeSet::new(),
@@ -426,8 +429,21 @@ impl NuiManager {
         &self.rp_policy
     }
 
+    /// Sets how many resource frames may be mounted at once (the server's `nui_max_frames`),
+    /// clamped to [`NUI_FRAME_LIMIT_RANGE`]. Frames already mounted stay. Returns the limit.
+    pub fn set_max_frames(&mut self, max: usize) -> usize {
+        self.max_frames = max.clamp(*NUI_FRAME_LIMIT_RANGE.start(), *NUI_FRAME_LIMIT_RANGE.end());
+        self.max_frames
+    }
+
+    /// How many resource frames may be mounted at once.
+    pub fn max_frames(&self) -> usize {
+        self.max_frames
+    }
+
     /// Mounts or updates a resource `<iframe>` inside `__host__.html` on a deterministic z-layer
-    /// (`hud: 100`, `chat: 200`, `modal: 300`, `loading: 900`), enforcing [`MAX_ACTIVE_NUI_FRAMES`].
+    /// (`hud: 100`, `chat: 200`, `modal: 300`, `loading: 900`), enforcing the frame limit
+    /// ([`MAX_ACTIVE_NUI_FRAMES`] unless the server set `nui_max_frames`).
     pub fn mount_frame(
         &mut self,
         resource: &str,
@@ -442,10 +458,10 @@ impl NuiManager {
             });
         }
         if !self.mounted_frames.contains_key(resource)
-            && self.mounted_frames.len() >= MAX_ACTIVE_NUI_FRAMES
+            && self.mounted_frames.len() >= self.max_frames
         {
             return Err(NuiError::FrameLimitExceeded {
-                max: MAX_ACTIVE_NUI_FRAMES,
+                max: self.max_frames,
             });
         }
         let prev_rev = self

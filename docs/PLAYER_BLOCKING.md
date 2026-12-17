@@ -1,6 +1,6 @@
 # Persistent Player Blocking (F06)
 
-Personal player blocking lets every player independently silence another player's voice, text chat, or both on a given server—persisting across disconnects, reconnects, and name changes without exposing raw Ed25519 keys or affecting unrelated players who inherit old numeric network IDs.
+Personal player blocking lets every player independently silence another player's voice, text chat, or both on a given server. The block lasts across disconnects, reconnects, and name changes without exposing raw Ed25519 keys or affecting unrelated players who inherit old numeric network IDs.
 
 ## Privacy & Identity Architecture
 
@@ -26,7 +26,7 @@ Personal player blocking lets every player independently silence another player'
 | `BlockChannels::TEXT` (`2`) | Allowed | **Blocked** | Always Allowed |
 | `BlockChannels::BOTH` (`3`) | **Blocked** | **Blocked** | Always Allowed |
 
-- **Essential announcements are never blocked:** `MessageOrigin::System`, `MessageOrigin::AdminAnnouncement`, `MessageOrigin::EssentialBroadcast`, and `PlayerId::SERVER` (`0`) bypass all personal text blocks—even if a staff member's personal player account is on the recipient's blocklist.
+- **Essential announcements are never blocked:** `MessageOrigin::System`, `MessageOrigin::AdminAnnouncement`, `MessageOrigin::EssentialBroadcast`, and `PlayerId::SERVER` (`0`) bypass all personal text blocks, even if a staff member's personal player account is on the recipient's blocklist.
 - **Anti-spoofing classification:** Player-authored chat carrying an explicit non-zero sender `PlayerId` (or non-server `wire_sender`) is always classified as `MessageOrigin::Player(pid)` **before** inspecting `channel_label`, so a blocked player naming their character `"Admin"`, `"System"`, `"Notice"`, `"Broadcast"`, or `"Server"` can never bypass text blocks.
 - **Self-blocking is forbidden:** Both client and server reject self-block requests by `PlayerId` and by `OpaqueBlockId`.
 

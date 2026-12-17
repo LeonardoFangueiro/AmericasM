@@ -29,7 +29,8 @@ use americasm_scripting::{
     InMemoryHostApi, LocalPlayerSnapshot, OutboundEvent, ScriptEvent, ScriptHostApi, ScriptRuntime,
     ScriptSide, ScriptValue, validate_economy_account_name, validate_resource_sql,
 };
-use mlua::{ChunkMode, Lua, MultiValue, Value};
+use mlua::chunk::ChunkMode;
+use mlua::{Lua, MultiValue, Value};
 
 /// Maximum per-tick server budget checked by the headless harness (2000 us).
 pub const HARNESS_SERVER_BUDGET_US: u64 = 2_000;
