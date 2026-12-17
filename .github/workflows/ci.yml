@@ -27,6 +27,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  commit-text:
+    name: Commit and PR text (no AI attribution, no private names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check commit messages, authors and the pull request text
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          # Comma-separated words that must never appear, kept as a secret so the list itself
+          # is not in the repository. Empty for pull requests from forks.
+          EXTRA_FORBIDDEN: ${{ secrets.FORBIDDEN_WORDS }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then
+            range="$BEFORE..$SHA"
+          else
+            range="$SHA"
+          fi
+          bash tools/ci/check-traces.sh "$range"
+
   node-runtime:
     name: Node runtime (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

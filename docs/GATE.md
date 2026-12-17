@@ -71,6 +71,19 @@ all of them agree.
 - **R7 Say how far a feature is.** Implemented, tested automatically, tested by two real clients,
   tested under load. Patch notes only claim what was verified.
 - **R8 No test, no fix.** A bug fix comes with a test that failed before the fix.
+- **R9 Clean commit text.** Commit messages, commit authors, pull request titles and bodies
+  carry no AI attribution (co-author lines, "generated with" lines, tool links, session links)
+  and no private names. The CI job "Commit and PR text" checks every new commit and pull
+  request with `tools/ci/check-traces.sh`. Extra words to refuse live in the repository secret
+  `FORBIDDEN_WORDS` (comma separated), never in the repository. Commits already in the history
+  are not rewritten.
+
+## Parallel tests
+
+On 2026-12-17 the Linux test set passed with the default parallel test threads on a 4-core
+machine in 4.6 minutes, against 13 minutes one test at a time. CI keeps `--test-threads=1` until
+the merge tier has been green 20 times in a row; then the PR tier tries parallel threads on
+Linux first.
 
 ## Timing tests
 
