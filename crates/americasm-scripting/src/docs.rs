@@ -100,7 +100,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         name: "AddEventHandler",
         category: "Events",
         side: "shared",
-        summary: "Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).",
+        summary: "Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).",
         params: &[
             ApiParamDoc {
                 name: "eventName",
@@ -310,6 +310,72 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         ],
         returns: "nil",
         example: "SetPlayerStatePrivate(source, 'job:salary')\nSetStateBag('player:' .. source, 'job:salary', 1200, true)",
+    },
+    ApiDocEntry {
+        name: "SetPlayerSpawnHold",
+        category: "Players",
+        side: "server",
+        summary: "Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.",
+        params: &[
+            ApiParamDoc {
+                name: "playerId",
+                lua_type: "integer",
+                description: "The player's server id.",
+            },
+            ApiParamDoc {
+                name: "held",
+                lua_type: "boolean",
+                description: "true holds the player, false lets them go.",
+            },
+        ],
+        returns: "nil",
+        example: "AddEventHandler('playerJoining', function() SetPlayerSpawnHold(source, true) end)\nAddEventHandler('americasm:playerReady', function() SetPlayerCoords(source, 100.0, 200.0, 12.0) SetPlayerSpawnHold(source, false) end)",
+    },
+    ApiDocEntry {
+        name: "SetPlayerInvincible",
+        category: "Players",
+        side: "server",
+        summary: "Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.",
+        params: &[
+            ApiParamDoc {
+                name: "playerId",
+                lua_type: "integer",
+                description: "The player's server id.",
+            },
+            ApiParamDoc {
+                name: "invincible",
+                lua_type: "boolean",
+                description: "true for no damage.",
+            },
+        ],
+        returns: "nil",
+        example: "SetPlayerInvincible(source, true)",
+    },
+    ApiDocEntry {
+        name: "IsPlayerSpawnHeld",
+        category: "Players",
+        side: "shared",
+        summary: "Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.",
+        params: &[ApiParamDoc {
+            name: "playerId",
+            lua_type: "integer?",
+            description: "The player's server id (client: defaults to the local player).",
+        }],
+        returns: "boolean",
+        example: "if IsPlayerSpawnHeld() then DisableAllControlActions(0) end",
+    },
+    ApiDocEntry {
+        name: "IsPlayerInvincible",
+        category: "Players",
+        side: "shared",
+        summary: "Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.",
+        params: &[ApiParamDoc {
+            name: "playerId",
+            lua_type: "integer?",
+            description: "The player's server id (client: defaults to the local player).",
+        }],
+        returns: "boolean",
+        example: "print(IsPlayerInvincible(source))",
     },
     ApiDocEntry {
         name: "GetPlayersCount",

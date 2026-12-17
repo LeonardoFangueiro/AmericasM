@@ -194,6 +194,14 @@ public static class ServerNatives
     /// <param name="source">Player server id.</param>
     public static bool IsPlayerAudioMuted(long source) => Natives.Call<bool>("IsPlayerAudioMuted", source)!;
 
+    /// <summary>Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.</summary>
+    /// <param name="playerId">The player's server id (client: defaults to the local player).</param>
+    public static bool IsPlayerInvincible(long? playerId = null) => Natives.Call<bool>("IsPlayerInvincible", playerId)!;
+
+    /// <summary>Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.</summary>
+    /// <param name="playerId">The player's server id (client: defaults to the local player).</param>
+    public static bool IsPlayerSpawnHeld(long? playerId = null) => Natives.Call<bool>("IsPlayerSpawnHeld", playerId)!;
+
     /// <summary>True when an ACE principal (such as `group.admin` or `identifier.cta:abc`) is allowed an ace, following inherited principals.</summary>
     /// <param name="principal">Principal name.</param>
     /// <param name="ace">Ace to check, such as `command.kick`.</param>
@@ -317,6 +325,11 @@ public static class ServerNatives
     /// <param name="health">Target health in [0, 200].</param>
     public static bool SetPlayerHealth(long targetId, double health) => Natives.Call<bool>("SetPlayerHealth", targetId, health)!;
 
+    /// <summary>Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.</summary>
+    /// <param name="playerId">The player's server id.</param>
+    /// <param name="invincible">true for no damage.</param>
+    public static void SetPlayerInvincible(long playerId, bool invincible) => Natives.Call("SetPlayerInvincible", playerId, invincible);
+
     /// <summary>Sets a player's balance for `'cash'`, `'bank'`, or a custom account to a non-negative integer and persists off-tick in SQLite WAL.</summary>
     /// <param name="src">Connected player ID (`1..=65535`).</param>
     /// <param name="account">Account name (`'cash'`, `'bank'`, or custom `^[a-z0-9_]{1,24}$`).</param>
@@ -327,6 +340,11 @@ public static class ServerNatives
     /// <param name="playerId">Target PlayerId.</param>
     /// <param name="bucket">Routing bucket / dimension ID (0 = default shared world).</param>
     public static void SetPlayerRoutingBucket(long playerId, long bucket) => Natives.Call("SetPlayerRoutingBucket", playerId, bucket);
+
+    /// <summary>Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.</summary>
+    /// <param name="playerId">The player's server id.</param>
+    /// <param name="held">true holds the player, false lets them go.</param>
+    public static void SetPlayerSpawnHold(long playerId, bool held) => Natives.Call("SetPlayerSpawnHold", playerId, held);
 
     /// <summary>Makes a key of a player's State Bag private: replicated writes to it reach that player only, other clients lose the value they had, and server scripts still read it. Lasts until it is turned off or the player leaves. Call it before the first write of the key (the same tick is enough).</summary>
     /// <param name="playerId">The player who owns the State Bag.</param>

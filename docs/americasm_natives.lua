@@ -506,15 +506,17 @@ function RegisterNetEvent(eventName, handler) end
 ---@param windowMs integer Window length in milliseconds, 1 to 3600000 (one hour).
 function SetNetEventRateLimit(eventName, count, windowMs) end
 
---- [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+--- [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
 ---@param eventName string Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
 ---@param handler fun(...: any) Callback receiving event arguments.
 ---@overload fun(eventName: "onResourceStart", handler: fun(resourceName: string))
 ---@overload fun(eventName: "onResourceStop", handler: fun(resourceName: string))
 ---@overload fun(eventName: "onClientResourceStart", handler: fun(resourceName: string))
+---@overload fun(eventName: "americasm:playerReady", handler: fun(x: number, y: number, z: number, heading: number))
 ---@overload fun(eventName: "onClientResourceStop", handler: fun(resourceName: string))
 ---@overload fun(eventName: "playerConnecting", handler: fun(name: string, setKickReason: fun(reason: string), deferrals: table))
 ---@overload fun(eventName: "playerJoining", handler: fun(source: integer, name: string))
+---@overload fun(eventName: "americasm:playerReady", handler: fun(source: integer))
 ---@overload fun(eventName: "playerDropped", handler: fun(source: integer, reason: string))
 ---@overload fun(eventName: "onNetEventRateLimited", handler: fun(player: integer, eventName: string))
 ---@overload fun(eventName: "playerDied", handler: fun(victimId: integer, killerId: integer, weaponHash: integer, x: number, y: number, z: number))
@@ -585,6 +587,26 @@ function SetStateBag(bagName, key, value, replicated) end
 ---@param key string State Bag key name (1 to 128 bytes).
 ---@param isPrivate boolean? Defaults to true; false sends the key to every client again.
 function SetPlayerStatePrivate(playerId, key, isPrivate) end
+
+--- [server] Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.
+---@param playerId integer The player's server id.
+---@param held boolean true holds the player, false lets them go.
+function SetPlayerSpawnHold(playerId, held) end
+
+--- [server] Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.
+---@param playerId integer The player's server id.
+---@param invincible boolean true for no damage.
+function SetPlayerInvincible(playerId, invincible) end
+
+--- [shared] Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+---@param playerId integer? The player's server id (client: defaults to the local player).
+---@return boolean
+function IsPlayerSpawnHeld(playerId) end
+
+--- [shared] Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+---@param playerId integer? The player's server id (client: defaults to the local player).
+---@return boolean
+function IsPlayerInvincible(playerId) end
 
 --- [shared] Returns the number of currently connected players in the session.
 ---@return integer
@@ -2047,9 +2069,11 @@ function GetNativeCount() end
 ---| "onResourceStart" # [shared] A resource started (this one included).
 ---| "onResourceStop" # [shared] A resource is stopping. Clean up here.
 ---| "onClientResourceStart" # [client] A resource started on this client.
+---| "americasm:playerReady" # [client] The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection.
 ---| "onClientResourceStop" # [client] A resource stopped on this client.
 ---| "playerConnecting" # [server] A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id. Cancellable.
 ---| "playerJoining" # [server] A player has fully joined.
+---| "americasm:playerReady" # [server] The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here.
 ---| "playerDropped" # [server] A player left or was kicked.
 ---| "onNetEventRateLimited" # [server] A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event.
 ---| "playerDied" # [server] The server confirmed a player death.

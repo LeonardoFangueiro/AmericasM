@@ -903,7 +903,7 @@ declare function RegisterNetEvent(eventName: string, handler?: (...args: any[]) 
 declare function SetNetEventRateLimit(eventName: string, count: number, windowMs: number): void;
 
 /**
- * [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+ * [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
  * @param eventName Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
  * @param handler Callback receiving event arguments.
  */
@@ -971,6 +971,32 @@ declare function SetStateBag(bagName: string, key: string, value: any, replicate
  * @param isPrivate Defaults to true; false sends the key to every client again.
  */
 declare function SetPlayerStatePrivate(playerId: number, key: string, isPrivate?: boolean): void;
+
+/**
+ * [server] Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.
+ * @param playerId The player's server id.
+ * @param held true holds the player, false lets them go.
+ */
+declare function SetPlayerSpawnHold(playerId: number, held: boolean): void;
+
+/**
+ * [server] Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.
+ * @param playerId The player's server id.
+ * @param invincible true for no damage.
+ */
+declare function SetPlayerInvincible(playerId: number, invincible: boolean): void;
+
+/**
+ * [shared] Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+ * @param playerId The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerSpawnHeld(playerId?: number): boolean;
+
+/**
+ * [shared] Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+ * @param playerId The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerInvincible(playerId?: number): boolean;
 
 /**
  * [shared] Returns the number of currently connected players in the session.
@@ -2739,12 +2765,16 @@ interface AmericasmBuiltinEvents {
   onResourceStop: (resourceName: string) => void;
   /** [client] A resource started on this client. */
   onClientResourceStart: (resourceName: string) => void;
+  /** [client] The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection. */
+  "americasm:playerReady": (x: number, y: number, z: number, heading: number) => void;
   /** [client] A resource stopped on this client. */
   onClientResourceStop: (resourceName: string) => void;
   /** [server] A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id. Cancellable. */
   playerConnecting: (name: string, setKickReason: (reason: string) => void, deferrals: Record<string, any>) => void;
   /** [server] A player has fully joined. */
   playerJoining: (source: number, name: string) => void;
+  /** [server] The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here. */
+  "americasm:playerReady": (source: number) => void;
   /** [server] A player left or was kicked. */
   playerDropped: (source: number, reason: string) => void;
   /** [server] A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event. */

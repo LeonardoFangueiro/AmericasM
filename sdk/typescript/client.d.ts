@@ -1212,3 +1212,8 @@ declare function DoesNativeExist(this: void, hash: number | string): boolean;
  * How many game natives InvokeNative can call (0 until the table is built, a moment after start).
  */
 declare function GetNativeCount(this: void): number;
+
+interface AmericasmBuiltinEvents {
+  /** The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection. */
+  'americasm:playerReady': (this: void, x: number, y: number, z: number, heading: number) => void;
+}

@@ -1,7 +1,7 @@
 {
   "counts": {
-    "events": 27,
-    "functions": 269,
+    "events": 29,
+    "functions": 273,
     "natives": 2124,
     "resources": 41,
     "types": 21
@@ -39,6 +39,30 @@
         {
           "name": "resourceName",
           "type": "string"
+        }
+      ],
+      "side": "client"
+    },
+    {
+      "cancellable": false,
+      "description": "The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection.",
+      "name": "americasm:playerReady",
+      "params": [
+        {
+          "name": "x",
+          "type": "number"
+        },
+        {
+          "name": "y",
+          "type": "number"
+        },
+        {
+          "name": "z",
+          "type": "number"
+        },
+        {
+          "name": "heading",
+          "type": "number"
         }
       ],
       "side": "client"
@@ -88,6 +112,18 @@
         {
           "name": "name",
           "type": "string"
+        }
+      ],
+      "side": "server"
+    },
+    {
+      "cancellable": false,
+      "description": "The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here.",
+      "name": "americasm:playerReady",
+      "params": [
+        {
+          "name": "source",
+          "type": "integer"
         }
       ],
       "side": "server"
@@ -596,7 +632,7 @@
       "returnValues": [],
       "returns": "nil",
       "side": "shared",
-      "summary": "Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`)."
+      "summary": "Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`)."
     },
     {
       "aliases": [],
@@ -847,6 +883,110 @@
       "returns": "nil",
       "side": "server",
       "summary": "Makes a key of a player's State Bag private: replicated writes to it reach that player only, other clients lose the value they had, and server scripts still read it. Lasts until it is turned off or the player leaves. Call it before the first write of the key (the same tick is enough)."
+    },
+    {
+      "aliases": [],
+      "category": "Players",
+      "example": "AddEventHandler('playerJoining', function() SetPlayerSpawnHold(source, true) end)\nAddEventHandler('americasm:playerReady', function() SetPlayerCoords(source, 100.0, 200.0, 12.0) SetPlayerSpawnHold(source, false) end)",
+      "name": "SetPlayerSpawnHold",
+      "overloads": [],
+      "params": [
+        {
+          "description": "The player's server id.",
+          "name": "playerId",
+          "optional": false,
+          "type": "integer"
+        },
+        {
+          "description": "true holds the player, false lets them go.",
+          "name": "held",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "server",
+      "summary": "Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld."
+    },
+    {
+      "aliases": [],
+      "category": "Players",
+      "example": "SetPlayerInvincible(source, true)",
+      "name": "SetPlayerInvincible",
+      "overloads": [],
+      "params": [
+        {
+          "description": "The player's server id.",
+          "name": "playerId",
+          "optional": false,
+          "type": "integer"
+        },
+        {
+          "description": "true for no damage.",
+          "name": "invincible",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "server",
+      "summary": "Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off."
+    },
+    {
+      "aliases": [],
+      "category": "Players",
+      "example": "if IsPlayerSpawnHeld() then DisableAllControlActions(0) end",
+      "name": "IsPlayerSpawnHeld",
+      "overloads": [],
+      "params": [
+        {
+          "description": "The player's server id (client: defaults to the local player).",
+          "name": "playerId",
+          "optional": true,
+          "type": "integer?"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "shared",
+      "summary": "Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player."
+    },
+    {
+      "aliases": [],
+      "category": "Players",
+      "example": "print(IsPlayerInvincible(source))",
+      "name": "IsPlayerInvincible",
+      "overloads": [],
+      "params": [
+        {
+          "description": "The player's server id (client: defaults to the local player).",
+          "name": "playerId",
+          "optional": true,
+          "type": "integer?"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "shared",
+      "summary": "Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player."
     },
     {
       "aliases": [],
