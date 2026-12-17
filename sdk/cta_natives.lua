@@ -214,6 +214,7 @@ lib = {}
 ---@field HelpText fun(text: string): boolean Shows a client contextual help prompt.
 ---@field InvokeCallback fun(name: string, src: integer, args: any[]): table Invokes a registered V1 callback synchronously.
 ---@field Notify fun(target: integer, message: string): boolean Sends a client notification to target player or -1 (broadcast).
+---@field OxSelfTest fun(): table Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }.
 ---@field RegisterCallback fun(name: string, handler: fun(source: integer, ...: any): any): boolean Legacy V1 callback registration (use lib.callback.register in V2).
 ---@field RegisterInteractZone fun(id: string, x: number, y: number, z: number, radius?: number, prompt?: string, eventName?: string): boolean Registers a legacy V1 [E] interact zone.
 ---@field RemoveInteractZone fun(id: string): boolean Removes a legacy V1 interact zone.
@@ -625,6 +626,12 @@ function SetGameDeathScreenEnabled(enabled) end
 ---@param resourceName string Resource folder name.
 ---@return string
 function GetResourceState(resourceName) end
+
+--- [shared] Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+---@param path string Path inside the resource, such as "modules/utils.lua".
+---@param resource string? Must be this resource's name when given.
+---@return any
+function LoadResourceModule(path, resource) end
 
 --- [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
 ---@param playerId integer Connected player ID (`1..=65535`); a numeric string is accepted.

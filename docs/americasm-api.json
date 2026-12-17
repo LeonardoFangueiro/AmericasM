@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 26,
-    "functions": 260,
+    "functions": 261,
     "natives": 2116,
     "resources": 41
   },
@@ -866,6 +866,26 @@
       "returns": "string",
       "side": "shared",
       "summary": "Returns \"started\" when the named resource is loaded on this side, otherwise \"missing\"."
+    },
+    {
+      "category": "Resources",
+      "example": "local utils = LoadResourceModule('modules/utils.lua')",
+      "name": "LoadResourceModule",
+      "params": [
+        {
+          "description": "Path inside the resource, such as \"modules/utils.lua\".",
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "description": "Must be this resource's name when given.",
+          "name": "resource",
+          "type": "string?"
+        }
+      ],
+      "returns": "any",
+      "side": "shared",
+      "summary": "Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use."
     },
     {
       "category": "Players",
@@ -45860,6 +45880,12 @@
           "name": "SelfTest",
           "params": [],
           "returns": "table"
+        },
+        {
+          "description": "Runs the ox_lib-style client helper checks (disableControls, menus, cache) and returns { ok, checks, failures }.",
+          "name": "OxSelfTest",
+          "params": [],
+          "returns": "table"
         }
       ],
       "description": "Standard AmericasM V2 framework developer kit (lib.callback, lib.zones, lib.math, lib.table, lib.cache, lib.notify, lib.showTextUI, lib.registerContext, lib.progressBar, lib.skillCheck, lib.inputDialog, lib.blips, lib.markers)",
@@ -45906,6 +45932,12 @@
             "message: string"
           ],
           "returns": "boolean"
+        },
+        {
+          "description": "Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }.",
+          "name": "OxSelfTest",
+          "params": [],
+          "returns": "table"
         }
       ],
       "version": "2.0.0"

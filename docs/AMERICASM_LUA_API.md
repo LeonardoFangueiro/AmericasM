@@ -2491,6 +2491,19 @@ Returns "started" when the named resource is loaded on this side, otherwise "mis
 if GetResourceState('americasm-inventory') == 'started' then ... end
 ```
 
+### `LoadResourceModule(path: string, resource: string?) -> any` (`shared`)
+
+Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `path` | `string` | Path inside the resource, such as "modules/utils.lua". |
+| `resource` | `string?` | Must be this resource's name when given. |
+
+```lua
+local utils = LoadResourceModule('modules/utils.lua')
+```
+
 ### `GetCurrentResourceName() -> string` (`shared`)
 
 Returns the canonical name of the currently executing resource VM.
@@ -3618,6 +3631,7 @@ Standard AmericasM V2 framework developer kit (lib.callback, lib.zones, lib.math
 | `exports["americasm-lib"].HasCallback` | `(name: string)` | `boolean` | Returns true if a V1 callback name is registered. |
 | `exports["americasm-lib"].GetCallbackCount` | `()` | `integer` | Returns count of registered V1 callbacks. |
 | `exports["americasm-lib"].Notify` | `(target: integer, message: string)` | `boolean` | Sends a client notification to target player or -1 (broadcast). |
+| `exports["americasm-lib"].OxSelfTest` | `()` | `table` | Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }. |
 
 #### Client Exports
 
@@ -3632,6 +3646,7 @@ Standard AmericasM V2 framework developer kit (lib.callback, lib.zones, lib.math
 | `exports["americasm-lib"].Notify` | `(text: string)` | `boolean` | Shows a client toast notification. |
 | `exports["americasm-lib"].HelpText` | `(text: string)` | `boolean` | Shows a client contextual help prompt. |
 | `exports["americasm-lib"].SelfTest` | `()` | `table` | Runs the lib.points, lib.timer, lib.addKeybind, radial and alert dialog checks and returns { ok, checks, failures }. |
+| `exports["americasm-lib"].OxSelfTest` | `()` | `table` | Runs the ox_lib-style client helper checks (disableControls, menus, cache) and returns { ok, checks, failures }. |
 
 ### `americasm-map-markers` (`v1.0.0`)
 

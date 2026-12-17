@@ -199,6 +199,11 @@ public static class ServerNatives
     /// <param name="ace">Ace to check, such as `command.kick`.</param>
     public static bool IsPrincipalAceAllowed(string principal, string ace) => Natives.Call<bool>("IsPrincipalAceAllowed", principal, ace)!;
 
+    /// <summary>Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.</summary>
+    /// <param name="path">Path inside the resource, such as "modules/utils.lua".</param>
+    /// <param name="resource">Must be this resource's name when given.</param>
+    public static object? LoadResourceModule(string path, string? resource = null) => Natives.Call<object>("LoadResourceModule", path, resource);
+
     /// <summary>Runs a list of MySQL-dialect statements as one transaction on the server database: every statement commits or, at the first failure, none does. Used by `MySQL.transaction` in `@americasm-mysql/lib/MySQL.lua`. Needs the `db` capability; counts as one DB call.</summary>
     /// <param name="list">Up to 64 entries, each `{ sql, params }` with params as for `MySqlExecute`.</param>
     public static bool MySqlTransaction(object? list) => Natives.Call<bool>("MySqlTransaction", list)!;

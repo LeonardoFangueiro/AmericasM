@@ -328,3 +328,53 @@ exports("result", function() return result end)
     let out = s.rt.call_export("spy", "result", vec![], &s.host).unwrap();
     assert_eq!(out, ScriptValue::Str("table".into()));
 }
+
+#[test]
+fn a_resource_can_run_its_own_lua_modules() {
+    let (dir, _) = make("module", "modres", "", &[]);
+    fs::create_dir_all(dir.join("modules")).unwrap();
+    fs::write(
+        dir.join("modules/util.lua"),
+        "return { twice = function(x) return x * 2 end }",
+    )
+    .unwrap();
+    fs::write(dir.join("modules/notes.txt"), "x").unwrap();
+    fs::write(
+        dir.join("server/main.lua"),
+        r#"
+local util = LoadResourceModule("modules/util.lua")
+exports("twice", function(x) return util.twice(x) end)
+exports("bad", function(p, r) return LoadResourceModule(p, r) end)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("resource.toml"),
+        "[resource]\nname = \"modres\"\nversion = \"1.0.0\"\n[scripts]\nserver = [\"server/main.lua\"]\n[nui]\nfiles = [\"modules/util.lua\", \"modules/notes.txt\"]\n[exports]\nserver = [{ name = \"twice\", params = [], returns = \"any\" }, { name = \"bad\", params = [], returns = \"any\" }]\n",
+    )
+    .unwrap();
+    let bundle = ResourceBundle::load_from_dir(&dir).unwrap();
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config());
+    rt.load_resource(&bundle, &host).unwrap();
+    assert_eq!(
+        rt.call_export("modres", "twice", vec![ScriptValue::Int(4)], &host)
+            .unwrap(),
+        ScriptValue::Int(8)
+    );
+    for (path, res) in [
+        ("../x.lua", ScriptValue::Null),
+        ("modules/notes.txt", ScriptValue::Null),
+        ("modules/util.lua", ScriptValue::Str("other".into())),
+        ("modules/missing.lua", ScriptValue::Null),
+    ] {
+        let err = rt.call_export(
+            "modres",
+            "bad",
+            vec![ScriptValue::Str(path.into()), res],
+            &host,
+        );
+        assert!(err.is_err(), "{path} must be refused");
+    }
+    let _ = fs::remove_dir_all(dir);
+}

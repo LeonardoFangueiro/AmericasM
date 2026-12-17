@@ -579,3 +579,45 @@ exports("SelfTest", function()
 
     return { ok = #failures == 0, checks = checks, failures = failures }
 end)
+
+-- Checks of the ox_lib-style helpers on the client.
+exports("OxSelfTest", function()
+    local checks, failures = 0, {}
+    local function check(ok, what)
+        checks = checks + 1
+        if not ok then
+            failures[#failures + 1] = what
+        end
+    end
+    -- disableControls keeps a count per control
+    lib.disableControls:Add(24, 25)
+    lib.disableControls:Add({ 24 })
+    lib.disableControls:Remove(24)
+    check(lib.disableControls:isDisabled(24) and lib.disableControls:isDisabled(25), "disableControls counts")
+    lib.disableControls:Clear(24, 25)
+    check(not lib.disableControls:isDisabled(24), "disableControls clear")
+    lib.disableControls()
+
+    -- menus open as a list and run the callback with the picked index
+    local picked, closed = nil, false
+    lib.registerMenu({
+        id = "oxst_menu",
+        title = "Test",
+        options = { { label = "One", args = { n = 1 } }, { label = "Two", checked = false } },
+        onClose = function() closed = true end,
+    }, function(selected, _scroll, args) picked = { selected, args } end)
+    check(lib.showMenu("oxst_menu") and lib.getOpenMenu() == "oxst_menu", "menu opens")
+    lib._handleNuiReply("contextSelect", { caller = lib.resource, id = "__menu:oxst_menu", index = 1 })
+    check(picked and picked[1] == 1 and picked[2].n == 1 and lib.getOpenMenu() == nil, "menu select")
+    lib.showMenu("oxst_menu")
+    check(lib.hideMenu(true) and closed and lib.getOpenMenu() == nil, "menu hide runs onClose")
+
+    -- cache and getClosest* with no game answer quietly
+    check(type(cache) == "table" and type(lib.onCache) == "function", "cache global")
+    check(lib.getClosestVehicle({ x = 0, y = 0, z = 0 }, 5.0) == nil, "no vehicles nearby")
+    check(type(lib.getNearbyPlayers({ x = 0, y = 0, z = 0 }, 5.0)) == "table", "nearby players list")
+    check(type(lib.raycast.cam) == "function" and type(lib.playAnim) == "function", "raycast and playAnim")
+    check(lib.requestAnimDict("mp_common") == "mp_common", "request returns the asset")
+    check(lib.getVehicleProperties(0) == nil, "no properties of no vehicle")
+    return { ok = #failures == 0, checks = checks, failures = failures }
+end)

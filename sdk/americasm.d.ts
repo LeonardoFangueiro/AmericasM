@@ -365,6 +365,8 @@ interface AmericasmExports_americasm_lib {
   InvokeCallback(name: string, src: number, args: any[]): Record<string, any>;
   /** Sends a client notification to target player or -1 (broadcast). */
   Notify(target: number, message: string): boolean;
+  /** Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }. */
+  OxSelfTest(): Record<string, any>;
   /** Legacy V1 callback registration (use lib.callback.register in V2). */
   RegisterCallback(name: string, handler: (source: number, ...args: any[]) => any): boolean;
   /** Registers a legacy V1 [E] interact zone. */
@@ -1022,6 +1024,13 @@ declare function SetGameDeathScreenEnabled(enabled: boolean): void;
  * @param resourceName Resource folder name.
  */
 declare function GetResourceState(resourceName: string): string;
+
+/**
+ * [shared] Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+ * @param path Path inside the resource, such as "modules/utils.lua".
+ * @param resource Must be this resource's name when given.
+ */
+declare function LoadResourceModule(path: string, resource?: string): any;
 
 /**
  * [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.

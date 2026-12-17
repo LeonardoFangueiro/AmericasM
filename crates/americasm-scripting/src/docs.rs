@@ -423,6 +423,26 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "if GetResourceState('americasm-inventory') == 'started' then ... end",
     },
     ApiDocEntry {
+        name: "LoadResourceModule",
+        category: "Resources",
+        side: "shared",
+        summary: "Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.",
+        params: &[
+            ApiParamDoc {
+                name: "path",
+                lua_type: "string",
+                description: "Path inside the resource, such as \"modules/utils.lua\".",
+            },
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string?",
+                description: "Must be this resource's name when given.",
+            },
+        ],
+        returns: "any",
+        example: "local utils = LoadResourceModule('modules/utils.lua')",
+    },
+    ApiDocEntry {
         name: "GetPlayerIdentifier",
         category: "Players",
         side: "server",

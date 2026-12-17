@@ -8698,6 +8698,46 @@ impl LuaScriptRuntime {
     }
 }
 
+/// Largest Lua module `LoadResourceModule` runs.
+const MAX_MODULE_BYTES: usize = 4 * 1024 * 1024;
+
+/// `LoadResourceModule(path[, resource])`: runs a Lua file of this resource (one indexed with
+/// it, so a signed resource only runs verified bytes) and returns its result. What
+/// `lib.require` / `require` of ox_lib-style scripts use; only the resource's own files.
+fn install_module_loader(lua: &Lua, res: &ResourceBundle) -> mlua::Result<()> {
+    let bundle = Arc::new(res.clone());
+    let own = res.name().to_owned();
+    let f = lua.create_function(move |lua, (path, resource): (String, Option<String>)| {
+        if resource.as_deref().is_some_and(|r| r != own) {
+            return Err(mlua::Error::RuntimeError(format!(
+                "LoadResourceModule: '{own}' can only load its own files"
+            )));
+        }
+        if !path.to_ascii_lowercase().ends_with(".lua") {
+            return Err(mlua::Error::RuntimeError(format!(
+                "LoadResourceModule: '{path}' is not a .lua file"
+            )));
+        }
+        let bytes = bundle.read_verified_file(&path).map_err(|e| {
+            mlua::Error::RuntimeError(format!("module '{path}' not found in '{own}': {e}"))
+        })?;
+        if bytes.len() > MAX_MODULE_BYTES {
+            return Err(mlua::Error::RuntimeError(format!(
+                "module '{path}' is larger than {MAX_MODULE_BYTES} bytes"
+            )));
+        }
+        let src = String::from_utf8_lossy(&bytes);
+        let src = crate::hash_literals::rewrite_backtick_hashes(&src);
+        crate::sandbox::reject_to_be_closed_syntax(&src)
+            .map_err(|m| mlua::Error::RuntimeError(format!("{own}/{path}: {m}")))?;
+        lua.load(&*src)
+            .set_name(format!("@{own}/{path}"))
+            .set_mode(mlua::ChunkMode::Text)
+            .call::<Value>(())
+    })?;
+    lua.globals().set("LoadResourceModule", f)
+}
+
 /// Resumes a scheduler-owned coroutine with the CPU watchdog hooked on it, then moves the hook
 /// back to the main thread (mlua keeps a single hooked thread; see `attach_watchdog_hook`).
 fn resume_hooked(
@@ -8838,6 +8878,14 @@ impl ScriptRuntime for LuaScriptRuntime {
             )
             .and_then(|()| controls_lua::install(&lua, self.side, &self.controls))
         {
+            self.typed_events.unregister_resource(&name);
+            return Err(ScriptError::Runtime {
+                resource: name.clone(),
+                message: e.to_string(),
+            });
+        }
+
+        if let Err(e) = install_module_loader(&lua, res) {
             self.typed_events.unregister_resource(&name);
             return Err(ScriptError::Runtime {
                 resource: name.clone(),

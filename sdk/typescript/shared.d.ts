@@ -172,6 +172,13 @@ declare function GetPlayers(this: void): string[];
 declare function GetResourceState(this: void, resourceName: string): string;
 
 /**
+ * Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+ * @param path - Path inside the resource, such as "modules/utils.lua".
+ * @param resource - Must be this resource's name when given.
+ */
+declare function LoadResourceModule(this: void, path: string, resource?: string): any;
+
+/**
  * Returns a character's display name, or nil until the appearance is available.
  * @param playerId - Connected player ID (`1..=65535`).
  */
