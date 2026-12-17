@@ -3589,12 +3589,15 @@ Weight & slot SQLite inventory with [I] Flat Industrial NUI menu and synced Worl
 | `exports["americasm-inventory"].HasItem` | `(src: integer, itemId: string, minQty?: integer)` | `boolean` | Returns true if player holds at least minQty of an item. |
 | `exports["americasm-inventory"].TransferItem` | `(fromSrc: integer, toSrc: integer, itemId: string, qty: integer)` | `table` | Atomically transfers items between two players. |
 | `exports["americasm-inventory"].DropItem` | `(src: integer, itemId: string, qty: integer)` | `table` | Drops items from inventory and spawns a synced WorldProp pickup. |
+| `exports["americasm-inventory"].RegisterItems` | `(defs: table)` | `table` | Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed. |
+| `exports["americasm-inventory"].GetItemDefs` | `()` | `table` | Every known item: label, weightGrams, stackable, maxStack, usable, description. |
 | `exports["americasm-inventory"].PickupDrop` | `(src: integer, dropId: integer)` | `table` | Picks up a nearby synced WorldProp drop and deletes its prop entity. |
 
 #### Client Exports
 
 | Export | Signature | Returns | Description |
 |---|---|---|---|
+| `exports["americasm-inventory"].OpenMenu` | `()` | `nil` | Opens the inventory menu. |
 | `exports["americasm-inventory"].GetLocalInventory` | `()` | `table` | Returns locally mirrored inventory state. |
 
 ### `americasm-jobs-starter` (`v2.0.0`)
@@ -3683,6 +3686,59 @@ MySQL-style database API for converted FiveM resources: MySQL.query / single / s
 |---|---|---|---|
 | `exports["americasm-mysql"].SelfTest` | `()` | `boolean` | Starts a round trip through a scratch table with every call shape; false while one is running. The console command mysqltest does the same. |
 | `exports["americasm-mysql"].SelfTestResult` | `()` | `table?` | Result of the last self-test: { ok, checks, failures }. |
+
+### `americasm-oxinventory` (`v1.0.0`)
+
+Stand-in for ox_inventory: answers exports.ox_inventory on both sides over americasm-inventory (player inventories) plus its own stashes. Items, AddItem, RemoveItem, Search, GetItemCount, CanCarryItem, GetInventory, RegisterStash, usable items through server.export / client.event. Add your items to data/items.lua. No metadata, durability, shops or weapons.
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-oxinventory"].Items` | `(name?: string)` | `table?` | All item definitions, or one item by name. |
+| `exports["americasm-oxinventory"].AddItem` | `(inv: integer|string, item: string, count?: integer, metadata?: table, slot?: integer, cb?: function)` | `boolean, any` | Adds items to a player (id) or stash (name). |
+| `exports["americasm-oxinventory"].RemoveItem` | `(inv: integer|string, item: string, count?: integer)` | `boolean, any` | Removes items from a player or stash. |
+| `exports["americasm-oxinventory"].CanCarryItem` | `(inv: integer|string, item: string, count?: integer)` | `boolean` | Whether the items fit (weight and slots). |
+| `exports["americasm-oxinventory"].CanCarryWeight` | `(inv: integer|string, weight: integer)` | `boolean` | Whether this much extra weight fits. |
+| `exports["americasm-oxinventory"].GetItemCount` | `(inv: integer|string, item: string)` | `integer` | How many of an item the inventory holds. |
+| `exports["americasm-oxinventory"].GetItem` | `(inv: integer|string, item: string, metadata?: any, returnsCount?: boolean)` | `any` | Item definition with count, or the count alone. |
+| `exports["americasm-oxinventory"].Search` | `(inv: integer|string, search: string, items: string|string[])` | `any` | 'count' or 'slots' search, like ox_inventory. |
+| `exports["americasm-oxinventory"].GetInventory` | `(inv: integer|string)` | `table?` | Inventory summary: id, label, type, slots, weight, maxWeight, items. |
+| `exports["americasm-oxinventory"].GetInventoryItems` | `(inv: integer|string)` | `table?` | Slot list of the inventory. |
+| `exports["americasm-oxinventory"].GetSlot` | `(inv: integer|string, slot: integer)` | `table?` | One slot. |
+| `exports["americasm-oxinventory"].GetSlotsWithItem` | `(inv: integer|string, item: string)` | `table` | Slots holding an item. |
+| `exports["americasm-oxinventory"].GetSlotWithItem` | `(inv: integer|string, item: string)` | `table?` | First slot holding an item. |
+| `exports["americasm-oxinventory"].GetSlotIdWithItem` | `(inv: integer|string, item: string)` | `integer?` | First slot id holding an item. |
+| `exports["americasm-oxinventory"].GetSlotIdsWithItem` | `(inv: integer|string, item: string)` | `integer[]` | Slot ids holding an item. |
+| `exports["americasm-oxinventory"].GetEmptySlot` | `(inv: integer|string)` | `integer?` | First free slot id. |
+| `exports["americasm-oxinventory"].RegisterStash` | `(id: string, label: string, slots?: integer, maxWeight?: integer, owner?: boolean|string, groups?: table)` | `nil` | Registers a stash; contents are kept in resource KVP. |
+| `exports["americasm-oxinventory"].ClearInventory` | `(inv: integer|string, keep?: string|string[])` | `nil` | Empties an inventory, keeping the named items. |
+| `exports["americasm-oxinventory"].RegisterItems` | `(items: table)` | `table` | Adds ox-format item definitions at runtime. |
+| `exports["americasm-oxinventory"].SetMetadata` | `(inv: integer|string, slot: integer, metadata: table)` | `nil` | Accepted and ignored: item metadata is not stored. |
+| `exports["americasm-oxinventory"].SetDurability` | `(inv: integer|string, slot: integer, durability: number)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].registerHook` | `(event: string, fn: function, options?: table)` | `integer` | Hooks 'usingItem' (return false to cancel); other events are accepted and never fire. |
+| `exports["americasm-oxinventory"].removeHooks` | `(id?: integer)` | `nil` | Removes one hook or all of this caller's hooks. |
+| `exports["americasm-oxinventory"].forceOpenInventory` | `(src: integer, type: string, data: any)` | `nil` | Opens the player's inventory or a stash on their screen. |
+| `exports["americasm-oxinventory"].GetCurrentWeapon` | `(src: integer)` | `nil` | Always nil: weapons are not inventory items here. |
+| `exports["americasm-oxinventory"].SelfTest` | `(src: integer)` | `table` | Checks the stand-in against a connected player; returns { ok, checks, failures }. |
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-oxinventory"].Items` | `(name?: string)` | `table?` | Item definitions. |
+| `exports["americasm-oxinventory"].Search` | `(search: string, items: string|string[])` | `any` | 'count' or 'slots' search over the local player's items. |
+| `exports["americasm-oxinventory"].GetItemCount` | `(item: string)` | `integer` | How many the local player has. |
+| `exports["americasm-oxinventory"].GetPlayerItems` | `()` | `table` | Slot list of the local player's items. |
+| `exports["americasm-oxinventory"].GetPlayerWeight` | `()` | `integer` | Carried weight in grams. |
+| `exports["americasm-oxinventory"].GetPlayerMaxWeight` | `()` | `integer` | Weight limit in grams. |
+| `exports["americasm-oxinventory"].openInventory` | `(type?: string, data?: any)` | `nil` | Opens the player inventory or a stash menu. |
+| `exports["americasm-oxinventory"].closeInventory` | `()` | `nil` | Closes the menu. |
+| `exports["americasm-oxinventory"].useItem` | `(data: table, cb?: function)` | `nil` | Uses an item by name. |
+| `exports["americasm-oxinventory"].displayMetadata` | `(key: any, label?: string)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].getCurrentWeapon` | `()` | `nil` | Always nil. |
+| `exports["americasm-oxinventory"].setStashTarget` | `(id?: string)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].weaponWheel` | `(state: boolean)` | `nil` | Accepted and ignored. |
 
 ### `americasm-permissions` (`v2.0.0`)
 

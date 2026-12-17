@@ -317,12 +317,18 @@ interface AmericasmExports_americasm_inventory {
   DropItem(src: number, itemId: string, qty: number): Record<string, any>;
   /** Returns player's inventory items, slot usage, and weight summary. */
   GetInventory(src: number): Record<string, any> | null;
+  /** Every known item: label, weightGrams, stackable, maxStack, usable, description. */
+  GetItemDefs(): Record<string, any>;
   /** Returns locally mirrored inventory state. */
   GetLocalInventory(): Record<string, any>;
   /** Returns true if player holds at least minQty of an item. */
   HasItem(src: number, itemId: string, minQty?: number): boolean;
+  /** Opens the inventory menu. */
+  OpenMenu(): void;
   /** Picks up a nearby synced WorldProp drop and deletes its prop entity. */
   PickupDrop(src: number, dropId: number): Record<string, any>;
+  /** Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed. */
+  RegisterItems(defs: Record<string, any>): Record<string, any>;
   /** Removes items from a player's inventory. */
   RemoveItem(src: number, itemId: string, qty: number): Record<string, any>;
   /** Atomically transfers items between two players. */
@@ -411,6 +417,82 @@ interface AmericasmExports_americasm_mysql {
   SelfTest(): boolean;
   /** Result of the last self-test: { ok, checks, failures }. */
   SelfTestResult(): Record<string, any> | null;
+}
+
+/** Stand-in for ox_inventory: answers exports.ox_inventory on both sides over americasm-inventory (player inventories) plus its own stashes. Items, AddItem, RemoveItem, Search, GetItemCount, CanCarryItem, GetInventory, RegisterStash, usable items through server.export / client.event. Add your items to data/items.lua. No metadata, durability, shops or weapons. (v1.0.0) */
+interface AmericasmExports_americasm_oxinventory {
+  /** Adds items to a player (id) or stash (name). */
+  AddItem(inv: number | string, item: string, count?: number, metadata?: Record<string, any>, slot?: number, cb?: (...args: any[]) => any): [boolean, any];
+  /** Whether the items fit (weight and slots). */
+  CanCarryItem(inv: number | string, item: string, count?: number): boolean;
+  /** Whether this much extra weight fits. */
+  CanCarryWeight(inv: number | string, weight: number): boolean;
+  /** Empties an inventory, keeping the named items. */
+  ClearInventory(inv: number | string, keep?: string | string[]): void;
+  /** Always nil: weapons are not inventory items here. */
+  GetCurrentWeapon(src: number): void;
+  /** First free slot id. */
+  GetEmptySlot(inv: number | string): number | null;
+  /** Inventory summary: id, label, type, slots, weight, maxWeight, items. */
+  GetInventory(inv: number | string): Record<string, any> | null;
+  /** Slot list of the inventory. */
+  GetInventoryItems(inv: number | string): Record<string, any> | null;
+  /** Item definition with count, or the count alone. */
+  GetItem(inv: number | string, item: string, metadata?: any, returnsCount?: boolean): any;
+  /** How many of an item the inventory holds. */
+  GetItemCount(inv: number | string, item: string): number;
+  /** Slot list of the local player's items. */
+  GetPlayerItems(): Record<string, any>;
+  /** Weight limit in grams. */
+  GetPlayerMaxWeight(): number;
+  /** Carried weight in grams. */
+  GetPlayerWeight(): number;
+  /** One slot. */
+  GetSlot(inv: number | string, slot: number): Record<string, any> | null;
+  /** First slot id holding an item. */
+  GetSlotIdWithItem(inv: number | string, item: string): number | null;
+  /** Slot ids holding an item. */
+  GetSlotIdsWithItem(inv: number | string, item: string): number[];
+  /** First slot holding an item. */
+  GetSlotWithItem(inv: number | string, item: string): Record<string, any> | null;
+  /** Slots holding an item. */
+  GetSlotsWithItem(inv: number | string, item: string): Record<string, any>;
+  /** All item definitions, or one item by name. */
+  Items(name?: string): Record<string, any> | null;
+  /** Adds ox-format item definitions at runtime. */
+  RegisterItems(items: Record<string, any>): Record<string, any>;
+  /** Registers a stash; contents are kept in resource KVP. */
+  RegisterStash(id: string, label: string, slots?: number, maxWeight?: number, owner?: boolean | string, groups?: Record<string, any>): void;
+  /** Removes items from a player or stash. */
+  RemoveItem(inv: number | string, item: string, count?: number): [boolean, any];
+  /** 'count' or 'slots' search, like ox_inventory. */
+  Search(inv: number | string, search: string, items: string | string[]): any;
+  /** Checks the stand-in against a connected player; returns { ok, checks, failures }. */
+  SelfTest(src: number): Record<string, any>;
+  /** Accepted and ignored. */
+  SetDurability(inv: number | string, slot: number, durability: number): void;
+  /** Accepted and ignored: item metadata is not stored. */
+  SetMetadata(inv: number | string, slot: number, metadata: Record<string, any>): void;
+  /** Closes the menu. */
+  closeInventory(): void;
+  /** Accepted and ignored. */
+  displayMetadata(key: any, label?: string): void;
+  /** Opens the player's inventory or a stash on their screen. */
+  forceOpenInventory(src: number, type: string, data: any): void;
+  /** Always nil. */
+  getCurrentWeapon(): void;
+  /** Opens the player inventory or a stash menu. */
+  openInventory(type?: string, data?: any): void;
+  /** Hooks 'usingItem' (return false to cancel); other events are accepted and never fire. */
+  registerHook(event: string, fn: (...args: any[]) => any, options?: Record<string, any>): number;
+  /** Removes one hook or all of this caller's hooks. */
+  removeHooks(id?: number): void;
+  /** Accepted and ignored. */
+  setStashTarget(id?: string): void;
+  /** Uses an item by name. */
+  useItem(data: Record<string, any>, cb?: (...args: any[]) => any): void;
+  /** Accepted and ignored. */
+  weaponWheel(state: boolean): void;
 }
 
 /** Permission groups (user, mod, admin, owner) with SQLite persistence and the native ACE engine bridge (/setgroup, /mygroup) (v2.0.0) */
@@ -953,6 +1035,7 @@ interface AmericasmExportsTable {
   "americasm-lib": AmericasmExports_americasm_lib;
   "americasm-map-markers": AmericasmExports_americasm_map_markers;
   "americasm-mysql": AmericasmExports_americasm_mysql;
+  "americasm-oxinventory": AmericasmExports_americasm_oxinventory;
   "americasm-permissions": AmericasmExports_americasm_permissions;
   "americasm-polyzone": AmericasmExports_americasm_polyzone;
   "americasm-queue": AmericasmExports_americasm_queue;

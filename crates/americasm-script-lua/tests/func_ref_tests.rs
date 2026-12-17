@@ -422,3 +422,47 @@ exports.ox_target:addZone({ name = "till", onSelect = function(d) return "paid "
     let _ = fs::remove_dir_all(d1);
     let _ = fs::remove_dir_all(d2);
 }
+
+#[test]
+fn an_export_returns_every_value_to_a_lua_caller() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config());
+    let (d1, inv) = make(
+        "multi",
+        "inv",
+        r#"
+exports("AddItem", function(n)
+    if n > 0 then return true, { count = n } end
+    return false, "invalid_count"
+end)
+exports("Nothing", function() end)
+"#,
+        &["AddItem", "Nothing"],
+    );
+    rt.load_resource(&inv, &host).unwrap();
+    let (d2, user) = make(
+        "multi",
+        "shop",
+        r##"
+exports("Check", function()
+    local ok, res = exports.inv:AddItem(3)
+    assert(ok == true and res.count == 3, "first call")
+    local bad, why = exports.inv.AddItem(0)
+    assert(bad == false and why == "invalid_count", "second call")
+    assert(select("#", exports.inv:Nothing()) == 0, "no values")
+    return "ok"
+end)
+"##,
+        &["Check"],
+    );
+    rt.load_resource(&user, &host).unwrap();
+    let out = rt.call_export("shop", "Check", vec![], &host).unwrap();
+    assert_eq!(out, ScriptValue::Str("ok".into()));
+    // Host callers still get the first value.
+    let first = rt
+        .call_export("inv", "AddItem", vec![ScriptValue::Int(0)], &host)
+        .unwrap();
+    assert_eq!(first, ScriptValue::Bool(false));
+    let _ = fs::remove_dir_all(d1);
+    let _ = fs::remove_dir_all(d2);
+}

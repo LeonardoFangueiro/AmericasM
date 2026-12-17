@@ -506,6 +506,16 @@ local function useItem(playerId, rawItemId)
         TriggerEvent("cta:inventory:itemUsed", pid, itemId, nil)
         return true, { itemId = itemId, label = def.label, action = "radio", remaining = remaining }
     end
+    if def and def.usable == "event" then
+        -- Items registered by other resources (RegisterItems): the owner handles the use.
+        local enough, err = hasItem(pid, itemId, 1)
+        if not enough then
+            return false, err or ("you have no " .. def.label)
+        end
+        local inv = ensureInventory(pid)
+        TriggerEvent("cta:inventory:itemUsed", pid, itemId, nil)
+        return true, { itemId = itemId, label = def.label, action = "event", remaining = (inv and inv[itemId]) or 0 }
+    end
     local heal = def and tonumber(def.heal) or nil
     if heal == nil or not isFiniteNumber(heal) or heal <= 0 then
         return false, (def and def.label or itemId) .. " cannot be used"
@@ -940,6 +950,101 @@ AddEventHandler("playerDropped", function(playerId)
             playerInventories[ctaId] = nil
         end
         activeCtaByPid[pid] = nil
+    end
+end)
+
+-- Items other resources add at runtime (ox_inventory stand-in, converted scripts). Built-in items
+-- from shared/config.lua are never replaced.
+local MAX_EXTRA_ITEMS = 2048
+local extraItems, extraCount = {}, 0
+
+local function sendExtraItems(target)
+    if extraCount > 0 and type(TriggerClientEvent) == "function" then
+        TriggerClientEvent("cta:inventory:itemDefs", target, extraItems)
+    end
+end
+
+local function registerItem(id, raw)
+    if type(id) ~= "string" or type(raw) ~= "table" then
+        return false, "item id must be a string and its definition a table"
+    end
+    local key = string.lower(id)
+    if #key == 0 or #key > 48 or not key:match("^[%w_]+$") then
+        return false, "item id must be 1-48 letters, digits or _"
+    end
+    local existing = InventoryConfig.items[key]
+    if existing ~= nil and extraItems[key] == nil then
+        return true, "built-in"
+    end
+    if existing == nil and extraCount >= MAX_EXTRA_ITEMS then
+        return false, "too many registered items"
+    end
+    local weight = tonumber(raw.weightGrams or raw.weight) or 0
+    if not isFiniteNumber(weight) or weight < 0 or weight > 1000000 then
+        return false, "weight must be 0..1000000 grams"
+    end
+    local stackable = raw.stackable ~= false and raw.stack ~= false
+    local maxStack = math.floor(tonumber(raw.maxStack) or (stackable and InventoryConfig.maxQty or 1))
+    if maxStack < 1 or maxStack > InventoryConfig.maxQty then
+        maxStack = stackable and InventoryConfig.maxQty or 1
+    end
+    local label = tostring(raw.label or key):sub(1, 64)
+    local def = {
+        label = label,
+        weightGrams = math.floor(weight),
+        stackable = stackable,
+        maxStack = maxStack,
+        usable = raw.usable and "event" or nil,
+        description = raw.description and tostring(raw.description):sub(1, 256) or nil,
+    }
+    if existing == nil then
+        extraCount = extraCount + 1
+    end
+    extraItems[key] = def
+    InventoryConfig.items[key] = def
+    return true
+end
+
+exports("RegisterItems", function(defs)
+    if type(defs) ~= "table" then
+        return { ok = false, error = "expected a table of item definitions" }
+    end
+    local added, errors = 0, {}
+    for id, def in pairs(defs) do
+        local ok, err = registerItem(id, def)
+        if ok then
+            added = added + 1
+        else
+            errors[#errors + 1] = tostring(id) .. ": " .. tostring(err)
+        end
+    end
+    if added > 0 and storage == "sqlite" then
+        -- Rows for items that were unknown when a player's inventory was read come back now.
+        playerInventories = {}
+    end
+    sendExtraItems(-1)
+    return { ok = #errors == 0, count = added, errors = errors }
+end)
+
+exports("GetItemDefs", function()
+    local out = {}
+    for id, def in pairs(InventoryConfig.items) do
+        out[id] = {
+            label = def.label,
+            weightGrams = def.weightGrams,
+            stackable = def.stackable ~= false,
+            maxStack = def.maxStack,
+            usable = def.usable ~= nil or (tonumber(def.heal) or 0) > 0,
+            description = def.description,
+        }
+    end
+    return out
+end)
+
+AddEventHandler("playerJoining", function(src)
+    local pid = parsePlayerId(src) or parsePlayerId(source)
+    if pid ~= nil then
+        sendExtraItems(pid)
     end
 end)
 

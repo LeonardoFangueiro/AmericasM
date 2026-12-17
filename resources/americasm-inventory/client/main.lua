@@ -18,6 +18,27 @@ local function notifyInv(msg, kind)
     end
 end
 
+-- Item definitions other resources registered on the server (RegisterItems).
+local function onItemDefs(defs)
+    if type(defs) ~= "table" then
+        return
+    end
+    for id, def in pairs(defs) do
+        if type(id) == "string" and type(def) == "table" then
+            local current = InventoryConfig.items[id]
+            if current == nil or current.registered then
+                def.registered = true
+                InventoryConfig.items[id] = def
+            end
+        end
+    end
+end
+if type(RegisterNetEvent) == "function" then
+    RegisterNetEvent("cta:inventory:itemDefs", onItemDefs)
+else
+    AddEventHandler("cta:inventory:itemDefs", onItemDefs)
+end
+
 local function isItemUsable(def)
     return type(def) == "table" and ((tonumber(def.heal) or 0) > 0 or def.usable ~= nil)
 end
@@ -31,9 +52,14 @@ local function openItemActionMenu(itemId, count, def)
     local actions = {}
     if isItemUsable(def) then
         local actionTitle = (def and def.usable == "radio") and ("Open " .. label) or ("Use " .. label)
-        local actionDesc = (def and def.usable == "radio")
-            and "Open Handheld Radio tuner (not consumed)"
-            or string.format("Consume 1x %s (+%d health)", label, tonumber(def.heal) or 0)
+        local actionDesc
+        if def and def.usable == "radio" then
+            actionDesc = "Open Handheld Radio tuner (not consumed)"
+        elseif def and def.usable == "event" then
+            actionDesc = def.description or string.format("Use 1x %s", label)
+        else
+            actionDesc = string.format("Consume 1x %s (+%d health)", label, tonumber(def.heal) or 0)
+        end
         actions[#actions + 1] = {
             title = actionTitle,
             description = actionDesc,
@@ -184,6 +210,10 @@ RegisterNetEvent("cta:inventory:dropRemoved", function(dropId)
             lib.target.removeZone(zid)
         end
     end
+end)
+
+exports("OpenMenu", function()
+    openInventoryMenu()
 end)
 
 exports("GetLocalInventory", function()

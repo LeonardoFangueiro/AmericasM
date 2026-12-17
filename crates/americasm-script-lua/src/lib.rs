@@ -1429,6 +1429,24 @@ impl ResourceVm {
         export_name: &str,
         args: &[ScriptValue],
     ) -> Result<ScriptValue, ScriptError> {
+        self.call_registered_export_multi(invoker, export_name, args)
+            .map(|mut values| {
+                if values.is_empty() {
+                    ScriptValue::Null
+                } else {
+                    values.swap_remove(0)
+                }
+            })
+    }
+
+    /// Like [`Self::call_registered_export`], but keeps every value the export returned
+    /// (`return ok, response`), so Lua callers get them all, as in FiveM.
+    fn call_registered_export_multi(
+        &mut self,
+        invoker: Option<&str>,
+        export_name: &str,
+        args: &[ScriptValue],
+    ) -> Result<Vec<ScriptValue>, ScriptError> {
         let func: Function = {
             let reg = self.regs.lock_recover();
             let key = reg
@@ -1457,7 +1475,7 @@ impl ResourceVm {
         let res = {
             let _invoker = InvokingResourceGuard::enter(&self.regs, invoker);
             let _guard = self.watchdog.arm(None);
-            func.call::<Value>(lua_args)
+            func.call::<MultiValue>(lua_args)
         };
         let elapsed = self.watchdog.last_elapsed_us();
         let warned = self.watchdog.warned();
@@ -1470,9 +1488,10 @@ impl ResourceVm {
             message: format!("export '{}:{export_name}' failed: {message}", self.name),
         };
         match res {
-            Ok(v) => self
-                .refs
-                .to_script(&self.lua, v)
+            Ok(values) => values
+                .into_iter()
+                .map(|v| self.refs.to_script(&self.lua, v))
+                .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| failed(e.to_string())),
             Err(_e) if tripped => Err(ScriptError::WatchdogTimeout {
                 resource: self.name.clone(),
@@ -7671,7 +7690,7 @@ impl LuaScriptRuntime {
                                     for a in &sv_args {
                                         mv.push_back(scope.to_lua(lua, a)?);
                                     }
-                                    let out = func.call::<Value>(mv)?;
+                                    let out = func.call::<MultiValue>(mv)?;
                                     wd_call.check_budget()?;
                                     return Ok(out);
                                 }
@@ -7693,7 +7712,7 @@ impl LuaScriptRuntime {
                                 })?;
                                 let result = {
                                     let _export_wait = wd_call.pause_for_export();
-                                    locked.call_registered_export(
+                                    locked.call_registered_export_multi(
                                         Some(&self_res),
                                         &export_name,
                                         &sv_args,
@@ -7702,7 +7721,11 @@ impl LuaScriptRuntime {
                                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                                 drop(locked);
                                 wd_call.check_budget()?;
-                                scope.to_lua(lua, &result)
+                                let mut out = MultiValue::new();
+                                for v in &result {
+                                    out.push_back(scope.to_lua(lua, v)?);
+                                }
+                                Ok(out)
                             })
                         })?,
                     )?;

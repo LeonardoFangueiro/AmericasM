@@ -74,6 +74,7 @@ const DEPENDENCY_ALIASES: &[(&str, &str, &[(&str, &str)])] = &[
         &[("lib/MySQL.lua", "lib/MySQL.lua")],
     ),
     ("ghmattimysql", MYSQL_BRIDGE_RESOURCE, &[]),
+    ("ox_inventory", "americasm-oxinventory", &[]),
     (
         "PolyZone",
         "americasm-polyzone",

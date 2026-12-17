@@ -190,9 +190,12 @@ lib = {}
 ---@field AddItem fun(src: integer, itemId: string, qty: integer): table Adds bounded stack/weight-checked items to a player's inventory.
 ---@field DropItem fun(src: integer, itemId: string, qty: integer): table Drops items from inventory and spawns a synced WorldProp pickup.
 ---@field GetInventory fun(src: integer): table? Returns player's inventory items, slot usage, and weight summary.
+---@field GetItemDefs fun(): table Every known item: label, weightGrams, stackable, maxStack, usable, description.
 ---@field GetLocalInventory fun(): table Returns locally mirrored inventory state.
 ---@field HasItem fun(src: integer, itemId: string, minQty?: integer): boolean Returns true if player holds at least minQty of an item.
+---@field OpenMenu fun(): nil Opens the inventory menu.
 ---@field PickupDrop fun(src: integer, dropId: integer): table Picks up a nearby synced WorldProp drop and deletes its prop entity.
+---@field RegisterItems fun(defs: table): table Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed.
 ---@field RemoveItem fun(src: integer, itemId: string, qty: integer): table Removes items from a player's inventory.
 ---@field TransferItem fun(fromSrc: integer, toSrc: integer, itemId: string, qty: integer): table Atomically transfers items between two players.
 
@@ -237,6 +240,44 @@ lib = {}
 ---@class AmericasmExports_americasm_mysql
 ---@field SelfTest fun(): boolean Starts a round trip through a scratch table with every call shape; false while one is running. The console command mysqltest does the same.
 ---@field SelfTestResult fun(): table? Result of the last self-test: { ok, checks, failures }.
+
+---@class AmericasmExports_americasm_oxinventory
+---@field AddItem fun(inv: integer|string, item: string, count?: integer, metadata?: table, slot?: integer, cb?: function): boolean, any Adds items to a player (id) or stash (name).
+---@field CanCarryItem fun(inv: integer|string, item: string, count?: integer): boolean Whether the items fit (weight and slots).
+---@field CanCarryWeight fun(inv: integer|string, weight: integer): boolean Whether this much extra weight fits.
+---@field ClearInventory fun(inv: integer|string, keep?: string|string[]): nil Empties an inventory, keeping the named items.
+---@field GetCurrentWeapon fun(src: integer): nil Always nil: weapons are not inventory items here.
+---@field GetEmptySlot fun(inv: integer|string): integer? First free slot id.
+---@field GetInventory fun(inv: integer|string): table? Inventory summary: id, label, type, slots, weight, maxWeight, items.
+---@field GetInventoryItems fun(inv: integer|string): table? Slot list of the inventory.
+---@field GetItem fun(inv: integer|string, item: string, metadata?: any, returnsCount?: boolean): any Item definition with count, or the count alone.
+---@field GetItemCount fun(inv: integer|string, item: string): integer How many of an item the inventory holds.
+---@field GetPlayerItems fun(): table Slot list of the local player's items.
+---@field GetPlayerMaxWeight fun(): integer Weight limit in grams.
+---@field GetPlayerWeight fun(): integer Carried weight in grams.
+---@field GetSlot fun(inv: integer|string, slot: integer): table? One slot.
+---@field GetSlotIdWithItem fun(inv: integer|string, item: string): integer? First slot id holding an item.
+---@field GetSlotIdsWithItem fun(inv: integer|string, item: string): integer[] Slot ids holding an item.
+---@field GetSlotWithItem fun(inv: integer|string, item: string): table? First slot holding an item.
+---@field GetSlotsWithItem fun(inv: integer|string, item: string): table Slots holding an item.
+---@field Items fun(name?: string): table? All item definitions, or one item by name.
+---@field RegisterItems fun(items: table): table Adds ox-format item definitions at runtime.
+---@field RegisterStash fun(id: string, label: string, slots?: integer, maxWeight?: integer, owner?: boolean|string, groups?: table): nil Registers a stash; contents are kept in resource KVP.
+---@field RemoveItem fun(inv: integer|string, item: string, count?: integer): boolean, any Removes items from a player or stash.
+---@field Search fun(inv: integer|string, search: string, items: string|string[]): any 'count' or 'slots' search, like ox_inventory.
+---@field SelfTest fun(src: integer): table Checks the stand-in against a connected player; returns { ok, checks, failures }.
+---@field SetDurability fun(inv: integer|string, slot: integer, durability: number): nil Accepted and ignored.
+---@field SetMetadata fun(inv: integer|string, slot: integer, metadata: table): nil Accepted and ignored: item metadata is not stored.
+---@field closeInventory fun(): nil Closes the menu.
+---@field displayMetadata fun(key: any, label?: string): nil Accepted and ignored.
+---@field forceOpenInventory fun(src: integer, type: string, data: any): nil Opens the player's inventory or a stash on their screen.
+---@field getCurrentWeapon fun(): nil Always nil.
+---@field openInventory fun(type?: string, data?: any): nil Opens the player inventory or a stash menu.
+---@field registerHook fun(event: string, fn: function, options?: table): integer Hooks 'usingItem' (return false to cancel); other events are accepted and never fire.
+---@field removeHooks fun(id?: integer): nil Removes one hook or all of this caller's hooks.
+---@field setStashTarget fun(id?: string): nil Accepted and ignored.
+---@field useItem fun(data: table, cb?: function): nil Uses an item by name.
+---@field weaponWheel fun(state: boolean): nil Accepted and ignored.
 
 ---@class AmericasmExports_americasm_permissions
 ---@field AddPrincipal fun(src: integer, principal: string): boolean Adds an extra permission principal to a player.
@@ -514,6 +555,7 @@ lib = {}
 ---@field ["americasm-lib"] AmericasmExports_americasm_lib
 ---@field ["americasm-map-markers"] AmericasmExports_americasm_map_markers
 ---@field ["americasm-mysql"] AmericasmExports_americasm_mysql
+---@field ["americasm-oxinventory"] AmericasmExports_americasm_oxinventory
 ---@field ["americasm-permissions"] AmericasmExports_americasm_permissions
 ---@field ["americasm-polyzone"] AmericasmExports_americasm_polyzone
 ---@field ["americasm-queue"] AmericasmExports_americasm_queue

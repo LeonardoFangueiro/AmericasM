@@ -1,0 +1,61 @@
+[resource]
+api_version = 2
+name = "americasm-oxinventory"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "Stand-in for ox_inventory: answers exports.ox_inventory on both sides over americasm-inventory (player inventories) plus its own stashes. Items, AddItem, RemoveItem, Search, GetItemCount, CanCarryItem, GetInventory, RegisterStash, usable items through server.export / client.event. Add your items to data/items.lua. No metadata, durability, shops or weapons."
+dependencies = ["americasm-lib", "americasm-inventory"]
+provides = ["ox_inventory"]
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
+
+[scripts]
+shared = ["data/items.lua"]
+server = ["server/main.lua", "server/selftest.lua"]
+client = ["client/main.lua"]
+
+[exports]
+server = [
+    { name = "Items", params = ["name?: string"], returns = "table?", description = "All item definitions, or one item by name." },
+    { name = "AddItem", params = ["inv: integer|string", "item: string", "count?: integer", "metadata?: table", "slot?: integer", "cb?: function"], returns = "boolean, any", description = "Adds items to a player (id) or stash (name)." },
+    { name = "RemoveItem", params = ["inv: integer|string", "item: string", "count?: integer"], returns = "boolean, any", description = "Removes items from a player or stash." },
+    { name = "CanCarryItem", params = ["inv: integer|string", "item: string", "count?: integer"], returns = "boolean", description = "Whether the items fit (weight and slots)." },
+    { name = "CanCarryWeight", params = ["inv: integer|string", "weight: integer"], returns = "boolean", description = "Whether this much extra weight fits." },
+    { name = "GetItemCount", params = ["inv: integer|string", "item: string"], returns = "integer", description = "How many of an item the inventory holds." },
+    { name = "GetItem", params = ["inv: integer|string", "item: string", "metadata?: any", "returnsCount?: boolean"], returns = "any", description = "Item definition with count, or the count alone." },
+    { name = "Search", params = ["inv: integer|string", "search: string", "items: string|string[]"], returns = "any", description = "'count' or 'slots' search, like ox_inventory." },
+    { name = "GetInventory", params = ["inv: integer|string"], returns = "table?", description = "Inventory summary: id, label, type, slots, weight, maxWeight, items." },
+    { name = "GetInventoryItems", params = ["inv: integer|string"], returns = "table?", description = "Slot list of the inventory." },
+    { name = "GetSlot", params = ["inv: integer|string", "slot: integer"], returns = "table?", description = "One slot." },
+    { name = "GetSlotsWithItem", params = ["inv: integer|string", "item: string"], returns = "table", description = "Slots holding an item." },
+    { name = "GetSlotWithItem", params = ["inv: integer|string", "item: string"], returns = "table?", description = "First slot holding an item." },
+    { name = "GetSlotIdWithItem", params = ["inv: integer|string", "item: string"], returns = "integer?", description = "First slot id holding an item." },
+    { name = "GetSlotIdsWithItem", params = ["inv: integer|string", "item: string"], returns = "integer[]", description = "Slot ids holding an item." },
+    { name = "GetEmptySlot", params = ["inv: integer|string"], returns = "integer?", description = "First free slot id." },
+    { name = "RegisterStash", params = ["id: string", "label: string", "slots?: integer", "maxWeight?: integer", "owner?: boolean|string", "groups?: table"], returns = "nil", description = "Registers a stash; contents are kept in resource KVP." },
+    { name = "ClearInventory", params = ["inv: integer|string", "keep?: string|string[]"], returns = "nil", description = "Empties an inventory, keeping the named items." },
+    { name = "RegisterItems", params = ["items: table"], returns = "table", description = "Adds ox-format item definitions at runtime." },
+    { name = "SetMetadata", params = ["inv: integer|string", "slot: integer", "metadata: table"], returns = "nil", description = "Accepted and ignored: item metadata is not stored." },
+    { name = "SetDurability", params = ["inv: integer|string", "slot: integer", "durability: number"], returns = "nil", description = "Accepted and ignored." },
+    { name = "registerHook", params = ["event: string", "fn: function", "options?: table"], returns = "integer", description = "Hooks 'usingItem' (return false to cancel); other events are accepted and never fire." },
+    { name = "removeHooks", params = ["id?: integer"], returns = "nil", description = "Removes one hook or all of this caller's hooks." },
+    { name = "forceOpenInventory", params = ["src: integer", "type: string", "data: any"], returns = "nil", description = "Opens the player's inventory or a stash on their screen." },
+    { name = "GetCurrentWeapon", params = ["src: integer"], returns = "nil", description = "Always nil: weapons are not inventory items here." },
+    { name = "SelfTest", params = ["src: integer"], returns = "table", description = "Checks the stand-in against a connected player; returns { ok, checks, failures }." },
+]
+client = [
+    { name = "Items", params = ["name?: string"], returns = "table?", description = "Item definitions." },
+    { name = "Search", params = ["search: string", "items: string|string[]"], returns = "any", description = "'count' or 'slots' search over the local player's items." },
+    { name = "GetItemCount", params = ["item: string"], returns = "integer", description = "How many the local player has." },
+    { name = "GetPlayerItems", params = [], returns = "table", description = "Slot list of the local player's items." },
+    { name = "GetPlayerWeight", params = [], returns = "integer", description = "Carried weight in grams." },
+    { name = "GetPlayerMaxWeight", params = [], returns = "integer", description = "Weight limit in grams." },
+    { name = "openInventory", params = ["type?: string", "data?: any"], returns = "nil", description = "Opens the player inventory or a stash menu." },
+    { name = "closeInventory", params = [], returns = "nil", description = "Closes the menu." },
+    { name = "useItem", params = ["data: table", "cb?: function"], returns = "nil", description = "Uses an item by name." },
+    { name = "displayMetadata", params = ["key: any", "label?: string"], returns = "nil", description = "Accepted and ignored." },
+    { name = "getCurrentWeapon", params = [], returns = "nil", description = "Always nil." },
+    { name = "setStashTarget", params = ["id?: string"], returns = "nil", description = "Accepted and ignored." },
+    { name = "weaponWheel", params = ["state: boolean"], returns = "nil", description = "Accepted and ignored." },
+]
