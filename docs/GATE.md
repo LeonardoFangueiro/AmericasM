@@ -90,8 +90,8 @@ all of them agree.
 - **R9 Clean commit text.** The owner's commits (message, author, committer) and the owner's
   pull request titles and bodies carry no AI attribution (co-author lines, "generated with"
   lines, tool links, session links) and no private names. The CI job "Commit and PR text"
-  checks them with `tools/ci/check-traces.sh`, plus any commit made under an AI tool's own
-  identity. Contributors' own commits and pull requests are not checked. Extra words to refuse live in the repository secret
+  checks them with `tools/ci/check-traces.sh`. Only commits authored or committed by the owner
+  are checked; contributors' own commits and pull requests are never checked. Extra words to refuse live in the repository secret
   `FORBIDDEN_WORDS` (comma separated), never in the repository. Commits already in the history
   are not rewritten.
 
