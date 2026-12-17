@@ -8232,6 +8232,7 @@ impl LuaScriptRuntime {
             // 1. Check callback-style waiters (`TriggerServerCallback`).
             let cb_entry = {
                 let mut reg = vm.regs.lock_recover();
+                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
                 reg.pending_rpc_callbacks.remove(&req_id)
             };
             if let Some(pending) = cb_entry {
@@ -8420,7 +8421,10 @@ impl LuaScriptRuntime {
             let mut vm = vm_arc.lock().expect("vm lock");
 
             let matching_calls: Vec<(Function, String, String, BagValue, bool)> = {
-                let reg = vm.regs.lock_recover();
+                let mut reg = vm.regs.lock_recover();
+                // New entry point: charge the listeners to their own turn, not to whatever the
+                // previous tick left of the DB call allowance.
+                reg.db_calls_remaining = MAX_DB_CALLS_PER_TURN;
                 if reg.bag_watchers.is_empty() {
                     Vec::new()
                 } else {

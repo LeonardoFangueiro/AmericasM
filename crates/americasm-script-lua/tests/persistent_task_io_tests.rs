@@ -3,11 +3,13 @@
 //! script's CPU budget: on a slow disk a resource that schedules a task while loading went over
 //! the 20 ms load budget and failed to start (`f12_and_f13_...` failed on the Windows CI runner).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use americasm_proto::{BagTarget, BagValue};
 use americasm_resources::ResourceBundle;
 use americasm_script_lua::sandbox::LuaSandboxConfig;
 use americasm_script_lua::{LuaScriptRuntime, MAX_DB_CALLS_PER_TURN};
@@ -172,6 +174,60 @@ end)
         started.elapsed() < Duration::from_millis(500),
         "200 writes of 5 ms must not all run in one call ({:?})",
         started.elapsed()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_state_bag_listener_gets_a_fresh_task_write_budget() {
+    // A resource spends the whole per-turn allowance, then a state-bag change arrives before
+    // the next tick (which is where the allowance is normally refilled). The listener is a new
+    // entry point and must be charged against its own turn, not the exhausted previous one.
+    let (dir, bundle) = make_resource(
+        r#"
+local result = "unset"
+AddStateBagChangeHandler("trigger", "global", function(_bag, _key, _val)
+    result = { pcall(SchedulePersistentTask, "io.bag_job", { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { ok = true }) }
+    result = result[1] and "ok" or tostring(result[2])
+end)
+exports("runJob", function(_) return true end)
+exports("burn", function()
+    for i = 1, 8 do
+        SchedulePersistentTask("io.burn_" .. i, { kind = "one_time", run_at_utc_ms = 80000 }, "runJob", { i = i })
+    end
+    return true
+end)
+exports("result", function() return result end)
+"#,
+    );
+    let host = InMemoryHostApi::new();
+    host.set_persistent_task_bridge(Some(Arc::new(SlowStore {
+        inner: Mutex::new(PersistentScheduler::new()),
+        write_delay: Duration::from_millis(0),
+    })));
+    let mut rt = LuaScriptRuntime::new(
+        ScriptSide::Server,
+        LuaSandboxConfig {
+            hard_budget_us: 200_000,
+            ..LuaSandboxConfig::default()
+        },
+    );
+    rt.load_resource(&bundle, &host).unwrap();
+    rt.call_export("task-io", "burn", vec![], &host).unwrap();
+    rt.sync_host_cache(
+        HashMap::new(),
+        vec![(
+            BagTarget::Global,
+            "trigger".to_owned(),
+            BagValue::Str("go".to_owned()),
+        )],
+    );
+    rt.dispatch_state_bag_changes(&host).unwrap();
+    let got = rt.call_export("task-io", "result", vec![], &host).unwrap();
+    assert_eq!(
+        got,
+        ScriptValue::Str("ok".to_owned()),
+        "the listener's first task write must not be charged to the previous turn"
     );
     let _ = fs::remove_dir_all(&dir);
 }
