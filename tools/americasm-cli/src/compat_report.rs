@@ -835,7 +835,7 @@ end)
             }
         }
         let mut rows: Vec<_> = missing.into_iter().collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1));
+        rows.sort_by_key(|r| std::cmp::Reverse(r.1));
         for ((name, side), (resources, calls)) in rows.iter().take(150) {
             eprintln!("{resources:3} res {calls:5} calls  {side:13} {name}");
         }
