@@ -38,7 +38,7 @@ mod world_env_lua;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Poison-tolerant locking: a panic while holding a guard must not make every later call panic.
 /// Only for plain-data state (maps/vecs/counters); not used for the Lua VM mutex.
@@ -195,6 +195,10 @@ end
 
 /// Rolling telemetry window size (64 ticks per `performance design guidelines` §3.3).
 const METRICS_WINDOW: usize = 64;
+/// A single script call this long is a hitch the server console names (`resource X took N ms`).
+const HITCH_LOG_US: u64 = 50_000;
+/// At most one hitch line per resource in this window.
+const HITCH_LOG_INTERVAL: Duration = Duration::from_secs(30);
 const METRICS_MASK: usize = METRICS_WINDOW - 1;
 const _: () = assert!(METRICS_WINDOW.is_power_of_two());
 
@@ -1351,6 +1355,8 @@ struct ResourceVm {
     consecutive_watchdog_strikes: u32,
     watchdog_strikes: WatchdogStrikeWindow,
     metrics: ResourceMetrics,
+    /// When this resource's last hitch line was written (rate limit).
+    last_hitch_log: Option<Instant>,
 }
 
 impl ResourceVm {
@@ -1401,6 +1407,20 @@ impl ResourceVm {
         }
         if warned {
             self.metrics.warnings = self.metrics.warnings.saturating_add(1);
+        }
+        if elapsed_us >= HITCH_LOG_US
+            && self
+                .last_hitch_log
+                .is_none_or(|at| at.elapsed() >= HITCH_LOG_INTERVAL)
+        {
+            self.last_hitch_log = Some(Instant::now());
+            tracing::warn!(
+                resource = %self.name,
+                elapsed_ms = elapsed_us / 1000,
+                "resource '{}' took {} ms in one script call; the server tick waited for it (resmon shows its tick times)",
+                self.name,
+                elapsed_us / 1000
+            );
         }
         if tripped {
             self.metrics.throttled_ticks = self.metrics.throttled_ticks.saturating_add(1);
@@ -9152,6 +9172,7 @@ impl ScriptRuntime for LuaScriptRuntime {
             ticks_since_gc: 0,
             consecutive_watchdog_strikes: 0,
             watchdog_strikes: WatchdogStrikeWindow::default(),
+            last_hitch_log: None,
             metrics: ResourceMetrics {
                 memory_bytes,
                 ..ResourceMetrics::default()
