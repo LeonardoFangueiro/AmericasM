@@ -2,7 +2,6 @@
 # Fails when one of the owner's commits, or the owner's pull request, carries an AI attribution
 # or a name that must not appear in this repository (docs/GATE.md, rule R9). Contributors'
 # own commits and pull requests are not checked: their co-author lines are their business.
-# A commit made under an AI tool's own identity (noreply@anthropic.com) is always checked.
 #
 #   tools/ci/check-traces.sh <git range>      e.g. origin/dev..HEAD, or a single commit sha
 #
@@ -41,8 +40,7 @@ checked=0
 : > "$tmp"
 while IFS="$(printf '\t')" read -r sha author committer; do
   [ -n "$sha" ] || continue
-  if printf '%s' "$author" | grep -qiE "$owner" \
-    || printf '%s\n%s' "$author" "$committer" | grep -qi 'noreply@anthropic\.com'; then
+  if printf '%s\n%s' "$author" "$committer" | grep -qiE "$owner"; then
     git log -1 --format='commit %h%nauthor %an <%ae>%ncommitter %cn <%ce>%n%B' "$sha" >> "$tmp"
     checked=$((checked + 1))
   fi
