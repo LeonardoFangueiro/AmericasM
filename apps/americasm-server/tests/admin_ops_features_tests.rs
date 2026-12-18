@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use americasm_resources::{
     CONFIG_SCHEMA_FILENAME, ConfigAdminRole, ConfigApplyMode, ConfigValue, REDACTED_VALUE,
@@ -493,7 +493,7 @@ fn f16_json_patch_parser_handles_all_types() {
 // F19: Reliable Webhook Delivery Tests
 // ============================================================================
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use americasm_scripting::HttpBridge;
@@ -913,11 +913,48 @@ fn f19_redacted_diagnostics_never_leak_secrets() {
     assert!(detail_json.contains("wait=true"));
 }
 
-struct SlowOutageTransport;
+/// An upstream outage that lasts until the test says so: every delivery attempt blocks in
+/// `deliver` until it is granted a permit (or `OUTAGE_SAFETY_CAP` passes, so a failing test
+/// ends instead of hanging), then fails like a dead endpoint. Nothing here depends on how fast
+/// the machine is: the test decides exactly when each attempt ends.
+struct GatedOutageTransport {
+    permits: Mutex<usize>,
+    changed: Condvar,
+    entered: AtomicUsize,
+}
 
-impl WebhookTransport for SlowOutageTransport {
+const OUTAGE_SAFETY_CAP: Duration = Duration::from_secs(10);
+
+impl GatedOutageTransport {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            permits: Mutex::new(0),
+            changed: Condvar::new(),
+            entered: AtomicUsize::new(0),
+        })
+    }
+
+    /// Lets `n` more blocked (or future) attempts fail.
+    fn grant(&self, n: usize) {
+        *self.permits.lock().unwrap() += n;
+        self.changed.notify_all();
+    }
+
+    /// Delivery attempts that have started so far.
+    fn entered(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+}
+
+impl WebhookTransport for GatedOutageTransport {
     fn deliver(&self, _req: &OutboundWebhookRequest) -> TransportOutcome {
-        std::thread::sleep(Duration::from_millis(250));
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let guard = self.permits.lock().unwrap();
+        let (mut guard, _) = self
+            .changed
+            .wait_timeout_while(guard, OUTAGE_SAFETY_CAP, |permits| *permits == 0)
+            .unwrap();
+        *guard = guard.saturating_sub(1);
         TransportOutcome::TransientError("upstream outage".to_owned())
     }
 }
@@ -926,15 +963,18 @@ impl WebhookTransport for SlowOutageTransport {
 fn f19_failure_isolation_outage_never_stalls_gameplay_tick_thread() {
     let dir = unique_temp_dir("f19_isolation");
     let db_path = dir.join("isolated_webhooks.sqlite");
+    let outage = GatedOutageTransport::new();
     let svc = ReliableWebhookService::start_with_transport(
         Some(&db_path),
         test_webhook_policy(),
-        Arc::new(SlowOutageTransport),
+        outage.clone(),
     )
     .unwrap();
     let handle = svc.handle();
 
-    // Enqueue 5 webhooks from simulated gameplay tick thread while remote endpoint is stalled (250ms each).
+    // Enqueue 5 webhooks from the simulated gameplay tick thread while the remote endpoint is
+    // down: every delivery attempt stays stuck until this test lets it fail, so a tick thread
+    // that waited for a delivery (or for the worker) would wait out `OUTAGE_SAFETY_CAP`.
     let start = Instant::now();
     for i in 0..5 {
         let res = handle.perform_request(
@@ -947,14 +987,17 @@ fn f19_failure_isolation_outage_never_stalls_gameplay_tick_thread() {
         assert_eq!(res.as_deref(), Ok("queued"));
     }
     let elapsed = start.elapsed();
+    // Queueing five webhooks is microseconds of work; the regression blocks for the whole
+    // outage (10 s here). 5 s sits far from both, so only the blocking behaviour trips it.
     assert!(
-        elapsed < Duration::from_millis(50),
+        elapsed < OUTAGE_SAFETY_CAP / 2,
         "tick-thread enqueue took {elapsed:?} — webhook outage MUST NOT stall gameplay ticks!"
     );
     assert_eq!(handle.accepted_count(), 5);
 
-    // Give worker a brief slice to persist the enqueued batch and verify admin inspection works.
-    std::thread::sleep(Duration::from_millis(120));
+    // End the outage and verify admin inspection works: the five commands were sent before
+    // this query and the worker handles its channel in order, so all of them are persisted.
+    outage.grant(usize::MAX / 2);
     let snapshot = handle.list_deliveries_json(None, 20).unwrap();
     assert!(snapshot.contains("americasm-chat"));
 
@@ -1117,15 +1160,16 @@ fn f16_snapshots_pruned_alongside_bounded_history() {
 fn f19_admin_queries_never_starve_during_multi_delivery_outage() {
     let dir = unique_temp_dir("f19_no_starve");
     let db_path = dir.join("no_starve.sqlite");
+    let outage = GatedOutageTransport::new();
     let svc = ReliableWebhookService::start_with_transport(
         Some(&db_path),
         test_webhook_policy(),
-        Arc::new(SlowOutageTransport),
+        outage.clone(),
     )
     .unwrap();
     let handle = svc.handle();
 
-    // Queue 5 slow outage deliveries (250ms each = 1.25s if batched, plus multiple loops).
+    // Queue 5 deliveries to a dead endpoint: the worker has five attempts to make.
     for i in 0..5 {
         assert_eq!(
             handle
@@ -1140,18 +1184,65 @@ fn f19_admin_queries_never_starve_during_multi_delivery_outage() {
             Ok("queued")
         );
     }
-    // Admin query issued mid-outage must be served between single attempts cleanly & promptly!
-    let t0 = Instant::now();
-    let list = handle
-        .list_deliveries_json(None, 20)
-        .expect("admin list must not starve during outage");
+
+    // The worker is inside its first attempt, the other four deliveries queued behind it. Let
+    // that attempt fail: the worker then takes the four commands waiting for it and starts the
+    // second attempt, with a backlog of due deliveries still ahead of it.
+    let wait_started = Instant::now();
+    while outage.entered() == 0 {
+        assert!(
+            wait_started.elapsed() < OUTAGE_SAFETY_CAP,
+            "the worker never started a delivery attempt"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    outage.grant(1);
+    while outage.entered() < 2 {
+        assert!(
+            wait_started.elapsed() < OUTAGE_SAFETY_CAP,
+            "the worker never started its second delivery attempt"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    // An admin query issued now, mid-outage, must be served between single attempts, not after
+    // the whole backlog. Let the attempts fail one at a time and watch when the answer comes: a
+    // worker that serves its channel between attempts answers after the second one, a starving
+    // worker only after it has been through the whole backlog of five.
+    let query_handle = handle.clone();
+    let (list_tx, list_rx) = std::sync::mpsc::channel();
+    let query = std::thread::spawn(move || {
+        let _ = list_tx.send(query_handle.list_deliveries_json(None, 20));
+    });
+    let started = Instant::now();
+    let mut list = None;
+    while list.is_none() {
+        assert!(
+            started.elapsed() < 2 * OUTAGE_SAFETY_CAP,
+            "admin list must not starve during outage (attempts started: {})",
+            outage.entered()
+        );
+        let attempts_before = outage.entered();
+        outage.grant(1);
+        // Wait for this attempt to end: either the answer arrives, or the worker starts the
+        // next attempt (and blocks in it).
+        while list.is_none() && outage.entered() == attempts_before {
+            list = list_rx.try_recv().ok();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let list = list
+        .unwrap()
+        .expect("admin list must succeed during outage");
     assert!(list.contains("stats"));
     assert!(
-        t0.elapsed() < Duration::from_secs(2),
-        "admin query waited too long during outage: {:?}",
-        t0.elapsed()
+        outage.entered() <= 3,
+        "the query was served only after {} of the 5 queued attempts",
+        outage.entered()
     );
 
+    outage.grant(usize::MAX / 2);
+    query.join().expect("query thread");
     drop(svc);
     let _ = fs::remove_dir_all(&dir);
 }
