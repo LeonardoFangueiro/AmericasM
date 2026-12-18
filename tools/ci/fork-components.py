@@ -20,9 +20,12 @@ COMPONENTS = {
     "node": {"linux": "script-node"},
     "server": {"linux": "server webpanel", "windows": "server webpanel"},
     "tools": {"linux": "cli api-docgen diag pcap bench assetconv", "windows": "cli api-docgen diag pcap bench assetconv"},
-    "client": {"linux": "nui browser voice hook", "windows": "client-asi hook proxy nui browser voice"},
+    "client": {"linux": "nui browser", "windows": "client-asi hook proxy nui browser voice"},
     "installer": {"windows": "installer"},
 }
+# Crates tested but not linted on an OS: hook and voice hold Windows-only helpers, so clippy
+# reports them as dead code elsewhere; their tests still run there.
+TEST_ONLY = {("client", "linux"): "voice hook"}
 # The macOS workflow runs one job with the same crate list as the upstream macOS job.
 MACOS = "proto aob resources scripting script-lua script-cs vfs nui browser server webpanel diag api-docgen cli script-js script-wasm pcap bench"
 # Non-crate jobs and extra paths that can change a component's result.
@@ -70,8 +73,8 @@ def triggers(dirs, deps):
     t = {}
     for comp in KEYS:
         crates = set()
-        for crate_list in COMPONENTS.get(comp, {}).values():
-            crates |= {PREFIX + c for c in crate_list.split()}
+        for os_name, crate_list in COMPONENTS.get(comp, {}).items():
+            crates |= {PREFIX + c for c in (crate_list + " " + TEST_ONLY.get((comp, os_name), "")).split()}
         if comp == "resources":
             crates |= {PREFIX + "cli"}
         paths = {dirs[c] for c in closure(crates, deps)}
@@ -107,8 +110,9 @@ def check():
     ok = True
     for os_name in ("linux", "windows"):
         covered = set()
-        for per_os in COMPONENTS.values():
+        for comp, per_os in COMPONENTS.items():
             covered |= set(per_os.get(os_name, "").split())
+            covered |= set(TEST_ONLY.get((comp, os_name), "").split())
         missing = sorted(ws - covered - ({"client-asi", "installer", "proxy"} if os_name == "linux" else set()))
         unknown = sorted(covered - ws)
         print(f"{os_name}: {len(covered)} crates; missing={missing} unknown={unknown}")
@@ -127,8 +131,12 @@ if __name__ == "__main__":
         for k in KEYS:
             print(f"{k}=true")
     elif cmd == "crates":
+        # crates <component> <os> [clippy|test]
         comp, os_name = sys.argv[2], sys.argv[3]
+        mode = sys.argv[4] if len(sys.argv) > 4 else "test"
         names = MACOS if comp == "macos" else COMPONENTS[comp].get(os_name, "")
+        if mode == "test":
+            names += " " + TEST_ONLY.get((comp, os_name), "")
         print(" ".join(f"-p {PREFIX}{c}" for c in names.split()))
     elif cmd == "triggers":
         print(json.dumps(triggers(*metadata()), indent=1))
