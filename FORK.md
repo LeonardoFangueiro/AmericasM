@@ -10,11 +10,13 @@ Rules for this fork only. This file, the `ci-fork*` workflows, `repeat-test.yml`
 | `main` | mirror of upstream `main` | never commit; sync only (GitHub "Sync fork") |
 | `dev` | mirror of upstream `dev` | never commit; sync only |
 | `fork-dev` | upstream `dev` + what is ours (fork CI, hardened tests, tooling) | takes upstream `dev` by merge when it moves; no history rewrites |
-| `wip/<topic>` | our work in progress | from `fork-dev`; merged into `fork-dev`, then deleted |
-| `pr/<topic>` | a change for the upstream project (only when the owner of this fork asks) | from `dev`, never from `fork-dev`; deleted when the PR closes |
+| `wip/<topic>` | our work in progress | from `fork-dev`; goes in through a pull request **inside this fork** (`wip/<topic>` -> `fork-dev`), then deleted |
+| `pr/<topic>` | a change for the upstream project, **only on an explicit order of the owner of this fork** | from `dev`, never from `fork-dev`; deleted when the PR closes |
 | `measure/<topic>` | repeated test runs (`repeat-test.yml`) | deleted right after the result |
 
 Never create `dev/<anything>`: Git cannot hold `dev` and `dev/...` at once.
+
+Pull requests are opened inside this fork, never against the upstream project unless the owner of this fork asks for it.
 
 ## Before any push
 
