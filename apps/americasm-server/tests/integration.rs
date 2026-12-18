@@ -7600,6 +7600,58 @@ fn audit_pump(server: &mut Server, clients: &mut [&mut ClientTransport], dur: Du
     }
 }
 
+/// Waits until the server has processed everything `clients[sender]` sent before this call and
+/// returns `true`, or `false` if that did not happen within the cap (callers check their own
+/// property first, so a real violation is reported as such, then `assert!` the fence). It sends `state` with the harmless `RELOADING` flag flipped and steps until the server
+/// reports the flipped flag for `sender_id`: datagrams of one socket reach the server in the
+/// order they were sent, so earlier packets (the ones a test says must have no effect) were read
+/// first. Use it instead of an `audit_pump` window before a "nothing happened" assertion: a
+/// window that ends before the packet was read makes that assertion pass with or without the fix.
+fn audit_fence(
+    server: &mut Server,
+    clients: &mut [&mut ClientTransport],
+    sender: usize,
+    sender_id: PlayerId,
+    state: PlayerState,
+) -> bool {
+    let was = server
+        .client_state_flags(sender_id)
+        .is_some_and(|f| f & player_flags::RELOADING != 0);
+    let flags = if was {
+        state.flags & !player_flags::RELOADING
+    } else {
+        state.flags | player_flags::RELOADING
+    };
+    clients[sender]
+        .send_local_state(&PlayerState {
+            flags,
+            ..state.clone()
+        })
+        .unwrap();
+    let timeout = if std::env::var_os("CI").is_some() {
+        Duration::from_secs(40)
+    } else {
+        Duration::from_secs(10)
+    };
+    let deadline = Instant::now() + timeout;
+    loop {
+        server.step(Instant::now());
+        for c in clients.iter_mut() {
+            let _ = c.poll();
+        }
+        let now_set = server
+            .client_state_flags(sender_id)
+            .is_some_and(|f| f & player_flags::RELOADING != 0);
+        if now_set != was {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// veh-auth-01: with `enable_anticheat = false`, adopting an unowned vehicle still needs
 /// proximity, and a vehicle received through a distance-migration claim cannot be teleported.
 #[test]
@@ -7674,7 +7726,20 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         ..PlayerState::default()
     })
     .unwrap();
-    audit_pump(&mut server, &mut [&mut bob], Duration::from_millis(200));
+    assert!(
+        audit_fence(
+            &mut server,
+            &mut [&mut bob],
+            0,
+            bob_id,
+            PlayerState {
+                pos: [1000.0, 0.0, 10.0],
+                seat_idx: -1,
+                ..PlayerState::default()
+            },
+        ),
+        "Bob's state must reach the server"
+    );
     bob.send_vehicle_state(&VehicleState {
         net_id: vid,
         model: 0x0000_0000_0000_1001,
@@ -7683,7 +7748,17 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         ..VehicleState::default()
     })
     .unwrap();
-    audit_pump(&mut server, &mut [&mut bob], Duration::from_millis(400));
+    let fenced = audit_fence(
+        &mut server,
+        &mut [&mut bob],
+        0,
+        bob_id,
+        PlayerState {
+            pos: [1000.0, 0.0, 10.0],
+            seat_idx: -1,
+            ..PlayerState::default()
+        },
+    );
     assert_ne!(
         server.entity_authority().owner_of(vid),
         Some(bob_id),
@@ -7693,6 +7768,7 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         server.entity_authority().vehicle(vid).unwrap().pos,
         parked_pos
     );
+    assert!(fenced, "the vehicle packet must have been read before the checks");
 
     // Bob walks up: the distance migration hands him simulation ownership, but he still
     // cannot teleport the vehicle he is not driving.
@@ -7717,12 +7793,25 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         ..VehicleState::default()
     })
     .unwrap();
-    audit_pump(&mut server, &mut [&mut bob], Duration::from_millis(400));
+    // The refused teleport snaps Bob back to the vehicle's last good position and drops his
+    // packets that are not near it for a few seconds, so the fence stands there.
+    let fenced = audit_fence(
+        &mut server,
+        &mut [&mut bob],
+        0,
+        bob_id,
+        PlayerState {
+            pos: parked_pos,
+            seat_idx: -1,
+            ..PlayerState::default()
+        },
+    );
     assert_eq!(
         server.entity_authority().vehicle(vid).unwrap().pos,
         parked_pos,
         "a non-driving owner must not teleport the vehicle"
     );
+    assert!(fenced, "the vehicle packet must have been read before the check");
     bob.disconnect("done");
     server.shutdown();
 }
@@ -7847,16 +7936,27 @@ end, false)
             ..PlayerState::default()
         })
         .unwrap();
-        audit_pump(
+        let fenced = audit_fence(
             &mut server,
             &mut [&mut alice, &mut bob],
-            Duration::from_millis(200),
+            1,
+            bob_id,
+            PlayerState {
+                pos: [49.0, 0.0, 10.0],
+                flags: player_flags::IN_VEHICLE,
+                veh_net_id: vid,
+                veh_model: 0x412894d2,
+                veh_pos: [50.0, 0.0, 10.0],
+                seat_idx: seat,
+                ..PlayerState::default()
+            },
         );
         assert_ne!(
             server.entity_authority().seat_occupant(vid, seat),
             Some(bob_id),
             "non-owner must not claim seat {seat} of a locked vehicle"
         );
+        assert!(fenced, "the claim must have been read before the check");
     }
 
     // 2. Bob cannot clear the LOCKED flag through LocalVehicleState.
@@ -7869,16 +7969,27 @@ end, false)
         ..VehicleState::default()
     })
     .unwrap();
-    audit_pump(
+    let fenced = audit_fence(
         &mut server,
         &mut [&mut alice, &mut bob],
-        Duration::from_millis(300),
+        1,
+        bob_id,
+        PlayerState {
+            pos: [49.0, 0.0, 10.0],
+            flags: player_flags::IN_VEHICLE,
+            veh_net_id: vid,
+            veh_model: 0x412894d2,
+            veh_pos: [50.0, 0.0, 10.0],
+            seat_idx: 1,
+            ..PlayerState::default()
+        },
     );
     assert_ne!(
         server.entity_authority().vehicle(vid).unwrap().flags & vehicle_flags::LOCKED,
         0,
         "non-owner must not clear the LOCKED flag"
     );
+    assert!(fenced, "the vehicle packet must have been read before the check");
 
     // 3. The owner identity can still drive it.
     alice
@@ -7984,13 +8095,10 @@ fn audit_ambient_promotion_must_be_near_the_population_owner() {
             })
             .unwrap();
     }
-    audit_pump(&mut server, &mut [&mut alice], Duration::from_millis(400));
-    assert_eq!(
-        server.entity_authority().len(),
-        0,
-        "ambient promotions kilometres away from the population owner must be rejected"
-    );
-    // A promotion next to the owner still works.
+    // A promotion next to the owner still works. It is sent after the far ones on the same
+    // socket, so by the time it has been adopted the far ones have been read as well: check for
+    // it by position (not just "one vehicle exists"), then that nothing else was adopted. A fixed
+    // wait before looking for "nothing" could end before the server read the packets.
     alice
         .send_vehicle_state(&VehicleState {
             model: 0xAAAA_0001,
@@ -8005,8 +8113,17 @@ fn audit_ambient_promotion_must_be_near_the_population_owner() {
         &mut [&mut alice],
         &mut logs,
         Duration::from_secs(2),
-        |srv, _, _| srv.entity_authority().len() == 1,
+        |srv, _, _| srv
+            .entity_authority()
+            .vehicles_slice()
+            .iter()
+            .any(|v| v.pos[0] < -5000.0),
     ));
+    assert_eq!(
+        server.entity_authority().len(),
+        1,
+        "ambient promotions kilometres away from the population owner must be rejected"
+    );
     alice.disconnect("done");
     server.shutdown();
 }
