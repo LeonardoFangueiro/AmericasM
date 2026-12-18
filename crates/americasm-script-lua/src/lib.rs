@@ -4632,6 +4632,74 @@ impl LuaScriptRuntime {
                 )?,
             )?;
         }
+        // `SetPlayerSpawnHold(playerId, held)` and `SetPlayerInvincible(playerId, on)`
+        // (server-only): the player's own state bags, which only the server may write. The client
+        // keeps whatever ped the player has frozen and/or free of damage (also after a model
+        // swap) and the server refuses the hits. A bad player id raises.
+        if self.side == ScriptSide::Server {
+            for (name, key) in [
+                (
+                    "SetPlayerSpawnHold",
+                    americasm_proto::spawn_control::SPAWN_HOLD_BAG_KEY,
+                ),
+                (
+                    "SetPlayerInvincible",
+                    americasm_proto::spawn_control::INVINCIBLE_BAG_KEY,
+                ),
+            ] {
+                let res = Arc::clone(&res_arc);
+                let bridge = self.bridge.clone();
+                globals.set(
+                    name,
+                    lua.create_function(move |_, (raw_player, on): (Value, bool)| {
+                        let player_id =
+                            parse_lua_player_id(raw_player).map_err(mlua::Error::RuntimeError)?;
+                        bridge.lock_recover().write_bag(
+                            &res,
+                            BagTarget::Player(player_id),
+                            key,
+                            BagValue::Bool(on),
+                            true,
+                        );
+                        Ok(())
+                    })?,
+                )?;
+            }
+        }
+        // `IsPlayerSpawnHeld(playerId?)` and `IsPlayerInvincible(playerId?)` (shared; the local
+        // player on a client when no id is given).
+        for (name, key) in [
+            (
+                "IsPlayerSpawnHeld",
+                americasm_proto::spawn_control::SPAWN_HOLD_BAG_KEY,
+            ),
+            (
+                "IsPlayerInvincible",
+                americasm_proto::spawn_control::INVINCIBLE_BAG_KEY,
+            ),
+        ] {
+            let bridge = self.bridge.clone();
+            globals.set(
+                name,
+                lua.create_function(move |_, pid: Option<i64>| {
+                    let br = bridge.lock_recover();
+                    let id = match pid {
+                        Some(raw) => match u16::try_from(raw) {
+                            Ok(id) => PlayerId(id),
+                            Err(_) => return Ok(false),
+                        },
+                        None => match br.local_player.as_ref() {
+                            Some(local) => local.player_id,
+                            None => return Ok(false),
+                        },
+                    };
+                    Ok(matches!(
+                        br.get_bag(BagTarget::Player(id), key),
+                        Some(BagValue::Bool(true))
+                    ))
+                })?,
+            )?;
+        }
         // `SetPlayerStatePrivate(playerId, key[, private])` (server-only; nil on client). A bad
         // argument raises, so the script stops before it writes a value everyone would get.
         if self.side == ScriptSide::Server {
@@ -9143,7 +9211,12 @@ impl LuaScriptRuntime {
             // FiveM-style handlers read the subject player from `source` in these local server
             // hooks; the event itself stays local (`is_network == false`).
             None if self.side == ScriptSide::Server
-                && matches!(ev.name.as_str(), "playerJoining" | "playerDropped") =>
+                && matches!(
+                    ev.name.as_str(),
+                    "playerJoining"
+                        | "playerDropped"
+                        | americasm_proto::spawn_control::PLAYER_READY_EVENT
+                ) =>
             {
                 match ev.args.first() {
                     Some(ScriptValue::Int(id)) => *id,

@@ -102,7 +102,7 @@ type AmericasmEventHandler<Name extends string> = Name extends keyof AmericasmBu
   : (this: void, ...args: any[]) => void;
 
 /**
- * Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+ * Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
  * @param eventName - Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
  * @param handler - Callback receiving event arguments.
  */
@@ -154,6 +154,18 @@ declare function GetStateBag(this: void, bagName: string, key: string): any;
  * @param replicated - Defaults to true; replicate to interested peers.
  */
 declare function SetStateBag(this: void, bagName: string, key: string, value: any, replicated?: boolean): void;
+
+/**
+ * Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+ * @param playerId - The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerSpawnHeld(this: void, playerId?: number): boolean;
+
+/**
+ * Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+ * @param playerId - The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerInvincible(this: void, playerId?: number): boolean;
 
 /**
  * Returns the number of currently connected players in the session.
