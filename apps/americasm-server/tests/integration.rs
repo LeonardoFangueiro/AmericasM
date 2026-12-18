@@ -8543,25 +8543,31 @@ fn relay_resamples_sender_cadence_onto_server_snapshot_timeline() {
     ));
     let alice_id = alice.local_player_id().unwrap();
 
+    // Everything below runs on one virtual timeline: the server is stepped at `vnow`, the sender
+    // generates its positions from `vnow` and stamps each one with the capture time of `vnow`
+    // (`tick_ms`, which the server honours). Real time only paces the loop so loopback delivery
+    // keeps up; a stalled thread therefore cannot make the sender's cadence uneven, which would
+    // genuinely produce pulsing speeds and fail the check for a reason that is not the relay.
     const SPEED: f32 = 5.0;
     let start = Instant::now();
+    let mut vnow = start;
     let mut next_send = start;
     let mut seen: Vec<(u64, f32)> = Vec::new();
-    while start.elapsed() < Duration::from_millis(1600) {
-        let now = Instant::now();
-        if now >= next_send {
+    while vnow.saturating_duration_since(start) < Duration::from_millis(1600) {
+        if vnow >= next_send {
             next_send += Duration::from_millis(54);
-            let t = now.saturating_duration_since(start).as_secs_f32();
+            let t = vnow.saturating_duration_since(start).as_secs_f32();
             let st = PlayerState {
                 pos: [SPEED * t, 0.0, 10.0],
                 vel: [SPEED, 0.0, 0.0],
                 heading: -std::f32::consts::FRAC_PI_2,
                 ped_model: 0x1111,
+                tick_ms: alice.local_tick_ms_at(vnow),
                 ..PlayerState::default()
             };
             alice.send_local_state(&st).unwrap();
         }
-        server.step(Instant::now());
+        server.step(vnow);
         for c in [&mut alice, &mut bob] {
             let _ = c.poll();
         }
@@ -8571,6 +8577,7 @@ fn relay_resamples_sender_cadence_onto_server_snapshot_timeline() {
         {
             seen.push((ms, st.pos[0]));
         }
+        vnow += Duration::from_millis(2);
         std::thread::sleep(Duration::from_millis(2));
     }
 
