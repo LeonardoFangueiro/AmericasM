@@ -2739,7 +2739,7 @@ GlobalState.client_gated = (
 }
 
 #[test]
-fn exports_rejects_lua_function_explicitly_and_enforces_recursion_depth() {
+fn exports_carry_functions_reject_coroutines_and_enforce_recursion_depth() {
     let (dir_a, bundle_a) = make_resource(
         "v2_exp_a",
         "exp-a",
@@ -2755,10 +2755,11 @@ end)
         "v2_exp_b",
         "exp-b",
         r#"
-local ok_fn, err_fn = pcall(function()
-    exports["exp-a"]:Accept(function() return 1 end)
+-- Functions cross resources as references (FiveM behaviour) and come back callable.
+local ok_fn, back = pcall(function()
+    return exports["exp-a"]:Accept(function() return 1 end)
 end)
-GlobalState.fn_rejected = (not ok_fn) and (string.find(tostring(err_fn), "cannot pass Lua function", 1, true) ~= nil)
+GlobalState.fn_rejected = ok_fn and type(back) == "function" and back() == 1
 
 local ok_thr, err_thr = pcall(function()
     local co = coroutine.create(function() end)

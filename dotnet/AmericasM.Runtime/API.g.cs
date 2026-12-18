@@ -89,6 +89,14 @@ public static class ServerNatives
     /// <param name="playerId">Connected player ID (`1..=65535`); a numeric string is accepted.</param>
     public static long GetNumPlayerIdentifiers(long playerId) => Natives.Call<long>("GetNumPlayerIdentifiers", playerId)!;
 
+    /// <summary>How many values a resource's manifest has for a metadata key (0 when none).</summary>
+    /// <param name="resource">Resource name.</param>
+    /// <param name="key">Metadata key, such as "dependency".</param>
+    public static long GetNumResourceMetadata(string resource, string key) => Natives.Call<long>("GetNumResourceMetadata", resource, key)!;
+
+    /// <summary>How many resources are loaded on this side, the calling resource included.</summary>
+    public static long GetNumResources() => Natives.Call<long>("GetNumResources")!;
+
     /// <summary>Returns the health of a ped this resource spawned with SpawnServerPed, or nil for any other ped (`ped_damage` capability required on `api_version &gt;= 2`).</summary>
     /// <param name="netId">ServerPed NetEntityId returned by SpawnServerPed.</param>
     public static double? GetPedHealth(long netId) => Natives.Call<double?>("GetPedHealth", netId);
@@ -137,6 +145,10 @@ public static class ServerNatives
     /// <summary>Returns the number of currently connected players in the session.</summary>
     public static long GetPlayersCount() => Natives.Call<long>("GetPlayersCount")!;
 
+    /// <summary>The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.</summary>
+    /// <param name="index">Position from 0 to `GetNumResources() - 1`.</param>
+    public static string? GetResourceByFindIndex(long index) => Natives.Call<string>("GetResourceByFindIndex", index);
+
     /// <summary>Reads a persistent floating-point KVP value owned strictly by the calling resource (returns 0.0 if unset).</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
     public static double GetResourceKvpFloat(string key) => Natives.Call<double>("GetResourceKvpFloat", key)!;
@@ -148,6 +160,12 @@ public static class ServerNatives
     /// <summary>Reads a persistent string KVP value owned strictly by the calling resource, or nil if unset.</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
     public static string? GetResourceKvpString(string key) => Natives.Call<string>("GetResourceKvpString", key);
+
+    /// <summary>Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.</summary>
+    /// <param name="resource">Resource name (a name another resource provides works too).</param>
+    /// <param name="key">Metadata key, such as "version".</param>
+    /// <param name="index">Which value, from 0, for keys with several values (dependency). Default 0.</param>
+    public static string? GetResourceMetadata(string resource, string key, long? index = null) => Natives.Call<string>("GetResourceMetadata", resource, key, index);
 
     /// <summary>Returns "started" when the named resource is loaded on this side, otherwise "missing".</summary>
     /// <param name="resourceName">Resource folder name.</param>
@@ -198,6 +216,11 @@ public static class ServerNatives
     /// <param name="principal">Principal name.</param>
     /// <param name="ace">Ace to check, such as `command.kick`.</param>
     public static bool IsPrincipalAceAllowed(string principal, string ace) => Natives.Call<bool>("IsPrincipalAceAllowed", principal, ace)!;
+
+    /// <summary>Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.</summary>
+    /// <param name="path">Path inside the resource, such as "modules/utils.lua".</param>
+    /// <param name="resource">Must be this resource's name when given.</param>
+    public static object? LoadResourceModule(string path, string? resource = null) => Natives.Call<object>("LoadResourceModule", path, resource);
 
     /// <summary>Runs a list of MySQL-dialect statements as one transaction on the server database: every statement commits or, at the first failure, none does. Used by `MySQL.transaction` in `@americasm-mysql/lib/MySQL.lua`. Needs the `db` capability; counts as one DB call.</summary>
     /// <param name="list">Up to 64 entries, each `{ sql, params }` with params as for `MySqlExecute`.</param>
@@ -396,7 +419,7 @@ public static class ServerNatives
     /// <summary>Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).</summary>
     /// <param name="eventName">Client event identifier.</param>
     /// <param name="target">Target PlayerId (&gt; 0) or -1 to broadcast to all connected clients.</param>
-    /// <param name="rest">Bounded serializable arguments (&lt;= 64 KiB).</param>
+    /// <param name="rest">Serializable arguments (&lt;= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).</param>
     public static void TriggerClientEvent(string eventName, long target, params object?[] rest) => Natives.Call("TriggerClientEvent", [eventName, target, ..rest]);
 
     /// <summary>Triggers a local event across all loaded resources on the current side.</summary>

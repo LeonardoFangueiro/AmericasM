@@ -641,3 +641,102 @@ fn render_home_text_shots() {
         write_rgba_png(&out_dir.join(&name), w, h, &canvas.pixels).expect("write home shot");
     }
 }
+
+#[test]
+#[ignore = "writes 1080p PNG screenshots of the Creator; run with --ignored"]
+fn render_creator_shots() {
+    let out_dir = std::env::var("OVERLAY_SHOTS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("americasm-overlay-shots"));
+    std::fs::create_dir_all(&out_dir).expect("create OVERLAY_SHOTS directory");
+    let hud = InWorldHudSnapshot::default();
+    let mut canvas = OverlayCanvas::new(1920, 1080);
+    let mut ui = StandaloneOverlayUi::new("https://directory.americasm.example/v1/servers");
+    ui.accessibility.reduced_motion = true;
+    ui.enter_world();
+    ui.open_character_creator("Alex Rivera");
+    ui.render(&mut canvas, &hud);
+    write_rgba_png(&out_dir.join("creator_main.png"), 1920, 1080, &canvas.pixels).unwrap();
+    ui.creator_browse_open = true;
+    ui.render(&mut canvas, &hud);
+    write_rgba_png(&out_dir.join("creator_browse.png"), 1920, 1080, &canvas.pixels).unwrap();
+    ui.creator_browse_open = false;
+    for (tab, name) in [
+        (1u8, "creator_hair.png"),
+        (2, "creator_clothes.png"),
+        (3, "creator_body.png"),
+    ] {
+        ui.creator_tab = tab;
+        ui.render(&mut canvas, &hud);
+        write_rgba_png(&out_dir.join(name), 1920, 1080, &canvas.pixels).unwrap();
+    }
+
+    // The piece browser on the Clothes tab: all tops, then jackets, then a search.
+    ui.creator_tab = 2;
+    ui.open_creator_pieces(CreatorField::TopStyle);
+    ui.render(&mut canvas, &hud);
+    ui.render(&mut canvas, &hud);
+    write_rgba_png(&out_dir.join("creator_pieces_tops.png"), 1920, 1080, &canvas.pixels).unwrap();
+    ui.creator_pieces_sub = Some("Jackets & Coats");
+    let pick = ui.creator_piece_list()[3].pos;
+    let _ = ui.wear_creator_piece(pick);
+    ui.render(&mut canvas, &hud);
+    let jackets = out_dir.join("creator_pieces_jackets.png");
+    write_rgba_png(&jackets, 1920, 1080, &canvas.pixels).unwrap();
+    ui.creator_pieces_sub = None;
+    ui.creator_browse_query = "denim".to_owned();
+    ui.render(&mut canvas, &hud);
+    write_rgba_png(&out_dir.join("creator_pieces_search.png"), 1920, 1080, &canvas.pixels).unwrap();
+    ui.creator_tab = 1;
+    ui.creator_browse_query.clear();
+    ui.open_creator_pieces(CreatorField::HairStyle);
+    ui.render(&mut canvas, &hud);
+    write_rgba_png(&out_dir.join("creator_pieces_hair.png"), 1920, 1080, &canvas.pixels).unwrap();
+}
+
+#[test]
+fn clicking_a_creator_value_opens_its_pieces_and_a_row_wears_one() {
+    let hud = InWorldHudSnapshot::default();
+    let mut canvas = OverlayCanvas::new(1920, 1080);
+    let mut ui = StandaloneOverlayUi::new("https://directory.americasm.example/v1/servers");
+    ui.accessibility.reduced_motion = true;
+    ui.enter_world();
+    ui.open_character_creator("Alex Rivera");
+    ui.creator_tab = 2;
+    ui.render(&mut canvas, &hud);
+    let center = |ui: &StandaloneOverlayUi, want: HitAction| {
+        ui.hit_rects
+            .iter()
+            .rev()
+            .find(|(_, a)| *a == want)
+            .map(|(r, _)| (r.x + r.w / 2, r.y + r.h / 2))
+            .unwrap_or_else(|| panic!("{want:?} is on screen"))
+    };
+    let (x, y) = center(&ui, HitAction::CreatorPieces(CreatorField::TopStyle));
+    assert!(ui.on_left_click(x, y, Instant::now()).is_none());
+    assert!(ui.creator_browse_open);
+    assert_eq!(ui.creator_pieces, Some(CreatorField::TopStyle));
+
+    ui.render(&mut canvas, &hud);
+    let pick = ui
+        .hit_rects
+        .iter()
+        .find_map(|(_, a)| match a {
+            HitAction::CreatorPiecesPick(p) if *p > 2 => Some(*p),
+            _ => None,
+        })
+        .expect("a piece row");
+    let (x, y) = center(&ui, HitAction::CreatorPiecesPick(pick));
+    let cmd = ui.on_left_click(x, y, Instant::now());
+    assert!(matches!(cmd, Some(OverlayCommand::PreviewCharacterAppearance(_))));
+    assert_eq!(ui.creator_appearance.top_drawable, pick);
+    assert_ne!(ui.creator_appearance.top_item_hash, 0);
+
+    let (x, y) = center(&ui, HitAction::CreatorPiecesRandom);
+    let _ = ui.on_left_click(x, y, Instant::now());
+    assert_ne!(ui.creator_appearance.top_drawable, 0, "random wears a piece");
+
+    let (x, y) = center(&ui, HitAction::CreatorTab(1));
+    let _ = ui.on_left_click(x, y, Instant::now());
+    assert!(!ui.creator_browse_open && ui.creator_pieces.is_none(), "another tab closes it");
+}

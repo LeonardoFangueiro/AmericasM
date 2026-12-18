@@ -23,6 +23,13 @@ for _, id in ipairs(players) do
     seen[id] = true
 end
 Test.assert(seen[3] and seen[7], "GetPlayers lists connected players")
+Test.assertEq(Test.callServerExport("americasm-compat-fivem", "DoesPlayerExist", 3), true, "DoesPlayerExist: connected")
+Test.assertEq(Test.callServerExport("americasm-compat-fivem", "DoesPlayerExist", 99), false, "DoesPlayerExist: unknown")
+local online = Test.callServerExport("americasm-compat-fivem", "GetPlayerTimeOnline", 3)
+Test.assert(type(online) == "number" and online >= 0, "GetPlayerTimeOnline is seconds")
+local pedPool = Test.callServerExport("americasm-compat-fivem", "GetGamePool", "CPed")
+Test.assert(type(pedPool) == "table" and #pedPool >= 2, "GetGamePool CPed lists player peds")
+Test.assertEq(#Test.callServerExport("americasm-compat-fivem", "GetGamePool", "CPickup"), 0, "GetGamePool unknown pool is empty")
 
 -- Looks: with no character creator running, players may change their look from client
 -- scripts; a request with junk fields is cleaned and does not error.

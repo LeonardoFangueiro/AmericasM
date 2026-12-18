@@ -1263,6 +1263,43 @@ fn requires_csp_text_audit(rel_path: &str) -> bool {
         || lower.ends_with(".css")
 }
 
+/// Adds `crossorigin="anonymous"` to every `<script ... src=...>` tag that has no `crossorigin`.
+///
+/// Resource frames are sandboxed (opaque origin), so every script file is cross-origin to its
+/// page and Chromium hides its errors as a bare "Script error." unless it was fetched in CORS
+/// mode. Virtual-host assets answer with `Access-Control-Allow-Origin: *`, so a CORS-mode load
+/// still succeeds and `error` events then carry the real message, file, line and stack.
+pub fn add_script_crossorigin(html: &str) -> std::borrow::Cow<'_, str> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(rel) = lower[at..].find("<script") {
+        let start = at + rel;
+        let name_end = start + "<script".len();
+        at = name_end;
+        // `<scripts>` or `<script-x>` is another tag.
+        if !lower[name_end..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/') {
+            continue;
+        }
+        let Some(close) = lower[name_end..].find('>') else { break };
+        let tag_end = name_end + close;
+        let attrs = &lower[name_end..tag_end];
+        let has_src = attrs.split(|c: char| c.is_ascii_whitespace()).any(|a| a.starts_with("src="));
+        if has_src && !attrs.contains("crossorigin") {
+            out.push_str(&html[copied..name_end]);
+            out.push_str(" crossorigin=\"anonymous\"");
+            copied = name_end;
+        }
+        at = tag_end;
+    }
+    if copied == 0 {
+        return std::borrow::Cow::Borrowed(html);
+    }
+    out.push_str(&html[copied..]);
+    std::borrow::Cow::Owned(out)
+}
+
 fn resolve_indexed_file(
     url: &str,
     resource: &str,
@@ -1290,7 +1327,16 @@ fn resolve_indexed_file(
         audit_nui_asset_csp_for(Some(resource), &rel_path, text)?;
     }
 
-    let is_svg = rel_path.to_ascii_lowercase().ends_with(".svg");
+    let lower_path = rel_path.to_ascii_lowercase();
+    let is_svg = lower_path.ends_with(".svg");
+    let body = if lower_path.ends_with(".html") || lower_path.ends_with(".htm") {
+        match add_script_crossorigin(std::str::from_utf8(&body).unwrap_or_default()) {
+            std::borrow::Cow::Owned(rewritten) => rewritten.into_bytes(),
+            std::borrow::Cow::Borrowed(_) => body,
+        }
+    } else {
+        body
+    };
     Ok(VirtualAssetResponse {
         content_type: mime_type_for_path(&rel_path),
         csp_header: if is_svg {

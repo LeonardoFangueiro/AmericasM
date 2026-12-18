@@ -1,5 +1,7 @@
--- Emote wheel: F5 (rebindable) or /emotes toggles a radial menu; a click plays the emote through
--- PlayEmote, which syncs it to nearby players. Esc or a click outside closes it.
+-- Emote wheel: F5 (rebindable) toggles a radial menu with the player's favourite emotes; a click
+-- plays the emote through PlayEmote, which syncs it to nearby players. Esc or a click outside
+-- closes it. /emotes opens the full list (categories, search, favourites). /e <name> is the chat
+-- resource's command.
 -- Active emotes automatically cancel on movement, vehicle entry, combat/damage/ragdoll, or stop.
 
 local wheelOpen = false
@@ -9,6 +11,81 @@ local activeStartPos = nil
 local activeStartHealth = nil
 local watcherRunning = false
 local MOVE_CANCEL_DIST_SQ = 0.35 * 0.35
+local FAVOURITES_KVP = "emotes:favourites"
+local favourites = nil -- emote ids on the wheel, in order
+
+local function maxFavourites()
+    return math.max(1, math.min(8, tonumber(EmotesConfig.maxFavourites) or 8))
+end
+
+local function loadFavourites()
+    local list, seen = {}, {}
+    local text = nil
+    if type(GetResourceKvpString) == "function" then
+        local ok, v = pcall(GetResourceKvpString, FAVOURITES_KVP)
+        if ok then
+            text = v
+        end
+    end
+    if type(text) == "string" then
+        for id in string.gmatch(text, "[^,]+") do
+            if FindEmote(id) ~= nil and not seen[id] and #list < maxFavourites() then
+                list[#list + 1] = id
+                seen[id] = true
+            end
+        end
+    else
+        for i = 1, math.min(maxFavourites(), #EmotesConfig.emotes) do
+            list[i] = EmotesConfig.emotes[i].id
+        end
+    end
+    return list
+end
+
+local function getFavourites()
+    if favourites == nil then
+        favourites = loadFavourites()
+    end
+    return favourites
+end
+
+local function isFavourite(id)
+    for _, f in ipairs(getFavourites()) do
+        if f == id then
+            return true
+        end
+    end
+    return false
+end
+
+-- Adds or removes a wheel favourite. Returns true when the wheel changed.
+local function setFavourite(id, on)
+    local list = getFavourites()
+    if FindEmote(id) == nil then
+        return false
+    end
+    if on then
+        if isFavourite(id) or #list >= maxFavourites() then
+            return false
+        end
+        list[#list + 1] = id
+    else
+        local found = false
+        for i = #list, 1, -1 do
+            if list[i] == id then
+                table.remove(list, i)
+                found = true
+            end
+        end
+        if not found then
+            return false
+        end
+    end
+    if type(SetResourceKvp) == "function" then
+        pcall(SetResourceKvp, FAVOURITES_KVP, table.concat(list, ","))
+    end
+    return true
+end
 
 local function otherNuiOwnsFocus()
     if focusOwned then
@@ -38,9 +115,11 @@ local function setWheel(open, forceFocusRelease)
     if type(SendNUIMessage) == "function" then
         local entries = {}
         if wheelOpen then
-            for i = 1, #EmotesConfig.emotes do
-                local e = EmotesConfig.emotes[i]
-                entries[i] = { id = e.id, label = e.label }
+            for _, id in ipairs(getFavourites()) do
+                local e = FindEmote(id)
+                if e ~= nil then
+                    entries[#entries + 1] = { id = e.id, label = e.label }
+                end
             end
         end
         pcall(SendNUIMessage, { action = wheelOpen and "open" or "close", emotes = entries })
@@ -200,9 +279,120 @@ local function playById(id)
     return true
 end
 
+local function notify(msg, kind)
+    if type(lib) == "table" and type(lib.notify) == "function" then
+        lib.notify({ title = "Emotes", description = msg, type = kind or "info" })
+    else
+        print("[emotes] " .. msg)
+    end
+end
+
+local openEmoteList -- forward
+
+local function openEmoteActions(e, back)
+    lib.registerContext({
+        id = "americasm_emote_actions",
+        title = e.label,
+        menu = back,
+        options = {
+            {
+                title = "Play",
+                description = "/e " .. e.id,
+                onSelect = function()
+                    if not playById(e.id) then
+                        notify("You can't play an emote right now.", "error")
+                    end
+                end,
+            },
+            isFavourite(e.id) and {
+                title = "Remove from the wheel",
+                onSelect = function()
+                    setFavourite(e.id, false)
+                    notify(e.label .. " removed from the wheel.")
+                end,
+            } or {
+                title = "Add to the wheel",
+                description = string.format("%d of %d places used", #getFavourites(), maxFavourites()),
+                disabled = #getFavourites() >= maxFavourites(),
+                onSelect = function()
+                    setFavourite(e.id, true)
+                    notify(e.label .. " added to the wheel (" .. EmotesConfig.key .. ").")
+                end,
+            },
+        },
+    })
+    lib.showContext("americasm_emote_actions")
+end
+
+openEmoteList = function(id, title, list, back)
+    local options = {}
+    for _, e in ipairs(list) do
+        options[#options + 1] = {
+            title = e.label .. (isFavourite(e.id) and "  ★" or ""),
+            description = "/e " .. e.id,
+            onSelect = function()
+                openEmoteActions(e, id)
+            end,
+        }
+    end
+    if #options == 0 then
+        options[1] = { title = "No emotes found", disabled = true }
+    end
+    lib.registerContext({ id = id, title = title, menu = back, options = options })
+    lib.showContext(id)
+end
+
+local function openEmoteMenu()
+    if type(lib) ~= "table" or type(lib.registerContext) ~= "function" then
+        setWheel(not wheelOpen)
+        return
+    end
+    local options = {
+        {
+            title = "Search",
+            description = "Find an emote by name",
+            onSelect = function()
+                local input = type(lib.inputDialog) == "function" and lib.inputDialog("Search emotes", { "Name" }) or nil
+                local text = type(input) == "table" and input[1] or nil
+                if type(text) == "string" and text ~= "" then
+                    openEmoteList("americasm_emote_search", "Search: " .. text, MatchEmotes(text), "americasm_emote_menu")
+                end
+            end,
+        },
+        {
+            title = "Stop emote",
+            onSelect = function()
+                stopActiveEmote()
+            end,
+        },
+    }
+    for _, cat in ipairs(EmotesConfig.categories or {}) do
+        local list = {}
+        for _, e in ipairs(EmotesConfig.emotes) do
+            if e.category == cat.id then
+                list[#list + 1] = e
+            end
+        end
+        if #list > 0 then
+            options[#options + 1] = {
+                title = cat.label,
+                description = string.format("%d emotes", #list),
+                arrow = true,
+                onSelect = function()
+                    openEmoteList("americasm_emote_cat", cat.label, list, "americasm_emote_menu")
+                end,
+            }
+        end
+    end
+    lib.registerContext({ id = "americasm_emote_menu", title = "Emotes", options = options })
+    lib.showContext("americasm_emote_menu")
+end
+
 RegisterCommand("emotes", function()
-    setWheel(not wheelOpen)
+    openEmoteMenu()
 end)
+
+
 
 -- Press opens or closes; release does nothing (a toggle, so the mouse is free to pick).
 RegisterCommand("+emotewheel", function()
@@ -295,6 +485,23 @@ end)
 
 exports("GetEmotes", function()
     return EmotesConfig.emotes
+end)
+
+exports("GetFavourites", function()
+    local copy = {}
+    for i, id in ipairs(getFavourites()) do
+        copy[i] = id
+    end
+    return copy
+end)
+
+exports("SetFavourite", function(id, on)
+    return setFavourite(id, on == true)
+end)
+
+exports("SearchEmote", function(query)
+    local e = SearchEmote(query)
+    return e and e.id or nil
 end)
 
 exports("PlayEmoteById", function(id)

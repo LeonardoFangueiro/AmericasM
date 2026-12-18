@@ -56,6 +56,14 @@ const DEPENDENCY_ALIASES: &[(&str, &str, &[(&str, &str)])] = &[
         &[("shared/locale.lua", "shared/locale.lua")],
     ),
     (
+        "qbx_core",
+        FRAMEWORK_BRIDGE_RESOURCE,
+        &[
+            ("modules/lib.lua", "shared/framework.lua"),
+            ("modules/playerdata.lua", "shared/framework.lua"),
+        ],
+    ),
+    (
         "oxmysql",
         MYSQL_BRIDGE_RESOURCE,
         &[("lib/MySQL.lua", "lib/MySQL.lua")],
@@ -66,6 +74,18 @@ const DEPENDENCY_ALIASES: &[(&str, &str, &[(&str, &str)])] = &[
         &[("lib/MySQL.lua", "lib/MySQL.lua")],
     ),
     ("ghmattimysql", MYSQL_BRIDGE_RESOURCE, &[]),
+    ("ox_inventory", "americasm-oxinventory", &[]),
+    (
+        "PolyZone",
+        "americasm-polyzone",
+        &[
+            ("client.lua", "client.lua"),
+            ("BoxZone.lua", "BoxZone.lua"),
+            ("CircleZone.lua", "CircleZone.lua"),
+            ("EntityZone.lua", "EntityZone.lua"),
+            ("ComboZone.lua", "ComboZone.lua"),
+        ],
+    ),
 ];
 
 /// FiveM resources with no drop-in replacement, and what to use instead.
@@ -935,6 +955,7 @@ fn scripts_reference_framework(
         &[
             "es_extended",
             "qb-core",
+            "qbx_core",
             "esx:getSharedObject",
             "QBCore:GetObject",
             "GetCoreObject",
@@ -1087,6 +1108,23 @@ pub fn convert_fxmanifest(
             ));
             manifest.scripts.shared.push(p);
         }
+    }
+
+    // C# (`*.net.dll`): server assemblies run on .NET with the CitizenFX.Core API; there is no
+    // client C# runtime, so client and shared assemblies are left out.
+    let is_dll = |p: &String| p.to_ascii_lowercase().ends_with(".dll");
+    for list in [&mut manifest.scripts.client, &mut manifest.scripts.shared] {
+        for p in list.iter().filter(|p| is_dll(p)) {
+            notes.push(format!(
+                "'{p}' is a C# client script: AmericasM runs C# on the server only, so it was left out (see docs/CSHARP.md)"
+            ));
+        }
+        list.retain(|p| !is_dll(p));
+    }
+    if manifest.scripts.server.iter().any(is_dll) {
+        notes.push(format!(
+            "C# server scripts run with the CitizenFX.Core API once the server owner allows '{resource_name}' for C# (see docs/CSHARP.md)"
+        ));
     }
 
     // Runtime: Lua by default, JS when every script is JavaScript.

@@ -14,8 +14,16 @@ AmericasM implements the public FiveM resource API independently. Some functions
 |---|---|---|
 | `fxmanifest.lua` / `__resource.lua` | Works | Read statically (never executed) and converted to `resource.toml` on server start. See [Manifests](#manifests). |
 | Hash literals (`` `adder` ``) | Works | Compile-time hashes are turned into the same integer `GetHashKey` returns before a script is compiled. Backticks inside strings and comments are left as text. |
-| `exports` | Works | `exports["res"]:fn(...)`, `exports.res.fn(...)`, `exports("name", fn)`. Plain values cross resources (no functions or userdata). |
+| Popular resources | Partial | 55% of the natives 41 popular FiveM repositories call are mapped, 74% with raw game natives. See [Popular resources](#popular-resources). |
+| `exports` | Works | `exports["res"]:fn(...)`, `exports.res.fn(...)`, `exports("name", fn)`. Values and Lua functions cross resources, also inside tables, as in FiveM (see [Functions across resources](#functions-across-resources)). Userdata and coroutines don't. |
 | Events | Works | `RegisterNetEvent`, `AddEventHandler`, `TriggerEvent`, `TriggerServerEvent`, `TriggerClientEvent` (`-1` broadcasts), `CancelEvent`, `WasEventCanceled`. Latent variants send at once. |
+| ox_lib | Partial | `@ox_lib/init.lua` maps to `americasm-lib`: callbacks, `cache` and `lib.onCache`, zones, points, timers, keybinds, notify, text UI, context and radial menus, `lib.registerMenu`/`showMenu`, progress bar, skill check, input and alert dialogs, `lib.addCommand`, `lib.array`, `lib.class`, `lib.string`, `lib.grid`, `lib.cron`, `lib.waitFor`, `lib.require`/`require` and `lib.load` for the resource's own files, `lib.request*`, `lib.getClosest*`/`getNearby*`, `lib.getRelativeCoords`, `lib.playAnim`, `lib.disableControls`, `lib.triggerClientEvent`, `lib.logger` (server log), `lib.checkDependency`, `lib.get/setVehicleProperties` (the fields whose natives exist). `lib.raycast` needs a game raycast native (not mapped yet). `lib.versionCheck` does nothing. Files of other resources can't be required. |
+| ox_target / qb-target | Partial | Start `americasm-target`: it answers `exports.ox_target`, `exports['qb-target']` and `exports.qtarget` (a real resource of that name wins). Sphere, box and polygon zones, local and network entities, models, global ped/vehicle/object/player options, `canInteract`, `onSelect`, `action`, `event`, `serverEvent`, `command`, `export`, `groups`/`job`/`gang` and `items` through the framework bridge. Left Alt opens the menu, E picks the first option. Entities are picked by distance (the nearest one with options within 6 m), not by aiming; bones are not told apart; icons are not shown. |
+| PolyZone | Partial | Start `americasm-polyzone`: it answers `PolyZone`, so `@PolyZone/client.lua`, `BoxZone.lua`, `CircleZone.lua`, `EntityZone.lua` and `ComboZone.lua` imports load it. `PolyZone:Create`, `BoxZone:Create`, `CircleZone:Create`, `EntityZone:Create`, `ComboZone:Create`, `isPointInside`, `onPlayerInOut`, `onPointInOut`, `destroy`, `minZ`/`maxZ`, heading and scale. Debug drawing (`debugPoly`, `debugGrid`) is ignored. |
+| ox_inventory | Partial | Start `americasm-oxinventory`: it answers `exports.ox_inventory` on both sides over `americasm-inventory`. A number is a player, a string (or `{ id, owner }`) is a stash kept in resource KVP. `Items`, `AddItem` (returns `success, response`), `RemoveItem`, `GetItemCount`, `GetItem`, `Search` (`count`/`slots`), `CanCarryItem`, `CanCarryWeight`, `GetInventory`, `GetInventoryItems`, slot lookups, `RegisterStash` (with `owner` and `groups`), `ClearInventory`, `registerHook('usingItem')`, `forceOpenInventory`; client `Search`, `GetItemCount`, `GetPlayerItems`, weights, `openInventory` (player menu or stash menu), `useItem`. Put your items in `americasm-oxinventory/data/items.lua` (ox format; `server.export` and `client.event`/`client.export` run on use, `consume` is honoured). Item metadata, durability, ox shops, weapons and the ox UI are not covered. |
+| C# server resources | Partial | FiveM's server C# API (`CitizenFX.Core`: `BaseScript`, event handler attributes, `[FromSource] Player`, `Players`, exports, the common `API.*` server natives) runs over the .NET 8 server runtime when the server owner allows the resource; see [CSHARP.md](CSHARP.md#fivem-c-server-resources). Client C# (for example vMenu's menus) does not run. |
+| vMenu-style menu | Built in | `americasm-playermenu` gives the common vMenu actions (player list, go to, bring, message, kick, spawn vehicle, time, weather, heal, teleport) as a Lua menu on `M` or `/menu`. Each action is gated by the ACE `menu.<action>`, `menu.<section>` or `menu.all`; the player list and vehicle spawn are open to everyone by default (`shared/config.lua`). |
+| Script cameras | Untested | `CreateCam`, `CreateCamWithParams`, `SetCamCoord`, `SetCamRot`, `PointCamAtCoord`, `SetCamFov`, `SetCamActive`, `RenderScriptCams` and `DestroyCam` call the game's own script camera natives; each camera belongs to the resource that made it. Not checked in game yet: rotation units and field of view may differ from FiveM. |
 | Callbacks | Works | `lib.callback` (ox_lib style) via `americasm-lib`, or native `RegisterServerCallback` / `TriggerServerCallback`. |
 | State bags | Works | `GlobalState`, `Player(src).state`, `Entity(netId).state`, `LocalPlayer.state`, `AddStateBagChangeHandler`. |
 | Routing buckets | Partial | `SetPlayerRoutingBucket`, `GetPlayerRoutingBucket` and `SetEntityRoutingBucket` work. `SetRoutingBucketPopulationEnabled` and `SetRoutingBucketEntityLockdownMode` are stubs and have no effect. Set population server-wide in `server.toml` under `[world]`. |
@@ -28,8 +36,114 @@ AmericasM implements the public FiveM resource API independently. Some functions
 | Natives used by scripts | Partial | The common player, entity, vehicle, blip, timer, KVP and hash natives exist, plus `SetPlayerModel`, `SetPedComponentVariation`, `SetPedHeadOverlay`, `SetPedHairColor`, `DrawMarker` and the blip setters (sprite, colour, scale, name, entity and radius blips). Player peds also answer `GetEntitySpeed`, `GetEntityVelocity` (measured from positions over the last second), `GetEntityForwardVector`, `GetOffsetFromEntityInWorldCoords`, `GetEntityRotation`, `IsPedOnFoot`, and the network ID natives (a player's ped is its own network ID). The weapon natives `GetSelectedPedWeapon`, `GetCurrentPedWeapon`, `IsPedArmed`, `HasPedGotWeapon` and `SetCurrentPedWeapon` work on the local player: the game's weapons are not GTA V's, so a `WEAPON_*` name matches an owned weapon of the same kind (`WEAPON_PISTOL` is any pistol), and the hash a script reads back is the game's own. Setting another entity's position, health or weapons from a client script is not available. See [Player looks](#player-looks), [Blips](#blips), [Vehicles in client scripts](#vehicles-in-client-scripts) and [Markers](#markers) for what they map to. |
 | OneSync-style entities | Works | Server-created vehicles, peds and objects, network IDs, entity state bags, orphan mode, routing per entity, `NetworkGetEntityOwner`. |
 | ESX / QBCore | Partial | Opt-in bridge for the core player API (money, job, items, metadata, notify). Add-ons that keep their own data in MySQL run through `americasm-mysql`. |
+| Qbox (qbx_core) | Partial | The framework bridge also answers `exports.qbx_core` on both sides: `GetPlayer` (by id or citizenid), `GetPlayerByCitizenId`, `GetSource`, `GetPlayers`, `GetPlayersData`, `Notify`, money (`GetMoney`, `AddMoney`, `RemoveMoney`, `SetMoney`), metadata, groups (`HasGroup`, `HasPrimaryGroup`, `GetGroups`, `AddPlayerToJob`, `RemovePlayerFromJob`, `SetPlayerPrimaryJob`, `SetJobDuty`, `GetDutyCountJob`), usable items, and client `GetPlayerData`. `@qbx_core/modules/lib.lua` gives the `qbx` helpers and `@qbx_core/modules/playerdata.lua` keeps `QBX.PlayerData`. A player has one job and no gang; offline players, multicharacter (`Login`/`Logout`) and bans are not covered. |
 | Custom content (`stream/`) | Partial | `stream/` folders are sent to players and registered with the game. RAGE9 formats load; GTA V formats (`.yft`, `.ydr`, `.ytd`, ...) need converting first. `vehicles.meta` names are read; handling, carcols, carvariations and weapons files are parsed and checked, but not applied to the game yet. |
 | MySQL (`oxmysql`, `mysql-async`, `ghmattimysql`) | Partial | `americasm-mysql` runs their APIs and MySQL-dialect SQL on the built-in database, and imports the `.sql` files resources ship. No stored procedures, triggers or views. See [MySQL](#mysql). |
+
+---
+
+## FiveM parity score
+
+The numbers below are measured by a test in CI (`tools/americasm-cli/tests/parity_tests.rs`) and can only go up.
+
+<!-- parity:start (generated by the parity test, do not edit) -->
+| Measure | Now | Floor (a test fails below it) |
+|---|---|---|
+| FiveM's own API names present | 216 of 858 (25.1%) | 216 names that must stay |
+| &nbsp;&nbsp;client | 71 of 554 | |
+| &nbsp;&nbsp;server | 101 of 207 | |
+| &nbsp;&nbsp;shared | 44 of 97 | |
+| Game natives called by 41 popular resources, mapped | 56.9% | 56.5% |
+
+Names come from FiveM's public declaration folder at `7ed0acb0`; 31 names tagged for other games and 0 marked "no such system in this game" are left out. "Present" means the name exists in this repository's runtime, resources or SDK; a few are documented stubs.
+<!-- parity:end -->
+
+## Popular resources
+
+How many of the natives and globals popular FiveM resources call exist here, measured with `americasm-cli import-fivem <folder> --dry-run --report` (add `--json` for every name). **Mapped** means a global with FiveM behaviour exists on each side the name is called from. **Raw** means the client has a game native of that FiveM name, called by hash; it runs, but its behaviour is not checked against FiveM. **Missing** means nothing of that name exists. A resource can still need features that aren't natives (for example functions passed between resources), so a high score is a good sign, not a promise.
+
+The corpus is pinned to the commits below and kept in `tools/americasm-cli/tests/fixtures/fivem-corpus.json` (names only, no code). A test fails if the mapped share goes down. Refresh it with `tools/compat-corpus.sh`.
+
+Whole corpus (2026-12-17): **56.4% mapped** (1,704 of 3,020 called names), 75.5% with raw natives, 739 missing. The table below is the first run (55.3%); `tools/compat-corpus.sh` refreshes it.
+
+| Repository | Resource | Mapped | Mapped + raw | Missing names |
+|---|---|---|---|---|
+| AvarianKnight/pma-voice | pma-voice | 88% | 91% | 6 |
+| CommunityOx/ox_lib | ox_lib | 35% | 53% | 75 |
+| InZidiuZ/LegacyFuel | LegacyFuel | 74% | 81% | 12 |
+| Project-Sloth/ps-dispatch | ps-dispatch | 70% | 80% | 12 |
+| Qbox-project/qbx_ambulancejob | qbx_ambulancejob | 66% | 90% | 6 |
+| Qbox-project/qbx_core | qbx_core | 44% | 56% | 67 |
+| Qbox-project/qbx_garages | qbx_garages | 88% | 94% | 2 |
+| Qbox-project/qbx_hud | qbx_hud | 56% | 70% | 17 |
+| Qbox-project/qbx_police | qbx_police | 48% | 76% | 35 |
+| Qbox-project/qbx_smallresources | qbx_smallresources | 38% | 63% | 49 |
+| Qbox-project/qbx_spawn | qbx_spawn | 36% | 55% | 16 |
+| Qbox-project/qbx_vehiclekeys | qbx_vehiclekeys | 53% | 79% | 14 |
+| Qbox-project/qbx_vehicleshop | qbx_vehicleshop | 82% | 94% | 2 |
+| esx-framework/esx_core | cron | 100% | 100% | 0 |
+| esx-framework/esx_core | es_extended | 54% | 73% | 53 |
+| esx-framework/esx_core | esx_chat_theme | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_context | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_identity | 77% | 88% | 1 |
+| esx-framework/esx_core | esx_inventory | 95% | 95% | 1 |
+| esx-framework/esx_core | esx_lib | 76% | 76% | 6 |
+| esx-framework/esx_core | esx_loadingscreen | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_menu_default | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_multicharacter | 60% | 84% | 7 |
+| esx-framework/esx_core | esx_notify | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_progressbar | 75% | 87% | 1 |
+| esx-framework/esx_core | esx_skin | 57% | 90% | 2 |
+| esx-framework/esx_core | esx_textui | 100% | 100% | 0 |
+| esx-framework/esx_core | esx_whitelist | 100% | 100% | 0 |
+| esx-framework/esx_core | skinchanger | 51% | 51% | 13 |
+| iLLeniumStudios/illenium-appearance | illenium-appearance | 42% | 66% | 40 |
+| mkafrin/PolyZone | PolyZone | 74% | 82% | 7 |
+| overextended/ox_doorlock | ox_doorlock | 59% | 72% | 15 |
+| overextended/ox_fuel | ox_fuel | 76% | 84% | 4 |
+| overextended/ox_inventory | ox_inventory | 100% | 100% | 0 |
+| overextended/ox_target | ox_target | 85% | 90% | 2 |
+| pedr0fontoura/fivem-appearance | fivem-appearance | 100% | 100% | 0 |
+| qbcore-framework/qb-ambulancejob | qb-ambulancejob | 57% | 85% | 18 |
+| qbcore-framework/qb-banking | qb-banking | 95% | 95% | 1 |
+| qbcore-framework/qb-clothing | qb-clothing | 58% | 75% | 18 |
+| qbcore-framework/qb-core | qb-core | 41% | 60% | 84 |
+| qbcore-framework/qb-garages | qb-garages | 71% | 95% | 2 |
+| qbcore-framework/qb-hud | qb-hud | 53% | 68% | 21 |
+| qbcore-framework/qb-input | qb-input | 100% | 100% | 0 |
+| qbcore-framework/qb-inventory | qb-inventory | 70% | 89% | 6 |
+| qbcore-framework/qb-menu | qb-menu | 88% | 88% | 1 |
+| qbcore-framework/qb-multicharacter | qb-multicharacter | 53% | 86% | 6 |
+| qbcore-framework/qb-policejob | qb-policejob | 47% | 75% | 43 |
+| qbcore-framework/qb-smallresources | qb-smallresources | 33% | 61% | 84 |
+| qbcore-framework/qb-spawn | qb-spawn | 52% | 95% | 1 |
+| qbcore-framework/qb-target | qb-target | 51% | 79% | 9 |
+| qbcore-framework/qb-vehiclekeys | qb-vehiclekeys | 69% | 86% | 12 |
+| qbcore-framework/qb-vehicleshop | qb-vehicleshop | 78% | 96% | 2 |
+
+---
+
+## Functions across resources
+
+A Lua function can be passed to another resource through an export (as an argument or a result) or a local `TriggerEvent`, also inside a table. An export returns every value to a Lua caller (`local ok, res = exports.ox_inventory:AddItem(...)`), as in FiveM. This is what ox_target and qb-target options (`onSelect`, `canInteract`), ox_inventory hooks and menu actions need.
+
+```lua
+-- resource "my-shop": the option functions stay in my-shop
+exports.ox_target:addBoxZone({
+    coords = vector3(25.7, -1347.3, 29.5), size = vector3(1, 1, 1),
+    options = {{
+        label = "Open shop",
+        canInteract = function(entity, distance) return distance < 2.0 end,
+        onSelect = function(data) OpenShop() end,
+    }},
+})
+```
+
+- The function always runs in the resource that made it, with that resource's globals; the receiver gets a callable stand-in. Several return values come back, and functions returned or passed in turn work too.
+- A function can call back into a resource that is still running (resource A calls B, B calls A's function).
+- When the owning resource stops, calling the function fails with `resource <name> stopped`. Errors name the resource: `function of resource 'my-shop' failed: ...`.
+- Functions never go over the network: `TriggerServerEvent`, `TriggerClientEvent`, state bags and callbacks still refuse them, as in FiveM.
+- Lua and Node.js share this: a Node resource (listed in `allow_node_resources`) can pass a JavaScript function to a Lua export or event and call a Lua function it is given, as in FiveM. The sandboxed JavaScript subset (`runtime = "js"`) still receives the reference as a table `{ __cfx_functionReference = "..." }` and can't call it.
 
 ---
 
@@ -38,7 +152,7 @@ AmericasM implements the public FiveM resource API independently. Some functions
 Drop a FiveM-style resource folder into `resources/`. On start the server reads `fxmanifest.lua` (or `__resource.lua`) without running it and writes `resource.toml` next to it. Hand-written `resource.toml` files are never touched.
 
 - Script lists, globs (`client/*.lua`, `**`), `shared_script '@ox_lib/init.lua'`, `dependencies`, `exports`, `server_exports`, `ui_page`, `files`, `loadscreen` and `lua54` are understood.
-- `ox_lib` maps to `americasm-lib`, `es_extended` and `qb-core` map to the framework bridge.
+- `ox_lib` maps to `americasm-lib`, `es_extended`, `qb-core` and `qbx_core` map to the framework bridge.
 - Anything the converter cannot carry over is listed as a note with its line number, so you know what to change by hand.
 
 To review the conversion or commit it to version control, run the converter yourself.

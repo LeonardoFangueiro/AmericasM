@@ -15,6 +15,7 @@ pub mod db;
 pub mod docs;
 pub mod draw;
 pub mod error_hint;
+pub mod event_fragments;
 pub mod host;
 pub mod instance_world_api;
 pub mod kvp;

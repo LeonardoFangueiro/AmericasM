@@ -150,7 +150,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             ApiParamDoc {
                 name: "...",
                 lua_type: "any",
-                description: "Bounded serializable arguments (<= 64 KiB).",
+                description: "Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server.",
             },
         ],
         returns: "nil",
@@ -175,7 +175,7 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
             ApiParamDoc {
                 name: "...",
                 lua_type: "any",
-                description: "Bounded serializable arguments (<= 64 KiB).",
+                description: "Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).",
             },
         ],
         returns: "nil",
@@ -421,6 +421,93 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         }],
         returns: "string",
         example: "if GetResourceState('americasm-inventory') == 'started' then ... end",
+    },
+    ApiDocEntry {
+        name: "LoadResourceModule",
+        category: "Resources",
+        side: "shared",
+        summary: "Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.",
+        params: &[
+            ApiParamDoc {
+                name: "path",
+                lua_type: "string",
+                description: "Path inside the resource, such as \"modules/utils.lua\".",
+            },
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string?",
+                description: "Must be this resource's name when given.",
+            },
+        ],
+        returns: "any",
+        example: "local utils = LoadResourceModule('modules/utils.lua')",
+    },
+    ApiDocEntry {
+        name: "GetResourceMetadata",
+        category: "Resources",
+        side: "shared",
+        summary: "Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Resource name (a name another resource provides works too).",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "Metadata key, such as \"version\".",
+            },
+            ApiParamDoc {
+                name: "index",
+                lua_type: "integer?",
+                description: "Which value, from 0, for keys with several values (dependency). Default 0.",
+            },
+        ],
+        returns: "string?",
+        example: "local version = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)",
+    },
+    ApiDocEntry {
+        name: "GetNumResourceMetadata",
+        category: "Resources",
+        side: "shared",
+        summary: "How many values a resource's manifest has for a metadata key (0 when none).",
+        params: &[
+            ApiParamDoc {
+                name: "resource",
+                lua_type: "string",
+                description: "Resource name.",
+            },
+            ApiParamDoc {
+                name: "key",
+                lua_type: "string",
+                description: "Metadata key, such as \"dependency\".",
+            },
+        ],
+        returns: "integer",
+        example: "for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end",
+    },
+    ApiDocEntry {
+        name: "GetNumResources",
+        category: "Resources",
+        side: "shared",
+        summary: "How many resources are loaded on this side, the calling resource included.",
+        params: &[],
+        returns: "integer",
+        example: "for i = 0, GetNumResources() - 1 do print(GetResourceByFindIndex(i)) end",
+    },
+    ApiDocEntry {
+        name: "GetResourceByFindIndex",
+        category: "Resources",
+        side: "shared",
+        summary: "The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.",
+        params: &[ApiParamDoc {
+            name: "index",
+            lua_type: "integer",
+            description: "Position from 0 to `GetNumResources() - 1`.",
+        }],
+        returns: "string|nil",
+        example: "print(GetResourceByFindIndex(0))",
     },
     ApiDocEntry {
         name: "GetPlayerIdentifier",

@@ -45,7 +45,9 @@ jobs:
       - name: Build the C# runtime and its test fixture
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy & Test full workspace
         env:
           AMERICASM_CS_TESTS: "1"
@@ -89,6 +91,7 @@ jobs:
           # The C# runtime: americasm-server looks for it in dotnet\ beside itself.
           New-Item -ItemType Directory -Force -Path "$dist\dotnet" | Out-Null
           Copy-Item "target\dotnet\AmericasM.Runtime.*" "$dist\dotnet\"
+          Copy-Item "target\dotnet\CitizenFX.Core.Server.*" "$dist\dotnet\"
           # Release signing with the repository secret AMERICASM_RELEASE_SIGNING_KEY_B64 (base64
           # of the americasm-sign key file). A tag build is a release: it must be signed, so it
           # fails without the secret. A manual run without it builds unsigned files only.
@@ -258,7 +261,9 @@ jobs:
         if: matrix.cross == false
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy & Test native targets
         if: matrix.cross == false
         env:
@@ -301,8 +306,35 @@ jobs:
           cp server.example.toml server.example.cfg "$DIST/"
           cp -r resources "$DIST/resources"
           dotnet build dotnet/AmericasM.Runtime -c Release -o "$DIST/dotnet"
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o "$DIST/dotnet"
           tar -czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}.tar.gz
+
+  devkit:
+    # Script developer kits as release assets: the @americasm/types npm package and the VS Code
+    # extension, both stamped with the release version. Publishing them to npm and the
+    # Marketplace is a separate, manual step.
+    name: Release developer kits (types, VS Code extension)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Pack @americasm/types and the VS Code extension
+        run: |
+          VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1 | tr -d '\r')"
+          mkdir -p dist/devkit
+          (cd sdk && npm version "$VER" --no-git-tag-version --allow-same-version && npm pack --pack-destination ../dist/devkit)
+          cd editors/vscode-americasm
+          npm version "$VER" --no-git-tag-version --allow-same-version
+          node scripts/bundle-sdk.js
+          npx --yes @vscode/vsce@3 package --out "../../dist/devkit/vscode-americasm-$VER.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-devkit
+          path: dist/devkit/*
+          if-no-files-found: error

@@ -3,8 +3,10 @@ api_version = 2
 name = "americasm-compat-framework"
 version = "1.0.0"
 author = "AmericasM Core"
-description = "Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Converted resources that depend on es_extended or qb-core import it automatically."
+description = "Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Also answers exports.qbx_core (Qbox) with the qbx helpers. Converted resources that depend on es_extended, qb-core or qbx_core import it automatically."
 dependencies = []
+# Lets `GetResourceState("qbx_core")` checks pass; the `exports.qbx_core` API itself lives in shared/framework.lua.
+provides = ["qbx_core"]
 
 [scripts]
 shared = ["shared/framework.lua", "shared/locale.lua"]

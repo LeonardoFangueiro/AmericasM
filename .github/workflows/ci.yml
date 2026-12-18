@@ -102,7 +102,9 @@ jobs:
       - name: Build C# runtime and test fixture
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy (full workspace)
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test (full workspace)
@@ -159,7 +161,9 @@ jobs:
       - name: Build C# runtime and test fixture
         run: |
           dotnet build dotnet/AmericasM.Runtime -c Release -o target/dotnet
+          dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet
           dotnet build dotnet/tests/Fixture -c Release -o target/dotnet-fixture
+          dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture
       - name: Clippy (cross-platform server, CLI & shared crates)
         run: >-
           cargo clippy --locked --target ${{ matrix.target }} --all-targets

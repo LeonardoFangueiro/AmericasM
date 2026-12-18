@@ -821,6 +821,17 @@ pub fn validate_net_event_envelope(
     payload: &[u8],
     allow_rpc_request: bool,
 ) -> Result<(), PayloadViolation> {
+    validate_net_event_envelope_sized(name, payload, allow_rpc_request, MAX_EVENT_PAYLOAD_LEN)
+}
+
+/// [`validate_net_event_envelope`] with another payload limit: a client event put back together
+/// from `__am:frag` pieces may carry up to 64 KiB.
+pub fn validate_net_event_envelope_sized(
+    name: &str,
+    payload: &[u8],
+    allow_rpc_request: bool,
+    max_payload: usize,
+) -> Result<(), PayloadViolation> {
     if name.is_empty() {
         return Err(PayloadViolation::EmptyEventName);
     }
@@ -840,10 +851,10 @@ pub fn validate_net_event_envelope(
     if lower.starts_with("__am:") && !(allow_rpc_request && name == "__am:rpc:req") {
         return Err(PayloadViolation::ReservedNamespaceSpoof);
     }
-    if payload.len() > MAX_EVENT_PAYLOAD_LEN {
+    if payload.len() > max_payload {
         return Err(PayloadViolation::PayloadTooLarge {
             len: payload.len(),
-            max: MAX_EVENT_PAYLOAD_LEN,
+            max: max_payload,
         });
     }
     Ok(())

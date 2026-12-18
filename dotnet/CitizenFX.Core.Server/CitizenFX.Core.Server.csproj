@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    FiveM's server C# API (namespace CitizenFX.Core) over AmericasM.Runtime, so FiveM C# server
+    resources build or load unchanged. Ships next to AmericasM.Runtime.dll in the server's dotnet folder.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>CitizenFX.Core</RootNamespace>
+    <AssemblyName>CitizenFX.Core.Server</AssemblyName>
+    <Version>0.1.0</Version>
+    <Description>FiveM server C# API (CitizenFX.Core) for AmericasM.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AmericasM.Runtime/AmericasM.Runtime.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

@@ -16,4 +16,9 @@
     <Description>Server-side C# resources for AmericasM.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- FiveM's server C# API (dotnet/CitizenFX.Core.Server) maps values with the runtime's codec. -->
+    <InternalsVisibleTo Include="CitizenFX.Core.Server" />
+  </ItemGroup>
+
 </Project>

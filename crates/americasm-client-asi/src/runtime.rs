@@ -272,6 +272,11 @@ thread_local! {
     static FIRE_CALL_FIRER: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
+/// Server script events that arrive in pieces (`event_fragments`), being put back together.
+static SCRIPT_EVENT_PIECES: std::sync::LazyLock<
+    Mutex<americasm_scripting::event_fragments::Reassembler>,
+> = std::sync::LazyLock::new(Mutex::default);
+
 /// Fast-path gate for the Character Creator front-facing studio camera override in `cam_commit_site`.
 static CREATOR_CAM_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CREATOR_CAM_FRAME: OnceLock<Mutex<Option<[[f32; 4]; 4]>>> = OnceLock::new();
@@ -6800,8 +6805,8 @@ fn report_script_event_refused(name: &str, size: usize, err: &americasm_proto::T
         }
     }
     let line = format!(
-        "[script] event \"{name}\" to the server was not sent ({size} bytes of arguments): {err}. One event carries at most {} bytes; split larger values into parts",
-        americasm_proto::MAX_EVENT_PAYLOAD_LEN
+        "[script] event \"{name}\" to the server was not sent ({size} bytes of arguments): {err}. One event carries at most {} KiB (over 900 bytes it travels in pieces, which needs a 4.0 server); split larger values into parts",
+        americasm_scripting::MAX_EVENT_PAYLOAD_BYTES / 1024
     );
     crate::diag_log::log("script", &line);
     crate::overlay_d3d12::push_console_log(line);
@@ -6990,8 +6995,34 @@ fn apply_client_script_flush(rt: &mut AsiRuntime, flush: ClientScriptFlush) {
     if !flush.logs.is_empty() {
         show_script_lines(flush.logs);
     }
+    use americasm_scripting::event_fragments::{EVENT_FRAGMENT, needs_split, split};
+    static NEXT_PIECE_ID: AtomicU32 = AtomicU32::new(1);
     for (name, payload) in flush.server_events {
         note_net_event(rt, true, &name, payload.len());
+        // Over 900 bytes the event travels in pieces that the server puts back together
+        // (up to 64 KiB); the paced backlog keeps them inside the server's event budget.
+        if needs_split(payload.len()) {
+            let id = NEXT_PIECE_ID.fetch_add(1, Ordering::Relaxed);
+            let Some(pieces) = split(id, &name, &payload) else {
+                report_script_event_refused(
+                    &name,
+                    payload.len(),
+                    &americasm_proto::CodecError::LengthLimitExceeded {
+                        len: payload.len(),
+                        limit: americasm_scripting::MAX_EVENT_PAYLOAD_BYTES,
+                    }
+                    .into(),
+                );
+                continue;
+            };
+            for piece in pieces {
+                if let Err(err) = rt.transport.send_script_event(EVENT_FRAGMENT, &piece) {
+                    report_script_event_refused(&name, payload.len(), &err);
+                    break;
+                }
+            }
+            continue;
+        }
         if let Err(err) = rt.transport.send_script_event(&name, &payload) {
             report_script_event_refused(&name, payload.len(), &err);
         }
@@ -7387,6 +7418,22 @@ fn handle_client_events(rt: &mut AsiRuntime, events: Vec<ClientEvent>) {
                 payload,
             } => {
                 note_net_event(rt, false, &name, payload.len());
+                // A server script event larger than one network event arrives in pieces: put it
+                // back together, then handle it like any other event.
+                let (name, payload) = if sender_id == PlayerId::SERVER
+                    && name == americasm_scripting::event_fragments::EVENT_FRAGMENT
+                {
+                    let whole = SCRIPT_EVENT_PIECES
+                        .lock()
+                        .ok()
+                        .and_then(|mut r| r.push(&payload, Instant::now()));
+                    match whole {
+                        Some(whole) => whole,
+                        None => continue,
+                    }
+                } else {
+                    (name, payload)
+                };
                 if sender_id == PlayerId::SERVER && name == EVENT_LMP3_ACK {
                     if let Some(neg) = apply_lmp3_ack(client_lmp3_caps(), &payload) {
                         rt.negotiated_lmp3_caps = neg.active_caps;

@@ -100,14 +100,18 @@ lib = {}
 ---@field sendSystemMessage fun(target: integer, message: string): boolean Sends a sanitized system chat message to a player or -1 (broadcast).
 
 ---@class AmericasmExports_americasm_compat_fivem
+---@field CallStateGetter fun(name: string, ...: any): any Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name.
 ---@field ClientAppearanceAllowed fun(src: integer): boolean Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance).
+---@field DoesPlayerExist fun(src: integer): boolean True while the player is connected.
 ---@field DrawMarker fun(markerType: integer, x: number, y: number, z: number, ...: any): nil FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn.
 ---@field DrawnMarkerCount fun(): integer Number of markers DrawMarker is currently showing for this resource.
 ---@field FindDataVehicle fun(model: string): table? The declared vehicle with this model name, or nil.
 ---@field GetDataVehicles fun(): table[] Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model.
+---@field GetGamePool fun(name: string): integer[] FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.
 ---@field GetPlayerIdentifier fun(src: integer): string? Returns the verified Ed25519 cta:<hex> identity for a connected player.
 ---@field GetPlayerIdentifiers fun(src: integer): string[] Returns a list containing the player's verified cta:<hex> identity (empty if offline).
 ---@field GetPlayerPed fun(playerId?: integer): integer Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID.
+---@field GetPlayerTimeOnline fun(src: integer): integer Seconds since the player joined (0 if this resource started after they joined).
 ---@field GetPlayers fun(): integer[] Returns an ordered list of currently connected player IDs tracked by the compat adapter.
 ---@field GetVehicleNumberPlateText fun(netId: integer): string Plate text in the vehicle's veh:plate state bag, or an empty string.
 ---@field IsAceAllowed fun(src: integer, object: string): boolean Evaluates native AmericasM ACE permission for a player ID and permission object.
@@ -123,6 +127,7 @@ lib = {}
 ---@field SetMapName fun(name: string): boolean Sets the server mapname ServerInfo ConVar.
 ---@field SetVehicleDirtLevel fun(netId: integer, level: number): boolean Sets a server vehicle's dirt (0.0-15.0, clamped) and syncs it to all clients, including late joiners.
 ---@field SetVehicleNumberPlateText fun(netId: integer, text: string): boolean Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag.
+---@field StateGetterKinds fun(): table Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value).
 
 ---@class AmericasmExports_americasm_compat_framework
 ---@field AddItem fun(src: integer, item: string, count?: integer): boolean Gives items (through americasm-inventory when it runs).
@@ -157,6 +162,14 @@ lib = {}
 ---@field SetEnabled fun(enabled: boolean): boolean Enables or disables the death/respawn add-on.
 ---@field SetRpDownedEnabled fun(enabled: boolean): boolean Toggles RP downed state vs instant hospital respawn.
 
+---@class AmericasmExports_americasm_devtools
+---@field Describe fun(value: any): string One line of text for a value: JSON for tables, quoted strings, tostring otherwise.
+---@field FormatCoords fun(x: number, y: number, z: number, heading?: number): table The pasteable forms of a position: { vector3, vector4, heading, json }.
+---@field IsAllowed fun(src: integer): boolean True when the player has the ACE devtools (or is the server console).
+---@field IsHudOn fun(): boolean True while /devhud is showing.
+---@field SetTime fun(src: integer, hour: integer, minute?: integer): boolean, string Sets the world clock if src has devtools; returns ok and a message.
+---@field SetWeather fun(src: integer, weather: string): boolean, string Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message.
+
 ---@class AmericasmExports_americasm_economy
 ---@field AddMoney fun(src: integer, account: string, amount: integer): table Credits a positive integer amount to a player's account.
 ---@field GetActivePlayerCount fun(): integer Returns count of tracked active economy players.
@@ -171,8 +184,11 @@ lib = {}
 ---@class AmericasmExports_americasm_emotes
 ---@field CloseWheel fun(): boolean Closes the emote wheel.
 ---@field GetEmotes fun(): table[] The emotes on the wheel: { id, label, dict, clip, flags }.
+---@field GetFavourites fun(): string[] The emote ids on the player's wheel, in order (saved on this PC).
 ---@field OpenWheel fun(): boolean Opens the emote wheel.
 ---@field PlayEmoteById fun(id: string): boolean Plays a wheel emote by id (synced to nearby players).
+---@field SearchEmote fun(query: string): string? The emote id a typed name means: id, label, or a unique start of either.
+---@field SetFavourite fun(id: string, on: boolean): boolean Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full).
 
 ---@class AmericasmExports_americasm_freeroam_template
 ---@field getWelcomeMessage fun(): string Returns the configured freeroam welcome message.
@@ -189,10 +205,14 @@ lib = {}
 ---@class AmericasmExports_americasm_inventory
 ---@field AddItem fun(src: integer, itemId: string, qty: integer): table Adds bounded stack/weight-checked items to a player's inventory.
 ---@field DropItem fun(src: integer, itemId: string, qty: integer): table Drops items from inventory and spawns a synced WorldProp pickup.
+---@field GetFreshness fun(src: integer): table Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade).
 ---@field GetInventory fun(src: integer): table? Returns player's inventory items, slot usage, and weight summary.
+---@field GetItemDefs fun(): table Every known item: label, weightGrams, stackable, maxStack, usable, description.
 ---@field GetLocalInventory fun(): table Returns locally mirrored inventory state.
 ---@field HasItem fun(src: integer, itemId: string, minQty?: integer): boolean Returns true if player holds at least minQty of an item.
+---@field OpenMenu fun(): nil Opens the inventory menu.
 ---@field PickupDrop fun(src: integer, dropId: integer): table Picks up a nearby synced WorldProp drop and deletes its prop entity.
+---@field RegisterItems fun(defs: table): table Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed.
 ---@field RemoveItem fun(src: integer, itemId: string, qty: integer): table Removes items from a player's inventory.
 ---@field TransferItem fun(fromSrc: integer, toSrc: integer, itemId: string, qty: integer): table Atomically transfers items between two players.
 
@@ -214,6 +234,7 @@ lib = {}
 ---@field HelpText fun(text: string): boolean Shows a client contextual help prompt.
 ---@field InvokeCallback fun(name: string, src: integer, args: any[]): table Invokes a registered V1 callback synchronously.
 ---@field Notify fun(target: integer, message: string): boolean Sends a client notification to target player or -1 (broadcast).
+---@field OxSelfTest fun(): table Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }.
 ---@field RegisterCallback fun(name: string, handler: fun(source: integer, ...: any): any): boolean Legacy V1 callback registration (use lib.callback.register in V2).
 ---@field RegisterInteractZone fun(id: string, x: number, y: number, z: number, radius?: number, prompt?: string, eventName?: string): boolean Registers a legacy V1 [E] interact zone.
 ---@field RemoveInteractZone fun(id: string): boolean Removes a legacy V1 interact zone.
@@ -237,6 +258,44 @@ lib = {}
 ---@field SelfTest fun(): boolean Starts a round trip through a scratch table with every call shape; false while one is running. The console command mysqltest does the same.
 ---@field SelfTestResult fun(): table? Result of the last self-test: { ok, checks, failures }.
 
+---@class AmericasmExports_americasm_oxinventory
+---@field AddItem fun(inv: integer|string, item: string, count?: integer, metadata?: table, slot?: integer, cb?: function): boolean, any Adds items to a player (id) or stash (name).
+---@field CanCarryItem fun(inv: integer|string, item: string, count?: integer): boolean Whether the items fit (weight and slots).
+---@field CanCarryWeight fun(inv: integer|string, weight: integer): boolean Whether this much extra weight fits.
+---@field ClearInventory fun(inv: integer|string, keep?: string|string[]): nil Empties an inventory, keeping the named items.
+---@field GetCurrentWeapon fun(src: integer): nil Always nil: weapons are not inventory items here.
+---@field GetEmptySlot fun(inv: integer|string): integer? First free slot id.
+---@field GetInventory fun(inv: integer|string): table? Inventory summary: id, label, type, slots, weight, maxWeight, items.
+---@field GetInventoryItems fun(inv: integer|string): table? Slot list of the inventory.
+---@field GetItem fun(inv: integer|string, item: string, metadata?: any, returnsCount?: boolean): any Item definition with count, or the count alone.
+---@field GetItemCount fun(inv: integer|string, item: string): integer How many of an item the inventory holds.
+---@field GetPlayerItems fun(): table Slot list of the local player's items.
+---@field GetPlayerMaxWeight fun(): integer Weight limit in grams.
+---@field GetPlayerWeight fun(): integer Carried weight in grams.
+---@field GetSlot fun(inv: integer|string, slot: integer): table? One slot.
+---@field GetSlotIdWithItem fun(inv: integer|string, item: string): integer? First slot id holding an item.
+---@field GetSlotIdsWithItem fun(inv: integer|string, item: string): integer[] Slot ids holding an item.
+---@field GetSlotWithItem fun(inv: integer|string, item: string): table? First slot holding an item.
+---@field GetSlotsWithItem fun(inv: integer|string, item: string): table Slots holding an item.
+---@field Items fun(name?: string): table? All item definitions, or one item by name.
+---@field RegisterItems fun(items: table): table Adds ox-format item definitions at runtime.
+---@field RegisterStash fun(id: string, label: string, slots?: integer, maxWeight?: integer, owner?: boolean|string, groups?: table): nil Registers a stash; contents are kept in resource KVP.
+---@field RemoveItem fun(inv: integer|string, item: string, count?: integer): boolean, any Removes items from a player or stash.
+---@field Search fun(inv: integer|string, search: string, items: string|string[]): any 'count' or 'slots' search, like ox_inventory.
+---@field SelfTest fun(src: integer): table Checks the stand-in against a connected player; returns { ok, checks, failures }.
+---@field SetDurability fun(inv: integer|string, slot: integer, durability: number): nil Accepted and ignored.
+---@field SetMetadata fun(inv: integer|string, slot: integer, metadata: table): nil Accepted and ignored: item metadata is not stored.
+---@field closeInventory fun(): nil Closes the menu.
+---@field displayMetadata fun(key: any, label?: string): nil Accepted and ignored.
+---@field forceOpenInventory fun(src: integer, type: string, data: any): nil Opens the player's inventory or a stash on their screen.
+---@field getCurrentWeapon fun(): nil Always nil.
+---@field openInventory fun(type?: string, data?: any): nil Opens the player inventory or a stash menu.
+---@field registerHook fun(event: string, fn: function, options?: table): integer Hooks 'usingItem' (return false to cancel); other events are accepted and never fire.
+---@field removeHooks fun(id?: integer): nil Removes one hook or all of this caller's hooks.
+---@field setStashTarget fun(id?: string): nil Accepted and ignored.
+---@field useItem fun(data: table, cb?: function): nil Uses an item by name.
+---@field weaponWheel fun(state: boolean): nil Accepted and ignored.
+
 ---@class AmericasmExports_americasm_permissions
 ---@field AddPrincipal fun(src: integer, principal: string): boolean Adds an extra permission principal to a player.
 ---@field DenyPermission fun(principal: string, perm: string): boolean Explicitly denies an ACE permission for a principal (overrides allow).
@@ -246,6 +305,13 @@ lib = {}
 ---@field IsAllowed fun(src: integer, perm: string): boolean Evaluates whether player has an ACE permission via group hierarchy or native AceEngine.
 ---@field RemovePrincipal fun(src: integer, principal: string): boolean Removes an extra permission principal from a player.
 ---@field SetGroup fun(src: integer, groupName: string): boolean Assigns player to an RP permission group, syncing native ACE principals and SQLite.
+
+---@class AmericasmExports_americasm_playermenu
+---@field Act fun(src: integer, action: string, args?: table): table Runs a menu action for the player after its permission check: { ok, message, data }.
+---@field GetAllowed fun(src: integer): table The menu actions the player may use: { ["players.goto"] = true, ... }.
+
+---@class AmericasmExports_americasm_polyzone
+---@field SelfTest fun(): table Runs the zone math checks and returns { ok, checks, failures }.
 
 ---@class AmericasmExports_americasm_queue
 ---@field Dequeue fun(identifier: string): boolean Removes a player identifier from the priority queue.
@@ -279,6 +345,50 @@ lib = {}
 ---@field pickSpawnPoint fun(requestedId?: string): table Selects a requested or round-robin spawn point.
 ---@field requestRespawn fun(playerId: integer, requestedSpawnId?: string): table? Authoritatively respawns a player at the chosen spawn point.
 
+---@class AmericasmExports_americasm_target
+---@field AddBoxZone fun(name: string, center: vector3, length: number, width: number, zoneOptions: table, targetOptions: table): integer qb-target: a box zone (heading, minZ, maxZ in zoneOptions).
+---@field AddCircleZone fun(name: string, center: vector3, radius: number, zoneOptions: table, targetOptions: table): integer qb-target: a circle zone.
+---@field AddEntityZone fun(name: string, entity: integer, zoneOptions: table, targetOptions: table): nil qb-target: options on one entity.
+---@field AddGlobalObject fun(targetOptions: table): nil qb-target: options on every object.
+---@field AddGlobalPed fun(targetOptions: table): nil qb-target: options on every ped.
+---@field AddGlobalPlayer fun(targetOptions: table): nil qb-target: options on every other player.
+---@field AddGlobalVehicle fun(targetOptions: table): nil qb-target: options on every vehicle.
+---@field AddPolyZone fun(name: string, points: vector2[], zoneOptions: table, targetOptions: table): integer qb-target: a polygon zone (minZ, maxZ in zoneOptions).
+---@field AddTargetBone fun(bones: any, targetOptions: table): nil qb-target: vehicle bone options (here: on every vehicle).
+---@field AddTargetEntity fun(entities: any, targetOptions: table): nil qb-target: options on entities.
+---@field AddTargetModel fun(models: any, targetOptions: table): nil qb-target: options on models.
+---@field AllowTargeting fun(state: boolean): nil qb-target: turns targeting on (true) or off.
+---@field IsTargetActive fun(): boolean qb-target: true while the target menu is open.
+---@field RemoveGlobalObject fun(labels: any): nil qb-target: removes global object options.
+---@field RemoveGlobalPed fun(labels: any): nil qb-target: removes global ped options.
+---@field RemoveGlobalPlayer fun(labels: any): nil qb-target: removes global player options.
+---@field RemoveGlobalVehicle fun(labels: any): nil qb-target: removes global vehicle options.
+---@field RemoveTargetEntity fun(entities: any, labels?: any): nil qb-target: removes entity options.
+---@field RemoveTargetModel fun(models: any, labels?: any): nil qb-target: removes model options.
+---@field RemoveZone fun(name: string): boolean qb-target: removes a zone by name.
+---@field SelfTest fun(): table Runs the zone and option checks and returns { ok, checks, failures }.
+---@field addBoxZone fun(data: table): integer ox_target: a box zone { coords, size, rotation?, name?, options }.
+---@field addEntity fun(netIds: any, options: table): nil ox_target: options on networked entities by network id.
+---@field addGlobalObject fun(options: table): nil ox_target: options on every object.
+---@field addGlobalPed fun(options: table): nil ox_target: options on every non-player ped.
+---@field addGlobalPlayer fun(options: table): nil ox_target: options on every other player.
+---@field addGlobalVehicle fun(options: table): nil ox_target: options on every vehicle.
+---@field addLocalEntity fun(entities: any, options: table): nil ox_target: options on local entity handles.
+---@field addModel fun(models: any, options: table): nil ox_target: options on every entity of these models.
+---@field addPolyZone fun(data: table): integer ox_target: a polygon zone { points, thickness?, name?, options }.
+---@field addSphereZone fun(data: table): integer ox_target: a sphere zone { coords, radius, name?, options }.
+---@field disableTargeting fun(state: boolean): nil ox_target: turns targeting off (true) or on.
+---@field isActive fun(): boolean ox_target: true while the target menu is open.
+---@field removeEntity fun(netIds: any, optionNames?: any): nil ox_target: removes network entity options.
+---@field removeGlobalObject fun(optionNames: any): nil ox_target: removes global object options.
+---@field removeGlobalPed fun(optionNames: any): nil ox_target: removes global ped options.
+---@field removeGlobalPlayer fun(optionNames: any): nil ox_target: removes global player options.
+---@field removeGlobalVehicle fun(optionNames: any): nil ox_target: removes global vehicle options.
+---@field removeLocalEntity fun(entities: any, optionNames?: any): nil ox_target: removes local entity options (all, or by name).
+---@field removeModel fun(models: any, optionNames?: any): nil ox_target: removes model options.
+---@field removeZone fun(id: integer|string): boolean ox_target: removes a zone by id or name.
+---@field zoneExists fun(id: integer|string): boolean ox_target: true while the zone exists.
+
 ---@class AmericasmExports_americasm_tuning
 ---@field PlanTune fun(model: string, fitted: string, choices: table, previous?: string): table Validates choices and returns removals and additions for a packed hex item list.
 ---@field RegisterTuningPart fun(model: string, category: string, hash: string, label: string): boolean Registers a tested model-specific item using hexadecimal model and item hashes.
@@ -289,6 +399,8 @@ lib = {}
 ---@field getKnownVehicleCount fun(): integer Returns number of tracked vehicles known to the client.
 ---@field getPlayerVehicle fun(playerId: integer): table? Returns the player's currently spawned personal vehicle record.
 ---@field isVehicleLocked fun(netId: integer): boolean Returns true if the specified vehicle is currently locked.
+---@field listModels fun(): table The curated vehicle catalog: { model, label, class, seats } sorted by label.
+---@field spawnPlayerVehicle fun(playerId: integer, model: string): table Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }.
 
 ---@class AmericasmExports_americasm_voice_ui
 ---@field AcceptCall fun(src: integer): table Answers the call ringing for src; both parties then hear each other at any distance.
@@ -457,6 +569,7 @@ lib = {}
 ---@field ["americasm-compat-fivem"] AmericasmExports_americasm_compat_fivem
 ---@field ["americasm-compat-framework"] AmericasmExports_americasm_compat_framework
 ---@field ["americasm-death-respawn"] AmericasmExports_americasm_death_respawn
+---@field ["americasm-devtools"] AmericasmExports_americasm_devtools
 ---@field ["americasm-economy"] AmericasmExports_americasm_economy
 ---@field ["americasm-emotes"] AmericasmExports_americasm_emotes
 ---@field ["americasm-freeroam-template"] AmericasmExports_americasm_freeroam_template
@@ -466,11 +579,15 @@ lib = {}
 ---@field ["americasm-lib"] AmericasmExports_americasm_lib
 ---@field ["americasm-map-markers"] AmericasmExports_americasm_map_markers
 ---@field ["americasm-mysql"] AmericasmExports_americasm_mysql
+---@field ["americasm-oxinventory"] AmericasmExports_americasm_oxinventory
 ---@field ["americasm-permissions"] AmericasmExports_americasm_permissions
+---@field ["americasm-playermenu"] AmericasmExports_americasm_playermenu
+---@field ["americasm-polyzone"] AmericasmExports_americasm_polyzone
 ---@field ["americasm-queue"] AmericasmExports_americasm_queue
 ---@field ["americasm-resmon"] AmericasmExports_americasm_resmon
 ---@field ["americasm-shops"] AmericasmExports_americasm_shops
 ---@field ["americasm-spawnmanager"] AmericasmExports_americasm_spawnmanager
+---@field ["americasm-target"] AmericasmExports_americasm_target
 ---@field ["americasm-tuning"] AmericasmExports_americasm_tuning
 ---@field ["americasm-vehicles"] AmericasmExports_americasm_vehicles
 ---@field ["americasm-voice-ui"] AmericasmExports_americasm_voice_ui
@@ -545,13 +662,13 @@ function TriggerEvent(eventName, ...) end
 
 --- [client] Sends a bounded reliable NetEvent from the client to the server.
 ---@param eventName string Server event identifier.
----@param ... any Bounded serializable arguments (<= 64 KiB).
+---@param ... any Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server.
 function TriggerServerEvent(eventName, ...) end
 
 --- [server] Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
 ---@param eventName string Client event identifier.
 ---@param target integer Target PlayerId (> 0) or -1 to broadcast to all connected clients.
----@param ... any Bounded serializable arguments (<= 64 KiB).
+---@param ... any Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).
 function TriggerClientEvent(eventName, target, ...) end
 
 --- [shared] Registers a chat or console command with an optional restricted admin flag.
@@ -626,6 +743,34 @@ function SetGameDeathScreenEnabled(enabled) end
 ---@param resourceName string Resource folder name.
 ---@return string
 function GetResourceState(resourceName) end
+
+--- [shared] Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+---@param path string Path inside the resource, such as "modules/utils.lua".
+---@param resource string? Must be this resource's name when given.
+---@return any
+function LoadResourceModule(path, resource) end
+
+--- [shared] Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+---@param resource string Resource name (a name another resource provides works too).
+---@param key string Metadata key, such as "version".
+---@param index integer? Which value, from 0, for keys with several values (dependency). Default 0.
+---@return string?
+function GetResourceMetadata(resource, key, index) end
+
+--- [shared] How many values a resource's manifest has for a metadata key (0 when none).
+---@param resource string Resource name.
+---@param key string Metadata key, such as "dependency".
+---@return integer
+function GetNumResourceMetadata(resource, key) end
+
+--- [shared] How many resources are loaded on this side, the calling resource included.
+---@return integer
+function GetNumResources() end
+
+--- [shared] The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+---@param index integer Position from 0 to `GetNumResources() - 1`.
+---@return string|nil
+function GetResourceByFindIndex(index) end
 
 --- [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
 ---@param playerId integer Connected player ID (`1..=65535`); a numeric string is accepted.
