@@ -1,0 +1,60 @@
+[resource]
+api_version = 2
+name = "americasm-target"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "Stand-in for ox_target and qb-target: zones (sphere, box, poly), entity, model and global ped/vehicle/object/player options with canInteract, onSelect, events, commands, groups and items, on the americasm-lib Alt-key target menu. Scripts reach it as exports.ox_target and exports['qb-target']."
+dependencies = ["americasm-lib"]
+provides = ["ox_target", "qb-target", "qtarget"]
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
+
+[scripts]
+client = ["client/core.lua", "client/ox.lua", "client/qb.lua"]
+
+[exports]
+client = [
+    { name = "addSphereZone", params = ["data: table"], returns = "integer", description = "ox_target: a sphere zone { coords, radius, name?, options }." },
+    { name = "addBoxZone", params = ["data: table"], returns = "integer", description = "ox_target: a box zone { coords, size, rotation?, name?, options }." },
+    { name = "addPolyZone", params = ["data: table"], returns = "integer", description = "ox_target: a polygon zone { points, thickness?, name?, options }." },
+    { name = "removeZone", params = ["id: integer|string"], returns = "boolean", description = "ox_target: removes a zone by id or name." },
+    { name = "zoneExists", params = ["id: integer|string"], returns = "boolean", description = "ox_target: true while the zone exists." },
+    { name = "addLocalEntity", params = ["entities: any", "options: table"], returns = "nil", description = "ox_target: options on local entity handles." },
+    { name = "removeLocalEntity", params = ["entities: any", "optionNames?: any"], returns = "nil", description = "ox_target: removes local entity options (all, or by name)." },
+    { name = "addEntity", params = ["netIds: any", "options: table"], returns = "nil", description = "ox_target: options on networked entities by network id." },
+    { name = "removeEntity", params = ["netIds: any", "optionNames?: any"], returns = "nil", description = "ox_target: removes network entity options." },
+    { name = "addModel", params = ["models: any", "options: table"], returns = "nil", description = "ox_target: options on every entity of these models." },
+    { name = "removeModel", params = ["models: any", "optionNames?: any"], returns = "nil", description = "ox_target: removes model options." },
+    { name = "addGlobalPed", params = ["options: table"], returns = "nil", description = "ox_target: options on every non-player ped." },
+    { name = "addGlobalVehicle", params = ["options: table"], returns = "nil", description = "ox_target: options on every vehicle." },
+    { name = "addGlobalObject", params = ["options: table"], returns = "nil", description = "ox_target: options on every object." },
+    { name = "addGlobalPlayer", params = ["options: table"], returns = "nil", description = "ox_target: options on every other player." },
+    { name = "removeGlobalPed", params = ["optionNames: any"], returns = "nil", description = "ox_target: removes global ped options." },
+    { name = "removeGlobalVehicle", params = ["optionNames: any"], returns = "nil", description = "ox_target: removes global vehicle options." },
+    { name = "removeGlobalObject", params = ["optionNames: any"], returns = "nil", description = "ox_target: removes global object options." },
+    { name = "removeGlobalPlayer", params = ["optionNames: any"], returns = "nil", description = "ox_target: removes global player options." },
+    { name = "disableTargeting", params = ["state: boolean"], returns = "nil", description = "ox_target: turns targeting off (true) or on." },
+    { name = "isActive", params = [], returns = "boolean", description = "ox_target: true while the target menu is open." },
+    { name = "AddCircleZone", params = ["name: string", "center: vector3", "radius: number", "zoneOptions: table", "targetOptions: table"], returns = "integer", description = "qb-target: a circle zone." },
+    { name = "AddBoxZone", params = ["name: string", "center: vector3", "length: number", "width: number", "zoneOptions: table", "targetOptions: table"], returns = "integer", description = "qb-target: a box zone (heading, minZ, maxZ in zoneOptions)." },
+    { name = "AddPolyZone", params = ["name: string", "points: vector2[]", "zoneOptions: table", "targetOptions: table"], returns = "integer", description = "qb-target: a polygon zone (minZ, maxZ in zoneOptions)." },
+    { name = "AddEntityZone", params = ["name: string", "entity: integer", "zoneOptions: table", "targetOptions: table"], returns = "nil", description = "qb-target: options on one entity." },
+    { name = "AddTargetEntity", params = ["entities: any", "targetOptions: table"], returns = "nil", description = "qb-target: options on entities." },
+    { name = "RemoveTargetEntity", params = ["entities: any", "labels?: any"], returns = "nil", description = "qb-target: removes entity options." },
+    { name = "AddTargetModel", params = ["models: any", "targetOptions: table"], returns = "nil", description = "qb-target: options on models." },
+    { name = "RemoveTargetModel", params = ["models: any", "labels?: any"], returns = "nil", description = "qb-target: removes model options." },
+    { name = "AddTargetBone", params = ["bones: any", "targetOptions: table"], returns = "nil", description = "qb-target: vehicle bone options (here: on every vehicle)." },
+    { name = "AddGlobalPed", params = ["targetOptions: table"], returns = "nil", description = "qb-target: options on every ped." },
+    { name = "AddGlobalVehicle", params = ["targetOptions: table"], returns = "nil", description = "qb-target: options on every vehicle." },
+    { name = "AddGlobalObject", params = ["targetOptions: table"], returns = "nil", description = "qb-target: options on every object." },
+    { name = "AddGlobalPlayer", params = ["targetOptions: table"], returns = "nil", description = "qb-target: options on every other player." },
+    { name = "RemoveGlobalPed", params = ["labels: any"], returns = "nil", description = "qb-target: removes global ped options." },
+    { name = "RemoveGlobalVehicle", params = ["labels: any"], returns = "nil", description = "qb-target: removes global vehicle options." },
+    { name = "RemoveGlobalObject", params = ["labels: any"], returns = "nil", description = "qb-target: removes global object options." },
+    { name = "RemoveGlobalPlayer", params = ["labels: any"], returns = "nil", description = "qb-target: removes global player options." },
+    { name = "RemoveZone", params = ["name: string"], returns = "boolean", description = "qb-target: removes a zone by name." },
+    { name = "AllowTargeting", params = ["state: boolean"], returns = "nil", description = "qb-target: turns targeting on (true) or off." },
+    { name = "IsTargetActive", params = [], returns = "boolean", description = "qb-target: true while the target menu is open." },
+    { name = "SelfTest", params = [], returns = "table", description = "Runs the zone and option checks and returns { ok, checks, failures }." },
+]

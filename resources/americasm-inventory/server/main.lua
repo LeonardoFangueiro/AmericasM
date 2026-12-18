@@ -216,6 +216,145 @@ local function ensureInventory(playerId)
     return playerInventories[ctaId], pid, ctaId
 end
 
+-- Food that goes bad. Items with `shelfLifeMinutes` get one expiry time (wall clock) per unit.
+-- The oldest units are used, dropped and given away first. Times are kept per character in the
+-- resource KVP store, so they survive restarts; food keeps ageing while its owner is offline.
+local freshness = {} -- [ownerCtaId] = { [itemId] = { expiresAt, ... } sorted oldest first }
+local FRESH_KVP = "fresh:"
+
+local function shelfLifeSeconds(itemId)
+    if InventoryConfig.spoilage == false then
+        return nil
+    end
+    local def = InventoryConfig.items[itemId]
+    local minutes = def and tonumber(def.shelfLifeMinutes)
+    if minutes == nil or not isFiniteNumber(minutes) or minutes <= 0 then
+        return nil
+    end
+    return math.floor(minutes * 60)
+end
+
+local function encodeFresh(byItem)
+    local parts = {}
+    for itemId, list in pairs(byItem) do
+        if #list > 0 then
+            local times = {}
+            for i = 1, #list do
+                times[i] = tostring(math.floor(list[i]))
+            end
+            parts[#parts + 1] = itemId .. "=" .. table.concat(times, ",")
+        end
+    end
+    table.sort(parts)
+    return table.concat(parts, ";")
+end
+
+local function decodeFresh(text)
+    local byItem = {}
+    if type(text) ~= "string" then
+        return byItem
+    end
+    for itemId, times in string.gmatch(text, "([%w_]+)=([%d,]+)") do
+        local list = {}
+        for t in string.gmatch(times, "%d+") do
+            list[#list + 1] = tonumber(t)
+        end
+        table.sort(list)
+        byItem[itemId] = list
+    end
+    return byItem
+end
+
+local function freshOf(ctaId)
+    local byItem = freshness[ctaId]
+    if byItem == nil then
+        local text = nil
+        if type(GetResourceKvpString) == "function" then
+            local ok, value = pcall(GetResourceKvpString, FRESH_KVP .. ctaId)
+            if ok then
+                text = value
+            end
+        end
+        byItem = decodeFresh(text)
+        freshness[ctaId] = byItem
+    end
+    return byItem
+end
+
+local function saveFresh(ctaId)
+    local byItem = freshness[ctaId]
+    if byItem == nil then
+        return
+    end
+    local text = encodeFresh(byItem)
+    if text == "" and type(DeleteResourceKvp) == "function" then
+        pcall(DeleteResourceKvp, FRESH_KVP .. ctaId)
+    elseif type(SetResourceKvp) == "function" then
+        pcall(SetResourceKvp, FRESH_KVP .. ctaId, text)
+    end
+end
+
+-- Takes the `qty` oldest expiry times of an item out of an owner's list (for a give or a drop).
+local function takeFresh(ctaId, itemId, qty)
+    local list = freshOf(ctaId)[itemId]
+    local taken = {}
+    if list == nil then
+        return taken
+    end
+    for _ = 1, math.min(qty, #list) do
+        taken[#taken + 1] = table.remove(list, 1)
+    end
+    return taken
+end
+
+local function putFresh(ctaId, itemId, times)
+    if #times == 0 or shelfLifeSeconds(itemId) == nil then
+        return
+    end
+    local byItem = freshOf(ctaId)
+    local list = byItem[itemId] or {}
+    for i = 1, #times do
+        list[#list + 1] = times[i]
+    end
+    table.sort(list)
+    byItem[itemId] = list
+end
+
+-- Makes the expiry lists match the item counts: new units get a full shelf life, used units
+-- leave from the oldest end. Returns { [itemId] = seconds until the oldest unit goes bad }.
+local function reconcileFresh(ctaId, inv)
+    local byItem = freshOf(ctaId)
+    local now = os.time()
+    local changed = false
+    local soonest = {}
+    for itemId, list in pairs(byItem) do
+        if (inv[itemId] or 0) <= 0 or shelfLifeSeconds(itemId) == nil then
+            byItem[itemId] = nil
+            changed = true
+        end
+    end
+    for itemId, count in pairs(inv) do
+        local life = shelfLifeSeconds(itemId)
+        if life ~= nil and count > 0 then
+            local list = byItem[itemId] or {}
+            while #list > count do
+                table.remove(list, 1)
+                changed = true
+            end
+            while #list < count do
+                list[#list + 1] = now + life
+                changed = true
+            end
+            byItem[itemId] = list
+            soonest[itemId] = math.max(0, list[1] - now)
+        end
+    end
+    if changed then
+        saveFresh(ctaId)
+    end
+    return soonest
+end
+
 local function computeInventoryStats(inv)
     local slots = 0
     local totalWeight = 0
@@ -256,8 +395,14 @@ local function syncInventoryState(pid)
             snapshot[itemId] = count
         end
     end
+    local freshIn = {}
+    local ctaId = activeCtaByPid[pid]
+    if ctaId ~= nil then
+        freshIn = reconcileFresh(ctaId, inv)
+    end
     TriggerClientEvent("cta:inventory:updated", pid, {
         items = snapshot,
+        freshIn = freshIn,
         slots = slots,
         maxSlots = InventoryConfig.maxSlots,
         weightGrams = weightGrams,
@@ -449,6 +594,8 @@ local function transferItem(fromPlayerId, toPlayerId, rawItemId, rawQty)
         fromInv[itemId] = fromRemaining
     end
     toInv[itemId] = toNext
+    -- Food keeps its age when it changes hands.
+    putFresh(toCtaId, itemId, takeFresh(fromCtaId, itemId, qty))
     syncInventoryState(fromPid)
     syncInventoryState(toPid)
     return true, "transferred " .. tostring(qty) .. "x " .. itemId
@@ -505,6 +652,16 @@ local function useItem(playerId, rawItemId)
         TriggerClientEvent("cta:voice:openRadio", pid)
         TriggerEvent("cta:inventory:itemUsed", pid, itemId, nil)
         return true, { itemId = itemId, label = def.label, action = "radio", remaining = remaining }
+    end
+    if def and def.usable == "event" then
+        -- Items registered by other resources (RegisterItems): the owner handles the use.
+        local enough, err = hasItem(pid, itemId, 1)
+        if not enough then
+            return false, err or ("you have no " .. def.label)
+        end
+        local inv = ensureInventory(pid)
+        TriggerEvent("cta:inventory:itemUsed", pid, itemId, nil)
+        return true, { itemId = itemId, label = def.label, action = "event", remaining = (inv and inv[itemId]) or 0 }
     end
     local heal = def and tonumber(def.heal) or nil
     if heal == nil or not isFiniteNumber(heal) or heal <= 0 then
@@ -610,6 +767,7 @@ end, true)
 local worldDrops = {} -- [dropId] = { id, itemId, label, qty, x, y, z, propNetId, createdAt }
 local dropOwners = {} -- [dropId] = ownerCtaId (kept out of the drop table, which is broadcast to clients)
 local dropBuckets = {} -- [dropId] = routing bucket the drop was created in (server-only)
+local dropFresh = {} -- [dropId] = expiry times of dropped food (server-only)
 local nextDropId = 1
 local MAX_WORLD_DROPS = 64
 local MAX_WORLD_DROPS_PER_PLAYER = 16
@@ -661,6 +819,7 @@ local function removeWorldDrop(dropId)
     worldDrops[dropId] = nil
     dropOwners[dropId] = nil
     dropBuckets[dropId] = nil
+    dropFresh[dropId] = nil
     finalizeWorldDrop(drop)
     return true
 end
@@ -706,9 +865,11 @@ local function dropItemToWorld(playerId, rawItemId, rawQty)
         return false, "you have too many dropped items in the world"
     end
     adjustEscrow(ownerCtaId, itemId, qty)
+    local droppedFresh = takeFresh(ownerCtaId, itemId, qty)
     local okRem, remOrErr = removeItem(pid, itemId, qty)
     if not okRem then
         adjustEscrow(ownerCtaId, itemId, -qty)
+        putFresh(ownerCtaId, itemId, droppedFresh)
         return false, remOrErr
     end
     local dropId = nextDropId
@@ -747,6 +908,7 @@ local function dropItemToWorld(playerId, rawItemId, rawQty)
         createdAt = os.time(),
     }
     worldDrops[dropId] = drop
+    dropFresh[dropId] = droppedFresh
     dropOwners[dropId] = ownerCtaId
     dropBuckets[dropId] = bucket
     sendToBucket(bucket, "cta:inventory:dropSpawned", drop)
@@ -844,6 +1006,8 @@ local function pickupWorldDrop(playerId, rawDropId)
         adjustEscrow(ownerCtaId, drop.itemId, -drop.qty)
     end
     pickerInv[drop.itemId] = pickerNext
+    putFresh(pickerCtaId, drop.itemId, dropFresh[drop.id] or {})
+    dropFresh[drop.id] = nil
     syncInventoryState(pid)
     finalizeWorldDrop(drop)
     return true, { itemId = drop.itemId, qty = drop.qty, count = pickerNext }
@@ -941,6 +1105,166 @@ AddEventHandler("playerDropped", function(playerId)
         end
         activeCtaByPid[pid] = nil
     end
+end)
+
+-- Items other resources add at runtime (ox_inventory stand-in, converted scripts). Built-in items
+-- from shared/config.lua are never replaced.
+local MAX_EXTRA_ITEMS = 2048
+local extraItems, extraCount = {}, 0
+
+local function sendExtraItems(target)
+    if extraCount > 0 and type(TriggerClientEvent) == "function" then
+        TriggerClientEvent("cta:inventory:itemDefs", target, extraItems)
+    end
+end
+
+local function registerItem(id, raw)
+    if type(id) ~= "string" or type(raw) ~= "table" then
+        return false, "item id must be a string and its definition a table"
+    end
+    local key = string.lower(id)
+    if #key == 0 or #key > 48 or not key:match("^[%w_]+$") then
+        return false, "item id must be 1-48 letters, digits or _"
+    end
+    local existing = InventoryConfig.items[key]
+    if existing ~= nil and extraItems[key] == nil then
+        return true, "built-in"
+    end
+    if existing == nil and extraCount >= MAX_EXTRA_ITEMS then
+        return false, "too many registered items"
+    end
+    local weight = tonumber(raw.weightGrams or raw.weight) or 0
+    if not isFiniteNumber(weight) or weight < 0 or weight > 1000000 then
+        return false, "weight must be 0..1000000 grams"
+    end
+    local stackable = raw.stackable ~= false and raw.stack ~= false
+    local maxStack = math.floor(tonumber(raw.maxStack) or (stackable and InventoryConfig.maxQty or 1))
+    if maxStack < 1 or maxStack > InventoryConfig.maxQty then
+        maxStack = stackable and InventoryConfig.maxQty or 1
+    end
+    local label = tostring(raw.label or key):sub(1, 64)
+    local def = {
+        label = label,
+        weightGrams = math.floor(weight),
+        stackable = stackable,
+        maxStack = maxStack,
+        usable = raw.usable and "event" or nil,
+        description = raw.description and tostring(raw.description):sub(1, 256) or nil,
+    }
+    -- `shelfLifeMinutes`, or ox_inventory's `degrade` (minutes): the item goes bad after that.
+    local life = tonumber(raw.shelfLifeMinutes or raw.degrade)
+    if life ~= nil and isFiniteNumber(life) and life > 0 then
+        def.shelfLifeMinutes = math.min(life, 525600)
+    end
+    if existing == nil then
+        extraCount = extraCount + 1
+    end
+    extraItems[key] = def
+    InventoryConfig.items[key] = def
+    return true
+end
+
+exports("RegisterItems", function(defs)
+    if type(defs) ~= "table" then
+        return { ok = false, error = "expected a table of item definitions" }
+    end
+    local added, errors = 0, {}
+    for id, def in pairs(defs) do
+        local ok, err = registerItem(id, def)
+        if ok then
+            added = added + 1
+        else
+            errors[#errors + 1] = tostring(id) .. ": " .. tostring(err)
+        end
+    end
+    if added > 0 and storage == "sqlite" then
+        -- Rows for items that were unknown when a player's inventory was read come back now.
+        playerInventories = {}
+    end
+    sendExtraItems(-1)
+    return { ok = #errors == 0, count = added, errors = errors }
+end)
+
+exports("GetItemDefs", function()
+    local out = {}
+    for id, def in pairs(InventoryConfig.items) do
+        out[id] = {
+            label = def.label,
+            weightGrams = def.weightGrams,
+            stackable = def.stackable ~= false,
+            maxStack = def.maxStack,
+            usable = def.usable ~= nil or (tonumber(def.heal) or 0) > 0,
+            description = def.description,
+        }
+    end
+    return out
+end)
+
+AddEventHandler("playerJoining", function(src)
+    local pid = parsePlayerId(src) or parsePlayerId(source)
+    if pid ~= nil then
+        sendExtraItems(pid)
+    end
+end)
+
+-- Removes food that went bad from online players and tells them.
+local function spoilExpiredFood()
+    if InventoryConfig.spoilage == false then
+        return
+    end
+    local now = os.time()
+    for pid, ctaId in pairs(activeCtaByPid) do
+        local inv = playerInventories[ctaId]
+        local byItem = freshness[ctaId]
+        if inv ~= nil and byItem ~= nil then
+            local spoiled = {}
+            for itemId, list in pairs(byItem) do
+                local n = 0
+                while list[n + 1] ~= nil and list[n + 1] <= now do
+                    n = n + 1
+                end
+                if n > 0 then
+                    spoiled[itemId] = math.min(n, inv[itemId] or 0)
+                end
+            end
+            for itemId, n in pairs(spoiled) do
+                if n > 0 and removeItem(pid, itemId, n) then
+                    local def = InventoryConfig.items[itemId]
+                    local label = (def and def.label) or itemId
+                    TriggerClientEvent("cta:inventory:spoiled", pid, itemId, n, label)
+                    TriggerEvent("cta:inventory:itemSpoiled", pid, itemId, n)
+                end
+            end
+        end
+    end
+end
+SpoilExpiredFood = spoilExpiredFood
+
+if type(CreateThread) == "function" and type(Wait) == "function" then
+    CreateThread(function()
+        while true do
+            Wait(math.max(5, tonumber(InventoryConfig.spoilCheckSeconds) or 30) * 1000)
+            spoilExpiredFood()
+        end
+    end)
+end
+
+exports("GetFreshness", function(src)
+    local inv, _, ctaId = ensureInventory(src)
+    if not inv or ctaId == nil then
+        return {}
+    end
+    reconcileFresh(ctaId, inv)
+    local now = os.time()
+    local out = {}
+    for itemId, list in pairs(freshOf(ctaId)) do
+        local left = {}
+        for i = 1, #list do
+            left[i] = math.max(0, list[i] - now)
+        end
+        out[itemId] = left
+    end
+    return out
 end)
 
 exports("AddItem", function(src, itemId, qty)

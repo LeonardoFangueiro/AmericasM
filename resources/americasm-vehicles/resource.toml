@@ -19,6 +19,8 @@ client = ["client/main.lua"]
 
 [exports]
 server = [
+    { name = "spawnPlayerVehicle", params = ["playerId: integer", "model: string"], returns = "table", description = "Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }." },
+    { name = "listModels", params = [], returns = "table", description = "The curated vehicle catalog: { model, label, class, seats } sorted by label." },
     { name = "getPlayerVehicle", params = ["playerId: integer"], returns = "table?", description = "Returns the player's currently spawned personal vehicle record." },
     { name = "isVehicleLocked", params = ["netId: integer"], returns = "boolean", description = "Returns true if the specified vehicle is currently locked." },
     { name = "getActiveVehicleCount", params = [], returns = "integer", description = "Returns total active personal vehicles tracked by this resource." },

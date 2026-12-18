@@ -150,6 +150,10 @@ enum SlotClaim {
 
 /// Longest unread wait credited to movement checks after a server stall. Past this the server
 /// is so far behind that players are being dropped anyway.
+/// Message ids for client script events sent in pieces (`event_fragments`).
+static NEXT_SCRIPT_EVENT_FRAGMENT_ID: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(1);
+
 const MAX_RECEIVE_LAG: Duration = Duration::from_secs(5);
 
 /// Maximum incoming UDP datagrams processed per `step()` call.
@@ -2560,6 +2564,8 @@ struct ClientSlot {
     script_backlog_bytes: usize,
     /// Script events dropped because `script_backlog` was full.
     script_backlog_drops: u64,
+    /// Client script events over 900 bytes arriving in `__am:frag` pieces.
+    event_pieces: americasm_scripting::event_fragments::Reassembler,
     player_id: PlayerId,
     addr: SocketAddr,
     identity_id: PlayerIdentityId,
@@ -7756,57 +7762,83 @@ impl Server {
                         continue;
                     }
                 };
-                match target {
-                    EventTarget::Broadcast => {
-                        let filtered = chat_origin.filter(|origin| !origin.is_essential());
-                        // While any client has script events waiting, a broadcast joins each
-                        // queue so it cannot overtake them.
-                        if filtered.is_some()
-                            || self.clients.values().any(|c| !c.script_backlog.is_empty())
-                        {
-                            let mut recipients: Vec<PlayerId> = self.clients.keys().collect();
-                            if let Some(origin) = filtered {
-                                self.player_blocks
-                                    .filter_text_recipients(origin, &mut recipients);
+                // Over one network event: send it in pieces the client puts back together.
+                let parts: Vec<(String, Vec<u8>)> =
+                    if americasm_scripting::event_fragments::needs_split(payload.len()) {
+                        let id = NEXT_SCRIPT_EVENT_FRAGMENT_ID
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        match americasm_scripting::event_fragments::split(id, &name, &payload) {
+                            Some(pieces) => pieces
+                                .into_iter()
+                                .map(|p| {
+                                    (
+                                        americasm_scripting::event_fragments::EVENT_FRAGMENT
+                                            .to_owned(),
+                                        p,
+                                    )
+                                })
+                                .collect(),
+                            None => {
+                                tracing::warn!(event = %name, bytes = payload.len(), "dropped client script event over the 64 KiB limit");
+                                continue;
                             }
-                            for dest_id in recipients {
-                                let msg = ReliableMsg::NetEvent {
+                        }
+                    } else {
+                        vec![(name, payload)]
+                    };
+                for (name, payload) in parts {
+                    match target {
+                        EventTarget::Broadcast => {
+                            let filtered = chat_origin.filter(|origin| !origin.is_essential());
+                            // While any client has script events waiting, a broadcast joins each
+                            // queue so it cannot overtake them.
+                            if filtered.is_some()
+                                || self.clients.values().any(|c| !c.script_backlog.is_empty())
+                            {
+                                let mut recipients: Vec<PlayerId> = self.clients.keys().collect();
+                                if let Some(origin) = filtered {
+                                    self.player_blocks
+                                        .filter_text_recipients(origin, &mut recipients);
+                                }
+                                for dest_id in recipients {
+                                    let msg = ReliableMsg::NetEvent {
+                                        target: EventTarget::Broadcast,
+                                        sender_id: PlayerId::SERVER,
+                                        name: name.clone(),
+                                        payload: payload.clone(),
+                                    };
+                                    self.queue_script_event(dest_id, msg, now);
+                                }
+                                continue;
+                            }
+                            self.broadcast_reliable(
+                                ReliableMsg::NetEvent {
                                     target: EventTarget::Broadcast,
                                     sender_id: PlayerId::SERVER,
-                                    name: name.clone(),
-                                    payload: payload.clone(),
-                                };
-                                self.queue_script_event(dest_id, msg, now);
-                            }
-                            continue;
+                                    name,
+                                    payload,
+                                },
+                                None,
+                                now,
+                            );
                         }
-                        self.broadcast_reliable(
-                            ReliableMsg::NetEvent {
-                                target: EventTarget::Broadcast,
+                        EventTarget::Player(dest_id) => {
+                            if let Some(origin) = chat_origin
+                                && !origin.is_essential()
+                                && self.player_blocks.is_text_blocked(dest_id, origin)
+                            {
+                                continue;
+                            }
+                            let msg = ReliableMsg::NetEvent {
+                                target: EventTarget::Player(dest_id),
                                 sender_id: PlayerId::SERVER,
                                 name,
                                 payload,
-                            },
-                            None,
-                            now,
-                        );
-                    }
-                    EventTarget::Player(dest_id) => {
-                        if let Some(origin) = chat_origin
-                            && !origin.is_essential()
-                            && self.player_blocks.is_text_blocked(dest_id, origin)
-                        {
-                            continue;
+                            };
+                            self.queue_script_event(dest_id, msg, now);
                         }
-                        let msg = ReliableMsg::NetEvent {
-                            target: EventTarget::Player(dest_id),
-                            sender_id: PlayerId::SERVER,
-                            name,
-                            payload,
-                        };
-                        self.queue_script_event(dest_id, msg, now);
+                        EventTarget::Server => {}
                     }
-                    EventTarget::Server => {}
                 }
             }
         }
@@ -12300,6 +12332,7 @@ impl Server {
                 script_backlog: VecDeque::new(),
                 script_backlog_bytes: 0,
                 script_backlog_drops: 0,
+                event_pieces: Default::default(),
                 acked_snapshot_tick: 0,
                 acked_bits: 0,
                 has_acked_snapshot: false,
@@ -15512,6 +15545,55 @@ impl Server {
         payload: Vec<u8>,
         now: Instant,
     ) {
+        use americasm_scripting::event_fragments::EVENT_FRAGMENT;
+        // A client script event over 900 bytes arrives in pieces. Each piece already spent the
+        // event budget; the whole event goes through the normal checks with the 64 KiB limit,
+        // and never into the reserved `__` namespaces.
+        if target == EventTarget::Server && name == EVENT_FRAGMENT {
+            let Some(client) = self.clients.get_mut(&sender_id) else {
+                return;
+            };
+            let Some((whole_name, whole_payload)) = client.event_pieces.push(&payload, now) else {
+                return;
+            };
+            if whole_name.starts_with("__") {
+                tracing::warn!(
+                    security_event = "reserved_system_event_spoof",
+                    %sender_id,
+                    event = %whole_name,
+                    "rejected reserved event sent in pieces"
+                );
+                return;
+            }
+            self.handle_net_event_sized(
+                sender_id,
+                target,
+                whole_name,
+                whole_payload,
+                now,
+                americasm_scripting::MAX_EVENT_PAYLOAD_BYTES,
+            );
+            return;
+        }
+        self.handle_net_event_sized(
+            sender_id,
+            target,
+            name,
+            payload,
+            now,
+            americasm_proto::MAX_EVENT_PAYLOAD_LEN,
+        );
+    }
+
+    fn handle_net_event_sized(
+        &mut self,
+        sender_id: PlayerId,
+        target: EventTarget,
+        name: String,
+        payload: Vec<u8>,
+        now: Instant,
+        max_payload: usize,
+    ) {
         // Encrypted post-handshake LMP3 capability negotiation (100% V2 <-> V3 cross-compatible).
         if target == EventTarget::Server && name == EVENT_LMP3_HELLO {
             // M2-LMP3-01: strictly single-shot per session (prevents rate-limiter resets & snapshot floods).
@@ -16359,10 +16441,11 @@ impl Server {
         }
 
         // Handle reserved internal `__am:*` system events exclusively in Rust before Lua dispatch!
-        if let Err(err) = crate::security::validate_net_event_envelope(
+        if let Err(err) = crate::security::validate_net_event_envelope_sized(
             &name,
             &payload,
             target == EventTarget::Server,
+            max_payload,
         ) {
             tracing::warn!(
                 security_event = "invalid_net_event_envelope",

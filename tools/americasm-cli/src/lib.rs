@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod harness;
 pub mod i18n;
 pub mod import_fivem;
+pub mod parity;
 pub mod scaffold;
 pub mod sig_verify;
 pub mod stress;
@@ -20,8 +21,8 @@ pub mod workbench;
 pub use americasm_api_docgen::{DocgenReport, generate_docs};
 pub use asset_check::{AssetCheckFileOutcome, AssetCheckReport, check_assets};
 pub use compat_report::{
-    KnownGlobals, MissingCall, ResourceCompat, analyse_resource, find_compat_dir,
-    probe_known_globals,
+    CallState, CalledName, CorpusFixture, CorpusResource, CorpusScore, KnownGlobals, MissingCall,
+    ResourceCompat, analyse_resource, find_compat_dir, load_named_natives, probe_known_globals,
 };
 pub use conflicts::{
     CONFLICT_REPORT_SCHEMA_VERSION, ConflictDetectorConfig, ConflictDiagnostic, ConflictExitCode,

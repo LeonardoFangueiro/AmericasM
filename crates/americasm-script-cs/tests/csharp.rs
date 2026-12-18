@@ -21,6 +21,13 @@ use americasm_scripting::{
     InMemoryHostApi, OutboundEvent, ScriptEvent, ScriptRuntime, ScriptSide, ScriptValue,
 };
 
+/// The .NET side serves one server thread; the tests take turns.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn target() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -51,6 +58,7 @@ fn logs(host: &InMemoryHostApi, out: &mut Vec<String>) {
 
 #[test]
 fn csharp_scripts_run_over_the_lua_api() {
+    let _serial = serial();
     let runtime = target().join("dotnet");
     let fixture = target().join("dotnet-fixture").join("Fixture.dll");
     if !fixture.is_file()
@@ -330,6 +338,7 @@ impl AssemblyLoader for FailingLoader {
 /// registered by `server/main.lua` MUST be completely rolled back!
 #[test]
 fn failed_dll_load_rolls_back_lua_commands_events_exports_and_outbound_ops() {
+    let _serial = serial();
     let root = std::env::temp_dir().join(format!(
         "americasm_cs_rollback_{}",
         std::process::id()
@@ -387,5 +396,117 @@ TriggerClientEvent("ghost:client", -1, "leaked")
         "PR53-04: host commands registered by Lua before failed .dll must be purged"
     );
 
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// FiveM-style C# (`CitizenFX.Core`): needs the runtime build (with
+/// `dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/dotnet`) and
+/// `dotnet build dotnet/tests/CfxFixture -c Release -o target/dotnet-cfx-fixture`.
+#[test]
+fn fivem_csharp_scripts_run_through_the_citizenfx_api() {
+    let _serial = serial();
+    let runtime = target().join("dotnet");
+    let fixture = target().join("dotnet-cfx-fixture").join("CfxFixture.dll");
+    if !fixture.is_file() || !runtime.join("CitizenFX.Core.Server.dll").is_file() {
+        assert!(
+            std::env::var_os("AMERICASM_CS_TESTS").is_none(),
+            "the CitizenFX builds are missing"
+        );
+        eprintln!("skipped: build CitizenFX.Core.Server and the CfxFixture first");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("americasm_cfx_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let bank = make_resource(
+        &root.join("bank"),
+        "bank",
+        &["server/main.lua"],
+        "exports('balance', function(p) return p * 10 end)\n\
+         exports('quote', function() return exports.shop:price('bread'), exports.shop:spot() end)",
+    );
+    let shop_dir = root.join("shop");
+    fs::create_dir_all(shop_dir.join("bin")).unwrap();
+    fs::copy(&fixture, shop_dir.join("bin/CfxFixture.dll")).unwrap();
+    let shop = make_resource(&shop_dir, "shop", &["server/main.lua", "bin/CfxFixture.dll"], "");
+
+    let host = InMemoryHostApi::new();
+    let config = LuaSandboxConfig {
+        hard_budget_us: 200_000,
+        ..LuaSandboxConfig::default()
+    };
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, config);
+    rt.set_assembly_loader(Some(Arc::new(CsLoader { dir: runtime })));
+    rt.load_resource(&bank, &host).unwrap();
+    rt.load_resource(&shop, &host).unwrap();
+    let mut out = Vec::new();
+    logs(&host, &mut out);
+
+    let vec = ScriptValue::Map(
+        [("x", 3.0), ("y", 4.0), ("z", 0.0)]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), ScriptValue::Float(v)))
+            .collect(),
+    );
+    for (name, source, args) in [
+        (
+            "cfx:buy",
+            Some(PlayerId(7)),
+            vec![ScriptValue::Str("bread".into()), ScriptValue::Int(2)],
+        ),
+        ("cfx:where", None, vec![vec]),
+        ("cfx:attr", Some(PlayerId(9)), vec![ScriptValue::Int(21)]),
+    ] {
+        rt.dispatch_event(
+            &ScriptEvent {
+                name: name.to_owned(),
+                source,
+                args,
+            },
+            &host,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        logs(&host, &mut out);
+    }
+    let mut events = host.drain_outbound_events();
+    assert!(
+        rt.dispatch_command(PlayerId(3), "cfxcmd", &["a".to_owned()], "cfxcmd a", &host)
+            .unwrap()
+    );
+    logs(&host, &mut out);
+
+    // A Lua resource calls the C# exports: an int, and a CitizenFX vector as a table.
+    let price = rt.call_export("bank", "quote", vec![], &host).unwrap();
+    assert_eq!(price, ScriptValue::Int(5));
+
+    for _ in 0..5 {
+        rt.tick(60, &host).unwrap();
+        logs(&host, &mut out);
+        events.extend(host.drain_outbound_events());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let all = out.join("\n");
+    for want in [
+        "buy 7 bread 2",
+        "where 3 4 0 5",
+        "attr 9 42 shop 1.0.0",
+        "bank 30",
+        "cfxcmd 3 1 cfxcmd a",
+    ] {
+        assert!(all.contains(want), "no {want:?} in:\n{all}");
+    }
+    let bought = events
+        .iter()
+        .find_map(|e| match e {
+            OutboundEvent::Client { name, args, .. } if name == "cfx:bought" => Some(args),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no cfx:bought in {events:?}"));
+    assert_eq!(bought[0], ScriptValue::Str("bread".into()));
+    assert!(matches!(&bought[1], ScriptValue::Map(m) if m.len() == 3), "{bought:?}");
+    assert!(
+        events.iter().any(|e| matches!(e, OutboundEvent::Local { name, .. } if name == "cfx:ticked")),
+        "no cfx:ticked from the [Tick] method in {events:?}"
+    );
+    rt.unload_resource_with_host("shop", &host).unwrap();
     let _ = fs::remove_dir_all(&root);
 }

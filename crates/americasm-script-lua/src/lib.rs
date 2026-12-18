@@ -31,13 +31,14 @@ mod draw_lua;
 pub mod language_tag;
 pub mod sandbox;
 mod dui_lua;
+mod func_ref;
 mod settings_tab_lua;
 mod world_env_lua;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Poison-tolerant locking: a panic while holding a guard must not make every later call panic.
 /// Only for plain-data state (maps/vecs/counters); not used for the Lua VM mutex.
@@ -209,6 +210,10 @@ end
 
 /// Rolling telemetry window size (64 ticks per `performance design guidelines` §3.3).
 const METRICS_WINDOW: usize = 64;
+/// A single script call this long is a hitch the server console names (`resource X took N ms`).
+const HITCH_LOG_US: u64 = 50_000;
+/// At most one hitch line per resource in this window.
+const HITCH_LOG_INTERVAL: Duration = Duration::from_secs(30);
 const METRICS_MASK: usize = METRICS_WINDOW - 1;
 const _: () = assert!(METRICS_WINDOW.is_power_of_two());
 
@@ -1358,6 +1363,8 @@ struct ResourceVm {
     /// the Lua state it uses.
     assemblies: Option<Box<dyn std::any::Any + Send>>,
     name: String,
+    /// Sends and receives functions across resources.
+    refs: func_ref::FuncRefScope,
     lua: Lua,
     watchdog: Arc<WatchdogState>,
     regs: Arc<Mutex<LocalReg>>,
@@ -1370,6 +1377,8 @@ struct ResourceVm {
     consecutive_watchdog_strikes: u32,
     watchdog_strikes: WatchdogStrikeWindow,
     metrics: ResourceMetrics,
+    /// When this resource's last hitch line was written (rate limit).
+    last_hitch_log: Option<Instant>,
 }
 
 impl ResourceVm {
@@ -1421,6 +1430,20 @@ impl ResourceVm {
         if warned {
             self.metrics.warnings = self.metrics.warnings.saturating_add(1);
         }
+        if elapsed_us >= HITCH_LOG_US
+            && self
+                .last_hitch_log
+                .is_none_or(|at| at.elapsed() >= HITCH_LOG_INTERVAL)
+        {
+            self.last_hitch_log = Some(Instant::now());
+            tracing::warn!(
+                resource = %self.name,
+                elapsed_ms = elapsed_us / 1000,
+                "resource '{}' took {} ms in one script call; the server tick waited for it (resmon shows its tick times)",
+                self.name,
+                elapsed_us / 1000
+            );
+        }
         if tripped {
             self.metrics.throttled_ticks = self.metrics.throttled_ticks.saturating_add(1);
         }
@@ -1448,6 +1471,24 @@ impl ResourceVm {
         export_name: &str,
         args: &[ScriptValue],
     ) -> Result<ScriptValue, ScriptError> {
+        self.call_registered_export_multi(invoker, export_name, args)
+            .map(|mut values| {
+                if values.is_empty() {
+                    ScriptValue::Null
+                } else {
+                    values.swap_remove(0)
+                }
+            })
+    }
+
+    /// Like [`Self::call_registered_export`], but keeps every value the export returned
+    /// (`return ok, response`), so Lua callers get them all, as in FiveM.
+    fn call_registered_export_multi(
+        &mut self,
+        invoker: Option<&str>,
+        export_name: &str,
+        args: &[ScriptValue],
+    ) -> Result<Vec<ScriptValue>, ScriptError> {
         let func: Function = {
             let reg = self.regs.lock_recover();
             let key = reg
@@ -1466,7 +1507,7 @@ impl ResourceVm {
         };
         let mut lua_args = MultiValue::new();
         for a in args {
-            let lv = script_to_lua_value(&self.lua, a).map_err(|e| ScriptError::Runtime {
+            let lv = self.refs.to_lua(&self.lua, a).map_err(|e| ScriptError::Runtime {
                 resource: self.name.clone(),
                 message: e.to_string(),
             })?;
@@ -1476,7 +1517,7 @@ impl ResourceVm {
         let res = {
             let _invoker = InvokingResourceGuard::enter(&self.regs, invoker);
             let _guard = self.watchdog.arm(None);
-            func.call::<Value>(lua_args)
+            func.call::<MultiValue>(lua_args)
         };
         let elapsed = self.watchdog.last_elapsed_us();
         let warned = self.watchdog.warned();
@@ -1489,7 +1530,11 @@ impl ResourceVm {
             message: format!("export '{}:{export_name}' failed: {message}", self.name),
         };
         match res {
-            Ok(v) => lua_to_script_value(v, 0).map_err(|e| failed(e.to_string())),
+            Ok(values) => values
+                .into_iter()
+                .map(|v| self.refs.to_script(&self.lua, v))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| failed(e.to_string())),
             Err(_e) if tripped => Err(ScriptError::WatchdogTimeout {
                 resource: self.name.clone(),
                 elapsed_us: elapsed,
@@ -1504,6 +1549,54 @@ impl ResourceVm {
 }
 
 type SharedVmMap = Arc<Mutex<BTreeMap<String, Arc<Mutex<ResourceVm>>>>>;
+/// `provides` aliases of loaded resources: alias -> resource that provides it.
+type SharedAliases = Arc<Mutex<HashMap<String, String>>>;
+/// Manifest values `GetResourceMetadata` reads: resource -> key -> values in order.
+type SharedMetadata = Arc<Mutex<HashMap<String, HashMap<String, Vec<String>>>>>;
+
+/// The FiveM metadata keys a resource's manifest answers for (`version`, `author`, ...).
+fn resource_metadata(res: &ResourceBundle) -> HashMap<String, Vec<String>> {
+    let meta = &res.manifest.resource;
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for (key, value) in [
+        ("name", &meta.name),
+        ("version", &meta.version),
+        ("author", &meta.author),
+        ("description", &meta.description),
+    ] {
+        if !value.is_empty() {
+            out.insert(key.to_owned(), vec![value.clone()]);
+        }
+    }
+    let deps: Vec<String> = meta.dependencies.iter().map(|d| d.name.clone()).collect();
+    if !deps.is_empty() {
+        out.insert("dependency".to_owned(), deps.clone());
+        out.insert("dependencies".to_owned(), deps);
+    }
+    if !meta.provides.is_empty() {
+        out.insert("provide".to_owned(), meta.provides.clone());
+    }
+    out.insert("fx_version".to_owned(), vec!["cerulean".to_owned()]);
+    out.insert("lua54".to_owned(), vec!["yes".to_owned()]);
+    out
+}
+
+/// The loaded resource a script means by `name`: the resource of that name, else the one that
+/// provides it (a stand-in such as `americasm-target` for `ox_target`).
+fn resolve_resource_name(
+    vms: &BTreeMap<String, Arc<Mutex<ResourceVm>>>,
+    aliases: &SharedAliases,
+    name: &str,
+) -> String {
+    if vms.contains_key(name) {
+        return name.to_owned();
+    }
+    aliases
+        .lock_recover()
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| name.to_owned())
+}
 
 /// Sandboxed Lua 5.4 multi-resource runtime implementing [`ScriptRuntime`].
 /// Runs the compiled .NET assemblies (`.dll`) a server resource lists among its scripts, over
@@ -1532,6 +1625,12 @@ pub struct LuaScriptRuntime {
     quarantined: Mutex<HashMap<String, ResourceMetrics>>,
     bridge: Arc<Mutex<BridgeState>>,
     export_call_depth: Arc<AtomicUsize>,
+    /// Functions passed between this runtime's resources.
+    func_refs: func_ref::SharedFuncRefs,
+    /// Names loaded resources provide for others (`[resource] provides`).
+    aliases: SharedAliases,
+    /// Manifest values of loaded resources for `GetResourceMetadata`.
+    metadata: SharedMetadata,
     scratch_vms: Vec<Arc<Mutex<ResourceVm>>>,
     /// While set, an event dispatch reaches only this resource (see `settings_changed`).
     event_target: Option<String>,
@@ -1618,6 +1717,9 @@ impl LuaScriptRuntime {
             quarantined: Mutex::new(HashMap::new()),
             bridge: Arc::new(Mutex::new(BridgeState::default())),
             export_call_depth: Arc::new(AtomicUsize::new(0)),
+            func_refs: Arc::default(),
+            aliases: Arc::default(),
+            metadata: Arc::default(),
             scratch_vms: Vec::new(),
             event_target: None,
             typed_events: TypedEventRegistry::new(),
@@ -1626,6 +1728,37 @@ impl LuaScriptRuntime {
             watchdog_clock: Arc::new(Instant::now),
             pending_nui: Vec::new(),
         }
+    }
+
+    fn ref_scope(
+        &self,
+        resource: &str,
+        watchdog: &Arc<WatchdogState>,
+        regs: &Arc<Mutex<LocalReg>>,
+    ) -> func_ref::FuncRefScope {
+        func_ref::FuncRefScope {
+            refs: Arc::clone(&self.func_refs),
+            resource: Arc::from(resource),
+            watchdog: Arc::clone(watchdog),
+            regs: Arc::clone(regs),
+            depth: Arc::clone(&self.export_call_depth),
+        }
+    }
+
+    /// Runs a full garbage collection in every resource's VM (frees what scripts dropped,
+    /// including proxies of functions from other resources).
+    pub fn collect_garbage(&self) {
+        let vms: Vec<_> = self.vms.lock_recover().values().cloned().collect();
+        for vm in vms {
+            let vm = vm.lock().expect("vm lock");
+            let _ = vm.lua.gc_collect();
+            let _ = vm.lua.gc_collect();
+        }
+    }
+
+    /// Function references alive in this runtime (all resources).
+    pub fn function_ref_count(&self) -> usize {
+        self.func_refs.lock_recover().len()
     }
 
     /// Overrides the monotonic clock used by the rolling single-call watchdog strike window
@@ -1835,6 +1968,9 @@ impl LuaScriptRuntime {
     ) {
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         let final_metrics = removed
             .map(|arc| {
                 let mut vm = arc.lock().expect("vm lock");
@@ -1921,6 +2057,9 @@ impl LuaScriptRuntime {
         self.typed_events.unregister_resource(name);
         self.close_resource_websockets(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         if let Some(vm_arc) = removed {
             let mut vm = vm_arc.lock().expect("vm lock");
             // The resource's assemblies stop before its Lua state goes.
@@ -3665,18 +3804,20 @@ impl LuaScriptRuntime {
         {
             let res = resource_name.to_owned();
             let bridge = self.bridge.clone();
+            let scope = self.ref_scope(resource_name, watchdog, &local_handlers);
             globals.set(
                 "TriggerEvent",
-                lua.create_function(move |_, (name, args): (String, MultiValue)| {
+                lua.create_function(move |lua, (name, args): (String, MultiValue)| {
                     // Backend answers and socket events only ever come from the server itself.
                     if name == EVENT_HTTP_RESPONSE || name.starts_with("onWebSocket") {
                         return Err(mlua::Error::RuntimeError(format!(
                             "cannot TriggerEvent '{name}': it is raised by the server only"
                         )));
                     }
+                    // Local events stay in this process: functions may go along.
                     let mut svs = Vec::with_capacity(args.len());
                     for a in args {
-                        svs.push(lua_to_script_value(a, 0)?);
+                        svs.push(scope.to_script(lua, a)?);
                     }
                     let mut br = bridge.lock_recover();
                     br.queue_event(OutboundEvent::Local {
@@ -4586,12 +4727,75 @@ impl LuaScriptRuntime {
         // `GetResourceState(name)` -> "started" for loaded resources, else "missing".
         {
             let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
             let own = resource_name.to_owned();
             globals.set(
                 "GetResourceState",
                 lua.create_function(move |_, name: String| {
-                    let loaded = name == own || vms.lock_recover().contains_key(&name);
+                    let loaded = name == own
+                        || vms.lock_recover().contains_key(&name)
+                        || aliases.lock_recover().contains_key(&name);
                     Ok(if loaded { "started" } else { "missing" })
+                })?,
+            )?;
+        }
+        // `GetResourceMetadata(resource, key[, index])` / `GetNumResourceMetadata(resource, key)`:
+        // the manifest's name, version, author, description, dependency and provide entries.
+        {
+            let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
+            let metadata = self.metadata.clone();
+            globals.set(
+                "GetResourceMetadata",
+                lua.create_function(
+                    move |_, (res, key, index): (String, String, Option<i64>)| {
+                        let name = resolve_resource_name(&vms.lock_recover(), &aliases, &res);
+                        let index = usize::try_from(index.unwrap_or(0)).ok();
+                        Ok(metadata.lock_recover().get(&name).and_then(|m| {
+                            m.get(&key).and_then(|v| index.and_then(|i| v.get(i).cloned()))
+                        }))
+                    },
+                )?,
+            )?;
+            let vms = self.vms.clone();
+            let aliases = self.aliases.clone();
+            let metadata = self.metadata.clone();
+            globals.set(
+                "GetNumResourceMetadata",
+                lua.create_function(move |_, (res, key): (String, String)| {
+                    let name = resolve_resource_name(&vms.lock_recover(), &aliases, &res);
+                    Ok(metadata
+                        .lock_recover()
+                        .get(&name)
+                        .and_then(|m| m.get(&key))
+                        .map_or(0, Vec::len))
+                })?,
+            )?;
+        }
+        // `GetNumResources()` / `GetResourceByFindIndex(i)`: the loaded resources, sorted by name,
+        // counting the calling resource (its VM is not in the map while its script first runs).
+        {
+            let vms = self.vms.clone();
+            let own = resource_name.to_owned();
+            let names = move || -> Vec<String> {
+                let mut all: Vec<String> = vms.lock_recover().keys().cloned().collect();
+                if !all.contains(&own) {
+                    all.push(own.clone());
+                    all.sort();
+                }
+                all
+            };
+            let list = names.clone();
+            globals.set(
+                "GetNumResources",
+                lua.create_function(move |_, ()| Ok(list().len()))?,
+            )?;
+            globals.set(
+                "GetResourceByFindIndex",
+                lua.create_function(move |_, index: i64| {
+                    Ok(usize::try_from(index)
+                        .ok()
+                        .and_then(|i| names().into_iter().nth(i)))
                 })?,
             )?;
         }
@@ -7732,10 +7936,12 @@ impl LuaScriptRuntime {
         {
             let self_res = resource_name.to_owned();
             let vms_ref = self.vms.clone();
+            let aliases_ref = self.aliases.clone();
             let regs_for_call = local_handlers.clone();
             let regs_for_self_export = local_handlers;
             let caller_wd = Arc::clone(watchdog);
             let export_depth = Arc::clone(&self.export_call_depth);
+            let scope_outer = self.ref_scope(resource_name, watchdog, &regs_for_self_export);
 
             let exports_tbl = lua.create_table()?;
             let exports_mt = lua.create_table()?;
@@ -7760,18 +7966,25 @@ impl LuaScriptRuntime {
                     let proxy_mt = lua.create_table()?;
                     let self_res_inner = self_res.clone();
                     let vms_inner = vms_ref.clone();
+                    let aliases_inner = aliases_ref.clone();
                     let self_regs_inner = regs_for_self_export.clone();
                     let wd_outer = Arc::clone(&caller_wd);
                     let depth_outer = Arc::clone(&export_depth);
+                    let scope_mid = scope_outer.clone();
                     proxy_mt.set(
                         "__index",
                         lua.create_function(move |lua, (proxy_tbl, export_name): (Table, String)| {
-                            let target_res = target_res.clone();
                             let self_res = self_res_inner.clone();
                             let vms = vms_inner.clone();
+                            let target_res = resolve_resource_name(
+                                &vms.lock_recover(),
+                                &aliases_inner,
+                                &target_res,
+                            );
                             let self_regs = self_regs_inner.clone();
                             let wd_call = Arc::clone(&wd_outer);
                             let depth_call = Arc::clone(&depth_outer);
+                            let scope = scope_mid.clone();
                             let proxy_ptr = proxy_tbl.to_pointer() as usize;
                             lua.create_function(move |lua, args: MultiValue| {
                                 wd_call.check_budget()?;
@@ -7785,7 +7998,7 @@ impl LuaScriptRuntime {
                                 }
                                 let mut sv_args = Vec::new();
                                 for a in iter {
-                                    sv_args.push(lua_to_script_value(a, 0)?);
+                                    sv_args.push(scope.to_script(lua, a)?);
                                 }
 
                                 if target_res == self_res {
@@ -7801,9 +8014,9 @@ impl LuaScriptRuntime {
                                     };
                                     let mut mv = MultiValue::new();
                                     for a in &sv_args {
-                                        mv.push_back(script_to_lua_value(lua, a)?);
+                                        mv.push_back(scope.to_lua(lua, a)?);
                                     }
-                                    let out = func.call::<Value>(mv)?;
+                                    let out = func.call::<MultiValue>(mv)?;
                                     wd_call.check_budget()?;
                                     return Ok(out);
                                 }
@@ -7825,7 +8038,7 @@ impl LuaScriptRuntime {
                                 })?;
                                 let result = {
                                     let _export_wait = wd_call.pause_for_export();
-                                    locked.call_registered_export(
+                                    locked.call_registered_export_multi(
                                         Some(&self_res),
                                         &export_name,
                                         &sv_args,
@@ -7834,7 +8047,11 @@ impl LuaScriptRuntime {
                                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                                 drop(locked);
                                 wd_call.check_budget()?;
-                                script_to_lua_value(lua, &result)
+                                let mut out = MultiValue::new();
+                                for v in &result {
+                                    out.push_back(scope.to_lua(lua, v)?);
+                                }
+                                Ok(out)
                             })
                         })?,
                     )?;
@@ -8801,7 +9018,13 @@ impl LuaScriptRuntime {
                 } else {
                     let mut mv = MultiValue::new();
                     for arg in effective_args {
-                        let lv = script_to_lua_value(&vm.lua, arg).map_err(|e| {
+                        // Functions only arrive with local events (never from the network).
+                        let lv = if is_network {
+                            script_to_lua_value(&vm.lua, arg)
+                        } else {
+                            vm.refs.to_lua(&vm.lua, arg)
+                        };
+                        let lv = lv.map_err(|e| {
                             ScriptError::Runtime {
                                 resource: vm.name.clone(),
                                 message: e.to_string(),
@@ -8934,6 +9157,46 @@ impl LuaScriptRuntime {
     }
 }
 
+/// Largest Lua module `LoadResourceModule` runs.
+const MAX_MODULE_BYTES: usize = 4 * 1024 * 1024;
+
+/// `LoadResourceModule(path[, resource])`: runs a Lua file of this resource (one indexed with
+/// it, so a signed resource only runs verified bytes) and returns its result. What
+/// `lib.require` / `require` of ox_lib-style scripts use; only the resource's own files.
+fn install_module_loader(lua: &Lua, res: &ResourceBundle) -> mlua::Result<()> {
+    let bundle = Arc::new(res.clone());
+    let own = res.name().to_owned();
+    let f = lua.create_function(move |lua, (path, resource): (String, Option<String>)| {
+        if resource.as_deref().is_some_and(|r| r != own) {
+            return Err(mlua::Error::RuntimeError(format!(
+                "LoadResourceModule: '{own}' can only load its own files"
+            )));
+        }
+        if !path.to_ascii_lowercase().ends_with(".lua") {
+            return Err(mlua::Error::RuntimeError(format!(
+                "LoadResourceModule: '{path}' is not a .lua file"
+            )));
+        }
+        let bytes = bundle.read_verified_file(&path).map_err(|e| {
+            mlua::Error::RuntimeError(format!("module '{path}' not found in '{own}': {e}"))
+        })?;
+        if bytes.len() > MAX_MODULE_BYTES {
+            return Err(mlua::Error::RuntimeError(format!(
+                "module '{path}' is larger than {MAX_MODULE_BYTES} bytes"
+            )));
+        }
+        let src = String::from_utf8_lossy(&bytes);
+        let src = crate::hash_literals::rewrite_backtick_hashes(&src);
+        crate::sandbox::reject_to_be_closed_syntax(&src)
+            .map_err(|m| mlua::Error::RuntimeError(format!("{own}/{path}: {m}")))?;
+        lua.load(&*src)
+            .set_name(format!("@{own}/{path}"))
+            .set_mode(mlua::chunk::ChunkMode::Text)
+            .call::<Value>(())
+    })?;
+    lua.globals().set("LoadResourceModule", f)
+}
+
 /// Resumes a scheduler-owned coroutine with the CPU watchdog hooked on it, then moves the hook
 /// back to the main thread (mlua keeps a single hooked thread; see `attach_watchdog_hook`).
 fn resume_hooked(
@@ -8961,12 +9224,12 @@ impl LuaScriptRuntime {
         host: &dyn ScriptHostApi,
     ) -> Result<ScriptValue, ScriptError> {
         self.bridge.lock_recover().sync_from_host(host);
-        let vm_arc = self
-            .vms
-            .lock_recover()
-            .get(resource)
-            .cloned()
-            .ok_or_else(|| ScriptError::ResourceNotLoaded(resource.to_owned()))?;
+        let vm_arc = {
+            let vms = self.vms.lock_recover();
+            let name = resolve_resource_name(&vms, &self.aliases, resource);
+            vms.get(&name).cloned()
+        }
+        .ok_or_else(|| ScriptError::ResourceNotLoaded(resource.to_owned()))?;
         let now = self.watchdog_now();
         let (res, quarantine_history) = {
             let mut vm = vm_arc.lock().expect("vm lock");
@@ -9025,6 +9288,9 @@ impl ScriptRuntime for LuaScriptRuntime {
         host: &dyn ScriptHostApi,
     ) -> Result<(), ScriptError> {
         let name = res.name().to_owned();
+        self.metadata
+            .lock_recover()
+            .insert(name.clone(), resource_metadata(res));
         // Two names that normalise to the same `res_<clean>__` DB prefix (e.g. `a-b`, `a_b`,
         // `A--B`) would share each other's SQL tables; the first one loaded keeps the namespace.
         let db_prefix = resource_db_table_prefix(&name);
@@ -9074,6 +9340,14 @@ impl ScriptRuntime for LuaScriptRuntime {
             )
             .and_then(|()| controls_lua::install(&lua, self.side, &self.controls))
         {
+            self.typed_events.unregister_resource(&name);
+            return Err(ScriptError::Runtime {
+                resource: name.clone(),
+                message: e.to_string(),
+            });
+        }
+
+        if let Err(e) = install_module_loader(&lua, res) {
             self.typed_events.unregister_resource(&name);
             return Err(ScriptError::Runtime {
                 resource: name.clone(),
@@ -9202,6 +9476,7 @@ impl ScriptRuntime for LuaScriptRuntime {
         let vm = ResourceVm {
             assemblies,
             name: name.clone(),
+            refs: self.ref_scope(&name, &watchdog, &local_reg),
             lua,
             watchdog,
             regs: local_reg,
@@ -9213,12 +9488,19 @@ impl ScriptRuntime for LuaScriptRuntime {
             ticks_since_gc: 0,
             consecutive_watchdog_strikes: 0,
             watchdog_strikes: WatchdogStrikeWindow::default(),
+            last_hitch_log: None,
             metrics: ResourceMetrics {
                 memory_bytes,
                 ..ResourceMetrics::default()
             },
         };
         self.quarantined.lock_recover().remove(&name);
+        {
+            let mut aliases = self.aliases.lock_recover();
+            for alias in &res.manifest.resource.provides {
+                aliases.entry(alias.clone()).or_insert_with(|| name.clone());
+            }
+        }
         self.vms
             .lock_recover()
             .insert(name, Arc::new(Mutex::new(vm)));
@@ -9229,6 +9511,9 @@ impl ScriptRuntime for LuaScriptRuntime {
     fn unload_resource(&mut self, name: &str) -> Result<(), ScriptError> {
         self.typed_events.unregister_resource(name);
         let removed = self.vms.lock_recover().remove(name);
+        func_ref::purge_resource(&self.func_refs, name);
+        self.aliases.lock_recover().retain(|_, provider| provider != name);
+        self.metadata.lock_recover().remove(name);
         let Some(vm_arc) = removed else {
             return Err(ScriptError::ResourceNotLoaded(name.to_owned()));
         };

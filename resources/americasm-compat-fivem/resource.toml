@@ -10,7 +10,7 @@ dependencies = []
 nui = true
 
 [scripts]
-shared = ["shared/compat.lua"]
+shared = ["shared/compat.lua", "shared/api_state.lua"]
 server = ["server/compat.lua", "server/install.lua"]
 client = ["client/compat.lua", "client/natives_named.lua", "client/install.lua"]
 
@@ -37,6 +37,11 @@ server = [
     { name = "GetVehicleNumberPlateText", params = ["netId: integer"], returns = "string", description = "Plate text in the vehicle's veh:plate state bag, or an empty string." },
     { name = "SetVehicleNumberPlateText", params = ["netId: integer", "text: string"], returns = "boolean", description = "Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag." },
     { name = "SetVehicleDirtLevel", params = ["netId: integer", "level: number"], returns = "boolean", description = "Sets a server vehicle's dirt (0.0-15.0, clamped) and syncs it to all clients, including late joiners." },
+    { name = "GetGamePool", params = ["name: string"], returns = "integer[]", description = "FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty." },
+    { name = "CallStateGetter", params = ["name: string", "...: any"], returns = "any", description = "Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name." },
+    { name = "StateGetterKinds", params = [], returns = "table", description = "Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value)." },
+    { name = "DoesPlayerExist", params = ["src: integer"], returns = "boolean", description = "True while the player is connected." },
+    { name = "GetPlayerTimeOnline", params = ["src: integer"], returns = "integer", description = "Seconds since the player joined (0 if this resource started after they joined)." },
 ]
 client = [
     { name = "GetPlayerPed", params = ["playerId?: integer"], returns = "integer", description = "Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID." },

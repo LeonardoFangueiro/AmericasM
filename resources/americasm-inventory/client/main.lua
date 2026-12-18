@@ -8,6 +8,25 @@ local localInventory = {
     maxWeightGrams = InventoryConfig.maxWeightGrams,
 }
 local dropTargets = {} -- [dropId] = targetZoneId
+local freshIn, freshAt = {}, 0 -- seconds until the oldest unit of a food goes bad, and when we heard
+
+local function freshText(itemId)
+    local secs = freshIn[itemId]
+    if secs == nil then
+        return nil
+    end
+    local elapsed = 0
+    if type(GetGameTimer) == "function" then
+        elapsed = math.floor((GetGameTimer() - freshAt) / 1000)
+    end
+    local left = math.max(0, secs - elapsed)
+    if left < 60 then
+        return "goes bad in under a minute"
+    elseif left < 3600 then
+        return string.format("goes bad in %d min", math.floor(left / 60))
+    end
+    return string.format("goes bad in %dh %02dmin", math.floor(left / 3600), math.floor((left % 3600) / 60))
+end
 local hasInitialSync = false
 
 local function notifyInv(msg, kind)
@@ -16,6 +35,27 @@ local function notifyInv(msg, kind)
     elseif ShowNotification then
         ShowNotification(tostring(msg))
     end
+end
+
+-- Item definitions other resources registered on the server (RegisterItems).
+local function onItemDefs(defs)
+    if type(defs) ~= "table" then
+        return
+    end
+    for id, def in pairs(defs) do
+        if type(id) == "string" and type(def) == "table" then
+            local current = InventoryConfig.items[id]
+            if current == nil or current.registered then
+                def.registered = true
+                InventoryConfig.items[id] = def
+            end
+        end
+    end
+end
+if type(RegisterNetEvent) == "function" then
+    RegisterNetEvent("cta:inventory:itemDefs", onItemDefs)
+else
+    AddEventHandler("cta:inventory:itemDefs", onItemDefs)
 end
 
 local function isItemUsable(def)
@@ -31,9 +71,14 @@ local function openItemActionMenu(itemId, count, def)
     local actions = {}
     if isItemUsable(def) then
         local actionTitle = (def and def.usable == "radio") and ("Open " .. label) or ("Use " .. label)
-        local actionDesc = (def and def.usable == "radio")
-            and "Open Handheld Radio tuner (not consumed)"
-            or string.format("Consume 1x %s (+%d health)", label, tonumber(def.heal) or 0)
+        local actionDesc
+        if def and def.usable == "radio" then
+            actionDesc = "Open Handheld Radio tuner (not consumed)"
+        elseif def and def.usable == "event" then
+            actionDesc = def.description or string.format("Use 1x %s", label)
+        else
+            actionDesc = string.format("Consume 1x %s (+%d health)", label, tonumber(def.heal) or 0)
+        end
         actions[#actions + 1] = {
             title = actionTitle,
             description = actionDesc,
@@ -78,6 +123,10 @@ local function openInventoryMenu()
             local label = (def and def.label) or itemId
             local grams = ((def and def.weightGrams) or 0) * count
             local hint = isItemUsable(def) and "click to use or drop" or "click for actions"
+            local fresh = freshText(itemId)
+            if fresh ~= nil then
+                hint = fresh .. " — " .. hint
+            end
             options[#options + 1] = {
                 title = string.format("%s x%d", label, count),
                 description = string.format("%.2f kg — %s", grams / 1000.0, hint),
@@ -120,11 +169,26 @@ RegisterCommand("+americasm_inventory", function(_src, _args)
     openInventoryMenu()
 end, false)
 
+RegisterNetEvent("cta:inventory:spoiled", function(itemId, count, label)
+    local n = tonumber(count) or 1
+    notifyInv(string.format("%dx %s went bad and was thrown away.", n, tostring(label or itemId)), "warning")
+end)
+
+exports("GetFreshness", function()
+    local out = {}
+    for itemId in pairs(freshIn) do
+        out[itemId] = freshText(itemId)
+    end
+    return out
+end)
+
 RegisterNetEvent("cta:inventory:updated", function(payload)
     if type(payload) ~= "table" then
         return
     end
     localInventory.items = (type(payload.items) == "table") and payload.items or {}
+    freshIn = (type(payload.freshIn) == "table") and payload.freshIn or {}
+    freshAt = (type(GetGameTimer) == "function") and GetGameTimer() or 0
     localInventory.slots = tonumber(payload.slots) or 0
     localInventory.maxSlots = tonumber(payload.maxSlots) or InventoryConfig.maxSlots
     localInventory.weightGrams = tonumber(payload.weightGrams) or 0
@@ -184,6 +248,10 @@ RegisterNetEvent("cta:inventory:dropRemoved", function(dropId)
             lib.target.removeZone(zid)
         end
     end
+end)
+
+exports("OpenMenu", function()
+    openInventoryMenu()
 end)
 
 exports("GetLocalInventory", function()

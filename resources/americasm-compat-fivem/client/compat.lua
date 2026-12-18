@@ -540,6 +540,29 @@ function Compat.GetVehicleNumberPlateText(vehicle)
     return net and Compat.PlateForNetId(net) or ""
 end
 
+--- `GetIsVehicleEngineRunning(vehicle)`: the engine flag the server tracks, for a car someone sits
+--- in (an empty parked car reads as off).
+function Compat.GetIsVehicleEngineRunning(vehicle)
+    local st = Compat.VehicleState(vehicle)
+    if st == nil or st.engine_on ~= true or type(st.occupants) ~= "table" then
+        return false
+    end
+    return next(st.occupants) ~= nil
+end
+
+--- `GetVehicleCurrentGear(vehicle)`: the gearbox gear (0 = reverse), 0 when the game has none.
+function Compat.GetVehicleCurrentGear(vehicle)
+    local net = Compat.VehicleNetId(vehicle)
+    if net == nil or type(GetVehicleNativeHandle) ~= "function" or type(GetVehicleGear) ~= "function" then
+        return 0
+    end
+    local h = GetVehicleNativeHandle(net)
+    if h == nil then
+        return 0
+    end
+    return math.tointeger(GetVehicleGear(h)) or 0
+end
+
 function Compat.IsEntityAVehicle(entity)
     return Compat.VehicleState(entity) ~= nil
 end
@@ -1221,6 +1244,8 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "IsPedInAnyVehicle", Compat.IsPedInAnyVehicle },
         { "IsPedSittingInAnyVehicle", Compat.IsPedInAnyVehicle },
         { "GetVehiclePedIsIn", Compat.GetVehiclePedIsIn },
+        { "GetIsVehicleEngineRunning", Compat.GetIsVehicleEngineRunning },
+        { "GetVehicleCurrentGear", Compat.GetVehicleCurrentGear },
         { "GetVehiclePedIsUsing", function(ped) return Compat.GetVehiclePedIsIn(ped, false) end },
         { "IsPedInVehicle", Compat.IsPedInVehicle },
         { "IsPedSittingInVehicle", Compat.IsPedInVehicle },
@@ -1279,6 +1304,7 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "IsModelValid", streamedReady },
         { "GetDisplayNameFromVehicleModel", Compat.GetDisplayNameFromVehicleModel },
         { "AddTextEntry", Compat.AddTextEntry },
+        { "AddTextEntryByHash", Compat.AddTextEntryByHash },
         { "GetLabelText", Compat.GetLabelText },
         { "BeginTextCommandThefeedPost", beginTextCommand },
         { "SetNotificationTextEntry", beginTextCommand },
@@ -1846,6 +1872,26 @@ Compat._registerSideInstaller(function(installIfMissing)
             return math.deg(camPitch() or 0.0)
         end,
     }
+    -- Script cameras: FiveM's CreateCam/CreateCamWithParams are the game's CreateCamera and
+    -- CreateCameraWithParams; the camera name is hashed (DEFAULT_SCRIPTED_CAMERA is 0x19286A9 in
+    -- both games). The script camera guard keeps each camera to the resource that made it.
+    local createCamera = Compat.MakeNamedNative(0x15B993B9A8320786, "i", "hb")
+    local createCameraWithParams = Compat.MakeNamedNative(0xD81D29F467466460, "i", "hvvfbi")
+    camShims.CreateCam = function(camName, active)
+        return createCamera(camName, active)
+    end
+    camShims.CreateCamWithParams = function(camName, x, y, z, rx, ry, rz, fov, active, rotOrder)
+        return createCameraWithParams(camName, x, y, z, rx, ry, rz, fov, active, rotOrder or 2)
+    end
+    -- Scenario names go through the hash forms the game has.
+    local isPedUsingScenarioHash = Compat.MakeNamedNative(0xA837DD93CB2953EE, "b", "eh")
+    local setScenarioGroupEnabledHash = Compat.MakeNamedNative(0x9154773266DA1224, "0", "hb")
+    camShims.IsPedUsingScenario = function(ped, scenario)
+        return isPedUsingScenarioHash(ped, scenario) == true
+    end
+    camShims.SetScenarioGroupEnabled = function(group, enabled)
+        setScenarioGroupEnabledHash(group, enabled)
+    end
     -- Fuel is a percent (0..100) for scripts; the game keeps a level per tank and works in fractions.
     local petrol = Compat.MakeNamedNative(0x9D3825FF88C2ACF0, "0", "eFF")
     local setPetrol = Compat.MakeNamedNative(0x27AF2B2CB362AC7B, "0", "ef")

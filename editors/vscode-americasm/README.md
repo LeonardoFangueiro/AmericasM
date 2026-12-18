@@ -20,6 +20,16 @@ Completion, types and checks for AmericasM resources in Lua and TypeScript.
 - **`resource.toml` validation** (with Even Better TOML) and snippets for events, callbacks,
   zones, threads, exports and ACE checks.
 
+## Install
+
+Every AmericasM release from 4.0 ships `vscode-americasm-<version>.vsix` (and the
+`@americasm/types` package as `americasm-types-<version>.tgz`) next to the server downloads.
+Install the extension with:
+
+```sh
+code --install-extension vscode-americasm-<version>.vsix
+```
+
 ## Build
 
 The types come from `sdk/` at the repository root, which `tools/gen-api.sh` generates from the
