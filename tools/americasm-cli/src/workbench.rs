@@ -180,10 +180,6 @@ impl WorkbenchServerHandle {
                 while !srv_stop.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((stream, _peer)) => {
-                            // BSD sockets (macOS) hand the listener's non-blocking mode to the
-                            // accepted socket, Linux does not. Without this a request that had
-                            // not fully arrived read as WouldBlock and was answered 400.
-                            let _ = stream.set_nonblocking(false);
                             handle_http_connection(stream, addr, started_at, &srv_session);
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
@@ -406,6 +402,10 @@ fn handle_http_connection(
     started_at: Instant,
     session: &Arc<Mutex<WorkbenchSession>>,
 ) {
+    // BSD sockets (macOS) hand the listener's non-blocking mode to the accepted socket, Linux
+    // does not. Without this a request that had not fully arrived read as WouldBlock and was
+    // answered 400 (and the early close reset the client's connection).
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
@@ -2453,5 +2453,44 @@ mod tests {
         );
         let rebound = TcpListener::bind(addr).expect("port must be free immediately after shutdown");
         drop(rebound);
+    }
+
+    /// An accepted socket that is still non-blocking (what BSD and macOS hand over) must not turn
+    /// a request that arrives in pieces into a 400 and a reset connection.
+    #[test]
+    fn a_request_that_arrives_in_pieces_is_read_whole_from_a_nonblocking_socket() {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let session = WorkbenchSession::open(&repo_root.join("resources/americasm-lib"))
+            .expect("open americasm-lib workbench session");
+        let session = Arc::new(Mutex::new(session));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let client = thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).expect("connect");
+            stream
+                .write_all(b"GET /workbench.css HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                .expect("write head");
+            stream.flush().expect("flush");
+            // The rest of the request is late; a read that does not wait for it sees half a head.
+            thread::sleep(Duration::from_millis(300));
+            stream
+                .write_all(b"Connection: close\r\n\r\n")
+                .expect("write tail");
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).expect("read response");
+            String::from_utf8_lossy(&raw).into_owned()
+        });
+        let (stream, _) = listener.accept().expect("accept");
+        stream
+            .set_nonblocking(true)
+            .expect("non-blocking, as BSD accept leaves it");
+        handle_http_connection(stream, addr, Instant::now(), &session);
+        let response = client.join().expect("client thread");
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
     }
 }
