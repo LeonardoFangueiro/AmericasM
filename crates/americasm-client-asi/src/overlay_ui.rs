@@ -10697,6 +10697,29 @@ mod gadget_command_tests {
     }
 }
 
+/// Test-only constructors for tests whose subject is not animation: the fingerprint and the
+/// pixels must then depend on the state alone, never on how long the test machine took between
+/// two calls.
+#[cfg(test)]
+impl StandaloneOverlayUi {
+    /// A UI with reduced motion on. Every transition (hover, tab, nav, drawer, panel open,
+    /// progress bar, caret blink) is then settled, so `anim_key()` is always `None` and `ease()`
+    /// always 1.0. Animation itself is tested in `transition_tests`, with `new`.
+    fn for_test(masterlist_url: &str) -> Self {
+        let mut ui = Self::new(masterlist_url);
+        ui.accessibility.reduced_motion = true;
+        ui
+    }
+
+    /// Stops the loading-screen clock at 0 s: the elapsed-seconds counters it paints and
+    /// fingerprints would otherwise tick over between two renders. Call it after `begin_loading`
+    /// and `set_loading_stage`, which restart the clock.
+    fn freeze_loading_clock(&mut self) {
+        self.loading_started_at = None;
+        self.loading_stage_since = None;
+    }
+}
+
 #[cfg(test)]
 mod browser_perf_tests {
     use super::*;
@@ -10734,7 +10757,7 @@ mod browser_perf_tests {
 
     #[test]
     fn idle_browser_skips_100_consecutive_renders_and_uploads() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.servers = (0..12).map(sample_listing).collect();
         let mut canvas = OverlayCanvas::new(1280, 720);
         let hud = InWorldHudSnapshot::default();
@@ -10759,7 +10782,7 @@ mod browser_perf_tests {
 
     #[test]
     fn hover_scroll_and_typing_immediately_invalidate_fingerprint() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.servers = (0..20).map(sample_listing).collect();
         let mut canvas = OverlayCanvas::new(1280, 720);
         let hud = InWorldHudSnapshot::default();
@@ -10905,7 +10928,7 @@ mod browser_perf_tests {
 
     #[test]
     fn radar_blip_movement_invalidates_fingerprint_while_stationary_skips_redraws() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(1280, 720);
         let mut hud = InWorldHudSnapshot {
@@ -11253,7 +11276,7 @@ mod browser_perf_tests {
 
     #[test]
     fn pause_brand_logo_is_strictly_gated_on_pause_open_and_invalidates_dirty_fingerprint() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.screen = OverlayScreen::InWorld;
         let mut canvas = OverlayCanvas::new(1920, 1080);
         let mut hud = InWorldHudSnapshot {
@@ -11301,7 +11324,7 @@ mod browser_perf_tests {
 
     #[test]
     fn view_switch_and_direct_connect_toggle_invalidate_fingerprint_and_idle_stays_zero_upload() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.servers = (0..6).map(sample_listing).collect();
         let mut canvas = OverlayCanvas::new(1920, 1080);
         let hud = InWorldHudSnapshot::default();
@@ -11338,7 +11361,7 @@ mod browser_perf_tests {
             [0.0, 0.0, 1.0, 0.0],
             [0.0, 0.0, 0.0, 1.0],
         ];
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(1920, 1080);
         let mut hud = InWorldHudSnapshot {
@@ -11423,7 +11446,7 @@ mod browser_perf_tests {
 
     #[test]
     fn expired_toast_help_text_and_hitmarker_dirty_the_fingerprint() {
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(1280, 720);
         let hud = InWorldHudSnapshot::default();
@@ -11431,7 +11454,12 @@ mod browser_perf_tests {
             .checked_sub(Duration::from_secs(60))
             .expect("monotonic clock is more than a minute old");
 
-        ui.hitmarker = Some((false, Instant::now()));
+        // A live hit marker lasts 180 ms and a help text 2.6 s: "created now" would expire
+        // between two renders on a stalled machine. Created in the future it is always
+        // "still showing" (an instant that has not happened yet has aged 0 ms), and `long_ago`
+        // is always expired, so only the state decides what the fingerprint sees.
+        let showing = Instant::now() + Duration::from_secs(3600);
+        ui.hitmarker = Some((false, showing));
         assert!(ui.render_if_dirty(&mut canvas, &hud, false));
         assert!(!ui.render_if_dirty(&mut canvas, &hud, false));
         // Expiry alone (no other HUD change) must trigger the re-raster that removes it.
@@ -11440,8 +11468,9 @@ mod browser_perf_tests {
         assert!(ui.hitmarker.is_none());
         assert!(!ui.render_if_dirty(&mut canvas, &hud, false));
 
-        ui.help_text = Some(("Press E".to_owned(), Instant::now()));
+        ui.help_text = Some(("Press E".to_owned(), showing));
         ui.push_toast("Saved".to_owned());
+        ui.toasts[0].1 = showing;
         assert!(ui.render_if_dirty(&mut canvas, &hud, false));
         assert!(!ui.render_if_dirty(&mut canvas, &hud, false));
         ui.help_text = Some(("Press E".to_owned(), long_ago));
@@ -11510,10 +11539,11 @@ mod browser_perf_tests {
         assert_eq!(theme.active_tip(4), Some("Press T to chat"));
         assert_eq!(theme.active_tip(8), Some("Press F8 for console"));
 
-        let mut ui = StandaloneOverlayUi::new("https://masterlist.example/servers");
+        let mut ui = StandaloneOverlayUi::for_test("https://masterlist.example/servers");
         let mut canvas = OverlayCanvas::new(1280, 720);
         let hud = InWorldHudSnapshot::default();
         ui.begin_loading("127.0.0.1:30120", "Fallback Server");
+        ui.freeze_loading_clock();
         assert!(ui.render_if_dirty(&mut canvas, &hud, false));
         assert!(!ui.render_if_dirty(&mut canvas, &hud, false));
 
@@ -11795,7 +11825,7 @@ mod ground_ring_tests {
 
     #[test]
     fn review_marker_motion_uses_last_painted_pixels() {
-        let mut ui = StandaloneOverlayUi::new("");
+        let mut ui = StandaloneOverlayUi::for_test("");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(960, 540);
         let base = camera([0., -5., 3.], [0., 0., 1.], 960. / 540.);
@@ -12243,7 +12273,7 @@ mod u08_overlay_invalidation_tests {
 
     #[test]
     fn behind_wall_ring_far_ring_and_far_nametag_do_not_trigger_in_range_or_camera_redraws() {
-        let mut ui = StandaloneOverlayUi::new("");
+        let mut ui = StandaloneOverlayUi::for_test("");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(960, 540);
         let base = test_camera();
@@ -12297,7 +12327,7 @@ mod u08_overlay_invalidation_tests {
 
     #[test]
     fn hidden_volatile_hud_counters_do_not_invalidate_in_world_fingerprint() {
-        let mut ui = StandaloneOverlayUi::new("");
+        let mut ui = StandaloneOverlayUi::for_test("");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(1280, 720);
         let mut hud = InWorldHudSnapshot {
@@ -12340,7 +12370,7 @@ mod u08_overlay_invalidation_tests {
 
     #[test]
     fn nametag_and_world_text_respect_painted_camera_deadband_for_1px_vs_2px_move() {
-        let mut ui = StandaloneOverlayUi::new("");
+        let mut ui = StandaloneOverlayUi::for_test("");
         ui.enter_world();
         let mut canvas = OverlayCanvas::new(960, 540);
         let base = test_camera();

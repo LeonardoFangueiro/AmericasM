@@ -33,6 +33,20 @@ use americasm::overlay_ui::{HitAction, InWorldHudSnapshot, OverlayCanvas, Standa
 use americasm::pad_input::PadState;
 use americasm_scripting::ScriptValue;
 
+/// A UI whose fingerprint and pixels depend on its state alone: with reduced motion on, no
+/// hover, panel, drawer or caret animation is ever running, so two renders of the same state
+/// are the same however long the machine took between them. Animation has its own tests.
+fn still_ui() -> StandaloneOverlayUi {
+    let mut ui = StandaloneOverlayUi::new("");
+    ui.accessibility.reduced_motion = true;
+    ui
+}
+
+/// "Now" for a notification that must still be on screen whenever the test looks at it: a
+/// toast pushed at this time on the overlay's monotonic clock (which starts at 0 and counts
+/// real milliseconds) expires after about a month, not after a few seconds.
+const TOAST_STAYS_UP_MS: u64 = 1 << 40;
+
 fn req(resource: &str, title: &str, body: &str) -> NotificationRequest {
     NotificationRequest {
         resource: resource.to_owned(),
@@ -642,13 +656,17 @@ fn f03_controller_navigation_operates_inbox_without_mouse() {
 fn f03_overlay_renders_inbox_and_toasts_across_resolutions_with_hit_rects() {
     let hud = InWorldHudSnapshot::default();
     for (w, h) in [(1280, 720), (1920, 1080), (3440, 1440), (3840, 2160), (5120, 1440)] {
-        let mut ui = StandaloneOverlayUi::new("");
+        let mut ui = still_ui();
         ui.enter_world();
         let mut imp = req("americasm-admin", "Server Restart", "Maintenance in 10 minutes.");
         imp.category = NotificationCategory::Warning;
         imp.priority = NotificationPriority::Important;
-        ui.push_notification(imp);
-        ui.push_notification(req("americasm-economy", "Bank", "Deposited $500."));
+        ui.push_notification_at(imp, TOAST_STAYS_UP_MS, 1_700_000_000);
+        ui.push_notification_at(
+            req("americasm-economy", "Bank", "Deposited $500."),
+            TOAST_STAYS_UP_MS + 10,
+            1_700_000_001,
+        );
 
         let mut canvas = OverlayCanvas::new(1, 1);
         canvas.resize_physical(w, h);
@@ -1024,10 +1042,9 @@ fn f07_tests_every_core_screen_launcher_and_proton_fallback_renderer_with_instan
         last_seen_unix: 1_700_000_000,
         ..ServerListing::default()
     };
-    let mut ui = StandaloneOverlayUi::new("");
-    // The frames below are compared pixel for pixel, so the console caret must not blink between
-    // two of them (it toggles every 500 ms, which made this test fail at random).
-    ui.accessibility.reduced_motion = true;
+    // The frames below are compared pixel for pixel, so nothing may animate between two of them
+    // (the console caret toggles every 500 ms, which made this test fail at random).
+    let mut ui = still_ui();
     ui.servers = vec![raw_listing.clone()];
     ui.direct_connect = "203.0.113.55:30120".to_owned();
     ui.direct_connect_open = true;
@@ -1119,6 +1136,10 @@ fn f07_tests_every_core_screen_launcher_and_proton_fallback_renderer_with_instan
 
     // Verify Loading screen redacts & restores!
     ui.begin_loading("203.0.113.55:30120", "203.0.113.55:30120");
+    // The loading screen paints how many seconds it has been up. Stop that clock at 0 s, or a
+    // second boundary falling between the two renders below changes the pixels.
+    ui.loading_started_at = None;
+    ui.loading_stage_since = None;
     ui.render(&mut canvas, &hud);
     let loading_before = canvas.pixels.clone();
     ui.set_streamer_mode_enabled(true);
@@ -1443,20 +1464,28 @@ fn f07_streamer_drawer_controls_and_inbox_header_never_leak_suppressed_unread_co
     let mut canvas = OverlayCanvas::new(1280, 720);
 
     // Compare open inbox drawer with 1 public notice vs 1 public + 1 sensitive notice under Streamer Mode.
-    let mut ui_clean = StandaloneOverlayUi::new("");
+    let mut ui_clean = still_ui();
     ui_clean.enter_world();
-    ui_clean.push_notification_at(req("jobs", "Dispatch", "Route ready."), 1_000, 100);
+    ui_clean.push_notification_at(
+        req("jobs", "Dispatch", "Route ready."),
+        TOAST_STAYS_UP_MS,
+        100,
+    );
     ui_clean.set_streamer_mode_enabled(true);
     ui_clean.set_notification_inbox_open(true);
     ui_clean.render(&mut canvas, &hud);
     let clean_pixels = canvas.pixels.clone();
 
-    let mut ui_with_sens = StandaloneOverlayUi::new("");
+    let mut ui_with_sens = still_ui();
     ui_with_sens.enter_world();
-    ui_with_sens.push_notification_at(req("jobs", "Dispatch", "Route ready."), 1_000, 100);
+    ui_with_sens.push_notification_at(
+        req("jobs", "Dispatch", "Route ready."),
+        TOAST_STAYS_UP_MS,
+        100,
+    );
     let mut secret = req("admin", "Invite", "Secret token");
     secret.sensitive = true;
-    ui_with_sens.push_notification_at(secret, 1_100, 101);
+    ui_with_sens.push_notification_at(secret, TOAST_STAYS_UP_MS + 100, 101);
     ui_with_sens.set_streamer_mode_enabled(true);
     ui_with_sens.set_notification_inbox_open(true);
     ui_with_sens.render(&mut canvas, &hud);
