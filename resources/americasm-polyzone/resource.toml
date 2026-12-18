@@ -1,0 +1,16 @@
+[resource]
+api_version = 2
+name = "americasm-polyzone"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead."
+dependencies = []
+provides = ["PolyZone"]
+
+[scripts]
+client = ["client.lua", "BoxZone.lua", "CircleZone.lua", "EntityZone.lua", "ComboZone.lua", "selftest.lua"]
+
+[exports]
+client = [
+    { name = "SelfTest", params = [], returns = "table", description = "Runs the zone math checks and returns { ok, checks, failures }." },
+]

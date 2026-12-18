@@ -303,8 +303,8 @@ pub fn control(id: i64) -> Option<&'static ControlDef> {
         .and_then(Option::as_ref)
 }
 
-/// The virtual keys the host should poll each frame: every key of the table plus letters,
-/// digits and function keys (the string form `IsControlJustPressed("K")`).
+/// The virtual keys the host polls each frame: every virtual key (1..=254), for the controls,
+/// the string form `IsControlJustPressed("K")` and the raw key reads.
 pub fn polled_vks() -> &'static [u8] {
     static VKS: OnceLock<Vec<u8>> = OnceLock::new();
     VKS.get_or_init(|| {
@@ -312,7 +312,8 @@ pub fn polled_vks() -> &'static [u8] {
         for def in control_table().iter().flatten() {
             all = all.or(&def.inputs);
         }
-        for vk in (0x30..=0x39).chain(0x41..=0x5A).chain(0x70..=0x7B) {
+        // Every virtual key, for the raw key reads (`IsRawKeyDown` and friends).
+        for vk in 0x01..=0xFE {
             all.insert(vk);
         }
         for vk in [0x23, 0x10, 0x11, 0x12] {
@@ -407,6 +408,20 @@ impl ControlFrame {
     }
 }
 
+/// What a raw key read asks (`IsRawKeyDown`, `IsRawKeyUp`, `IsRawKeyPressed`,
+/// `IsRawKeyReleased`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawKeyRead {
+    /// Down now, or went down since the last tick.
+    Down,
+    /// Not down.
+    Up,
+    /// Went down since the last tick.
+    Pressed,
+    /// Let go since the last tick.
+    Released,
+}
+
 /// Keys and pad inputs the host hides from the game while scripts disable their controls.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BlockMasks {
@@ -477,6 +492,8 @@ pub struct ControlState {
     last_tick: Option<Instant>,
     logged: IdSet,
     logged_out_of_range: bool,
+    /// Virtual keys `DisableRawKeyThisFrame` hid from the raw key reads this tick.
+    raw_disabled: [u64; 4],
 }
 
 impl Default for ControlState {
@@ -503,6 +520,7 @@ impl Default for ControlState {
             last_tick: None,
             logged: IdSet::default(),
             logged_out_of_range: false,
+            raw_disabled: [0; 4],
         }
     }
 }
@@ -592,6 +610,7 @@ impl ControlState {
         self.disabled = IdSet::default();
         self.enabled = IdSet::default();
         self.all_disabled = false;
+        self.raw_disabled = [0; 4];
         if let Some(last) = self.last_tick {
             self.tick_secs = now.saturating_duration_since(last).as_secs_f32().min(1.0);
         }
@@ -724,6 +743,43 @@ impl ControlState {
         vk < 256 && self.view_rose.contains(vk)
     }
 
+    /// A virtual key index from a script (1..=254), or `None`.
+    fn raw_vk(vk: i64) -> Option<usize> {
+        usize::try_from(vk).ok().filter(|v| (1..=0xFE).contains(v))
+    }
+
+    /// `DisableRawKeyThisFrame(vk)`: hides `vk` from the `IsRawKey*` reads until the next
+    /// script tick (the `IsDisabledRawKey*` reads still see it; the game is not affected).
+    /// False for a number that is no virtual key.
+    pub fn disable_raw_key(&mut self, vk: i64) -> bool {
+        let Some(v) = Self::raw_vk(vk) else {
+            return false;
+        };
+        self.raw_disabled[v / 64] |= 1 << (v % 64);
+        true
+    }
+
+    fn raw_key_disabled(&self, v: usize) -> bool {
+        self.raw_disabled[v / 64] & (1 << (v % 64)) != 0
+    }
+
+    /// Raw key read `what` of virtual key `vk` this tick; `honor_disable` makes a key hidden
+    /// with [`Self::disable_raw_key`] read as up and never pressed or released.
+    pub fn raw_key(&self, vk: i64, what: RawKeyRead, honor_disable: bool) -> bool {
+        let Some(v) = Self::raw_vk(vk) else {
+            return what == RawKeyRead::Up;
+        };
+        if honor_disable && self.raw_key_disabled(v) {
+            return what == RawKeyRead::Up;
+        }
+        match what {
+            RawKeyRead::Down => self.view_down.contains(v) || self.view_rose.contains(v),
+            RawKeyRead::Up => !(self.view_down.contains(v) || self.view_rose.contains(v)),
+            RawKeyRead::Pressed => self.view_rose.contains(v),
+            RawKeyRead::Released => self.view_fell.contains(v),
+        }
+    }
+
     pub fn disable(&mut self, id: i64) {
         if let Ok(i) = usize::try_from(id) {
             self.disabled.set(i, true);
@@ -758,6 +814,7 @@ impl ControlState {
         self.disabled = IdSet::default();
         self.enabled = IdSet::default();
         self.all_disabled = false;
+        self.raw_disabled = [0; 4];
         self.last_tick = None;
     }
 

@@ -2918,7 +2918,9 @@ fn is_virtual_compat_export(
 ) -> bool {
     if has_compat_framework
         && ((target_resource == "es_extended" && export_name == "getSharedObject")
-            || (target_resource == "qb-core" && export_name == "GetCoreObject"))
+            || (target_resource == "qb-core" && export_name == "GetCoreObject")
+            // Every `exports.qbx_core:*` call is answered inside the caller's VM by framework.lua.
+            || target_resource == "qbx_core")
     {
         return true;
     }

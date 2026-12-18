@@ -1,0 +1,1 @@
+-- PolyZone's EntityZone.lua: the class is defined in client.lua, which converted resources import first.

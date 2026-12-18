@@ -474,6 +474,17 @@ pub const TYPE_REFS: &[(Slot<'static>, &str)] = &[
 /// Names (and descriptions) of the return values of functions that return more than one value.
 pub const RETURN_NAMES: &[(&str, &[(&str, &str)])] = &[
     (
+        "GetNuiCursorPosition",
+        &[("x", "Pixels from the left."), ("y", "Pixels from the top.")],
+    ),
+    (
+        "GetWorldCoordFromScreenCoord",
+        &[
+            ("worldVector", "The camera position."),
+            ("normalVector", "Unit direction through the screen point."),
+        ],
+    ),
+    (
         "GetPlayerCoords",
         &[("x", "World X."), ("y", "World Y."), ("z", "World Z.")],
     ),

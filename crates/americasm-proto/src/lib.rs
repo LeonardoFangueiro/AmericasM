@@ -31,6 +31,7 @@ pub mod script_audio;
 pub mod server_info;
 pub mod shared_npc;
 pub mod staff;
+pub mod spawn_control;
 pub mod state_bag;
 pub mod sync;
 pub mod types;

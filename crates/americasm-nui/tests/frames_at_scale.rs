@@ -311,3 +311,22 @@ fn page_origin_requests_serve_the_resources_own_files_only() {
     assert!(resolve_virtual_request(&resolve, &other).is_none());
     assert!(resolve_virtual_request(&resolve, "https://example.com/bank/index.html").is_none());
 }
+
+/// `SetNuiZindex` moves a page in the stacking order without reloading it, and never above the
+/// loading screen.
+#[test]
+fn set_frame_z_index_moves_a_page_in_place() {
+    let mut nui = NuiManager::new_headless();
+    mount(&mut nui, "a");
+    mount(&mut nui, "b");
+    let rev = nui.mounted_frames().iter().find(|f| f.resource == "a").unwrap().rev;
+    assert!(nui.set_frame_z_index("a", 450));
+    let frames = nui.mounted_frames();
+    assert_eq!(frames.last().unwrap().resource, "a", "a is now in front");
+    let a = frames.iter().find(|f| f.resource == "a").unwrap();
+    assert_eq!((a.z_index, a.rev), (450, rev), "same page, new z-index");
+    assert!(nui.set_frame_z_index("a", 5000));
+    let a = nui.mounted_frames().into_iter().find(|f| f.resource == "a").unwrap();
+    assert_eq!(a.z_index, americasm_nui::NUI_MAX_SCRIPT_Z_INDEX);
+    assert!(!nui.set_frame_z_index("nope", 10));
+}

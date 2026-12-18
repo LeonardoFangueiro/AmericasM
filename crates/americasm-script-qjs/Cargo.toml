@@ -1,0 +1,20 @@
+[package]
+name = "americasm-script-qjs"
+description = "Client JavaScript for resources (FiveM-style client .js scripts) on QuickJS, over the resource's Lua API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+americasm-script-lua.workspace = true
+americasm-scripting.workspace = true
+mlua.workspace = true
+rquickjs = { workspace = true, features = ["parallel"] }
+
+[dev-dependencies]
+americasm-resources.workspace = true
+
+[lints]
+workspace = true

@@ -115,6 +115,9 @@ enum Commands {
         /// ./resources when omitted).
         #[arg(long)]
         compat: Option<PathBuf>,
+        /// With --report: print only a JSON report (every called name, mapped/raw/missing).
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
     /// Sign a resource folder for servers with `require_signed_resources = true`
     /// (writes resource.toml.sig.json covering every file in the folder).
@@ -523,7 +526,11 @@ fn main() -> ExitCode {
             dry_run,
             report: want_report,
             compat,
+            json,
         } => match import_fivem(&path, force, dry_run) {
+            Ok(report) if want_report && json => {
+                print_compat_report_json(&report, &path, compat.as_deref())
+            }
             Ok(report) => {
                 if want_report {
                     print_compat_report(&report, &path, compat.as_deref());
@@ -1123,14 +1130,17 @@ fn print_compat_report(
             continue;
         }
         println!(
-            "  {}: {}% ({} of {} called natives available)",
+            "  {}: {}% ({} of {} called natives available, {} more as raw game natives, {} missing)",
             r.name,
             r.score(),
             r.known,
-            r.called
+            r.called,
+            r.raw,
+            r.missing_count()
         );
         for m in r.missing.iter().take(25) {
-            println!("    missing {} [{}] x{}", m.name, m.side, m.calls);
+            let what = if m.raw { "raw    " } else { "missing" };
+            println!("    {what} {} [{}] x{}", m.name, m.side, m.calls);
         }
         if r.missing.len() > 25 {
             println!("    ... and {} more", r.missing.len() - 25);
@@ -1139,4 +1149,30 @@ fn print_compat_report(
             println!("    unreadable script {f}");
         }
     }
+}
+
+fn print_compat_report_json(
+    report: &americasm_cli::ImportFivemReport,
+    path: &std::path::Path,
+    compat: Option<&std::path::Path>,
+) -> ExitCode {
+    let compat_dir = americasm_cli::find_compat_dir(compat, path);
+    let known = match americasm_cli::probe_known_globals(compat_dir.as_deref()) {
+        Ok(k) => k,
+        Err(err) => {
+            eprintln!("report: could not probe the Lua runtime: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let resources: Vec<_> = report
+        .resources
+        .iter()
+        .map(|res| americasm_cli::analyse_resource(&res.dir, &known).to_json())
+        .collect();
+    let out = serde_json::json!({
+        "compat": compat_dir.map(|d| d.display().to_string()),
+        "resources": resources,
+    });
+    println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+    ExitCode::SUCCESS
 }

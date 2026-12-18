@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A FiveM-style C# server resource (CitizenFX.Core) the Rust tests (crates/americasm-script-cs) load. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../CitizenFX.Core.Server/CitizenFX.Core.Server.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

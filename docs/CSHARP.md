@@ -105,4 +105,18 @@ The server needs the .NET 8 runtime (or newer) and looks for it under `DOTNET_RO
 
 ```powershell
 dotnet build dotnet/AmericasM.Runtime -c Release -o target/release/dotnet
+dotnet build dotnet/CitizenFX.Core.Server -c Release -o target/release/dotnet
 ```
+
+## FiveM C# server resources
+
+`CitizenFX.Core.Server.dll` ships in the same `dotnet` folder and gives FiveM's server C# API (namespace `CitizenFX.Core`) over this runtime. FiveM C# server resources build against it from source. Prebuilt FiveM assemblies reference the same assembly name, so they should load too, but that has not been tested with a real FiveM build yet. `americasm-cli import-fivem` keeps their `*.net.dll` server scripts and adds the FiveM layer (`americasm-compat-fivem`), which the `API.*` natives call into. The server owner still has to allow the resource (see [Allow a resource](#allow-a-resource)).
+
+What works:
+- `BaseScript` with `EventHandlers["name"] += new Action<...>(...)` (also from clients, as on FiveM), `[EventHandler("name")]`, `[Command("name")]`, `[Tick]`, `Tick +=`, `Delay`.
+- `[FromSource] Player` (or `string`) parameters, `Player` (`Handle`, `Name`, `Identifiers["license"]`, `Ping`, `EndPoint`, `State`, `Drop`, `TriggerEvent`) and `Players`.
+- `TriggerEvent`, `TriggerClientEvent` (all players or one `Player`), `TriggerLatentClientEvent` (without the rate limit).
+- `Exports.Add` and `Exports["res"].fn(...)`, `GlobalState`, CitizenFX `Vector2`/`Vector3`/`Vector4`, `Debug.WriteLine`.
+- `CitizenFX.Core.Native.API`: the common server natives (players and identifiers, convars, commands, resource state and metadata, KVP, routing buckets, state bags, `GetHashKey`, `CancelEvent`).
+
+Not covered: client C# (AmericasM runs C# on the server only, and import-fivem leaves client assemblies out), entity classes such as `Ped` and `Vehicle` on the server, `Function.Call`, and natives outside the list above (calling one stops the script with a missing-method error, which names the native).

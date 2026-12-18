@@ -56,9 +56,11 @@ pub const BUILTIN_EVENTS: &[BuiltinEvent] = &[
     ev("onResourceStart", Shared, false, &[("resourceName", "string")], "A resource started (this one included)."),
     ev("onResourceStop", Shared, false, &[("resourceName", "string")], "A resource is stopping. Clean up here."),
     ev("onClientResourceStart", Client, false, &[("resourceName", "string")], "A resource started on this client."),
+    ev("americasm:playerReady", Client, false, &[("x", "number"), ("y", "number"), ("z", "number"), ("heading", "number")], "The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection."),
     ev("onClientResourceStop", Client, false, &[("resourceName", "string")], "A resource stopped on this client."),
     ev("playerConnecting", Server, true, &[("name", "string"), ("setKickReason", "fun(reason: string)"), ("deferrals", "table")], "A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id."),
     ev("playerJoining", Server, false, &[("source", "integer"), ("name", "string")], "A player has fully joined."),
+    ev("americasm:playerReady", Server, false, &[("source", "integer")], "The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here."),
     ev("playerDropped", Server, false, &[("source", "integer"), ("reason", "string")], "A player left or was kicked."),
     ev("onNetEventRateLimited", Server, false, &[("player", "integer"), ("eventName", "string")], "A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event."),
     ev("playerDied", Server, false, &[("victimId", "integer"), ("killerId", "integer"), ("weaponHash", "integer"), ("x", "number"), ("y", "number"), ("z", "number")], "The server confirmed a player death."),
@@ -186,6 +188,8 @@ mod tests {
             "crates/americasm-client-asi/src",
             "crates/americasm-scripting/src",
             "crates/americasm-script-lua/src",
+            // Event names shared by client and server live there (`spawn_control`).
+            "crates/americasm-proto/src",
         ] {
             read_tree(&root.join(dir), &mut src);
         }

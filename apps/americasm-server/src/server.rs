@@ -150,6 +150,10 @@ enum SlotClaim {
 
 /// Longest unread wait credited to movement checks after a server stall. Past this the server
 /// is so far behind that players are being dropped anyway.
+/// Message ids for client script events sent in pieces (`event_fragments`).
+static NEXT_SCRIPT_EVENT_FRAGMENT_ID: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(1);
+
 const MAX_RECEIVE_LAG: Duration = Duration::from_secs(5);
 
 /// Maximum incoming UDP datagrams processed per `step()` call.
@@ -505,6 +509,8 @@ pub enum ServerCommand {
     },
     GetConvar(String),
     ListConvars,
+    /// `profiler record [seconds] | stop | status | view | save`: FiveM-style script profiler.
+    Profiler(Vec<String>),
     Help,
     Quit,
 }
@@ -996,6 +1002,7 @@ impl ServerCommand {
                 Ok(Some(Self::GetConvar(key.to_owned())))
             }
             "convars" => Ok(Some(Self::ListConvars)),
+            "profiler" => Ok(Some(Self::Profiler(parts.map(str::to_owned).collect()))),
             "quit" | "exit" => Ok(Some(Self::Quit)),
             other => Err(format!("unknown command '{other}' (type 'help')")),
         }
@@ -2560,6 +2567,8 @@ struct ClientSlot {
     script_backlog_bytes: usize,
     /// Script events dropped because `script_backlog` was full.
     script_backlog_drops: u64,
+    /// Client script events over 900 bytes arriving in `__am:frag` pieces.
+    event_pieces: americasm_scripting::event_fragments::Reassembler,
     player_id: PlayerId,
     addr: SocketAddr,
     identity_id: PlayerIdentityId,
@@ -2623,6 +2632,8 @@ struct ClientSlot {
     last_voice_active: Option<Instant>,
     /// Last timestamp this player fired or took a validated combat hit (5 s priority signal).
     last_combat_active: Option<Instant>,
+    /// The client sent `americasm:playerReady` on this connection (resources got it once).
+    player_ready: bool,
     /// Sorted `(raw_player_id, LodTier)` currently inside this client's `SpatialHashGrid` scope.
     scoped_actors: Vec<(u32, LodTier)>,
     /// Sorted `(raw_vehicle_net_id, LodTier)` currently inside this client's `SpatialHashGrid` scope.
@@ -4840,6 +4851,12 @@ impl Server {
 
     pub fn sp_switches(&self) -> &SpDisableSwitches {
         &self.sp_switches
+    }
+
+    /// What a server script asked for this player with `SetPlayerSpawnHold` and
+    /// `SetPlayerInvincible` (their player state bags).
+    pub fn spawn_guard(&self, player_id: PlayerId) -> americasm_proto::spawn_control::SpawnGuard {
+        americasm_proto::spawn_control::SpawnGuard::from_bags(&self.state_bags, player_id)
     }
 
     /// Returns a player's (or bot's) current resource-based routing bucket (dimension ID).
@@ -7748,57 +7765,83 @@ impl Server {
                         continue;
                     }
                 };
-                match target {
-                    EventTarget::Broadcast => {
-                        let filtered = chat_origin.filter(|origin| !origin.is_essential());
-                        // While any client has script events waiting, a broadcast joins each
-                        // queue so it cannot overtake them.
-                        if filtered.is_some()
-                            || self.clients.values().any(|c| !c.script_backlog.is_empty())
-                        {
-                            let mut recipients: Vec<PlayerId> = self.clients.keys().collect();
-                            if let Some(origin) = filtered {
-                                self.player_blocks
-                                    .filter_text_recipients(origin, &mut recipients);
+                // Over one network event: send it in pieces the client puts back together.
+                let parts: Vec<(String, Vec<u8>)> =
+                    if americasm_scripting::event_fragments::needs_split(payload.len()) {
+                        let id = NEXT_SCRIPT_EVENT_FRAGMENT_ID
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        match americasm_scripting::event_fragments::split(id, &name, &payload) {
+                            Some(pieces) => pieces
+                                .into_iter()
+                                .map(|p| {
+                                    (
+                                        americasm_scripting::event_fragments::EVENT_FRAGMENT
+                                            .to_owned(),
+                                        p,
+                                    )
+                                })
+                                .collect(),
+                            None => {
+                                tracing::warn!(event = %name, bytes = payload.len(), "dropped client script event over the 64 KiB limit");
+                                continue;
                             }
-                            for dest_id in recipients {
-                                let msg = ReliableMsg::NetEvent {
+                        }
+                    } else {
+                        vec![(name, payload)]
+                    };
+                for (name, payload) in parts {
+                    match target {
+                        EventTarget::Broadcast => {
+                            let filtered = chat_origin.filter(|origin| !origin.is_essential());
+                            // While any client has script events waiting, a broadcast joins each
+                            // queue so it cannot overtake them.
+                            if filtered.is_some()
+                                || self.clients.values().any(|c| !c.script_backlog.is_empty())
+                            {
+                                let mut recipients: Vec<PlayerId> = self.clients.keys().collect();
+                                if let Some(origin) = filtered {
+                                    self.player_blocks
+                                        .filter_text_recipients(origin, &mut recipients);
+                                }
+                                for dest_id in recipients {
+                                    let msg = ReliableMsg::NetEvent {
+                                        target: EventTarget::Broadcast,
+                                        sender_id: PlayerId::SERVER,
+                                        name: name.clone(),
+                                        payload: payload.clone(),
+                                    };
+                                    self.queue_script_event(dest_id, msg, now);
+                                }
+                                continue;
+                            }
+                            self.broadcast_reliable(
+                                ReliableMsg::NetEvent {
                                     target: EventTarget::Broadcast,
                                     sender_id: PlayerId::SERVER,
-                                    name: name.clone(),
-                                    payload: payload.clone(),
-                                };
-                                self.queue_script_event(dest_id, msg, now);
-                            }
-                            continue;
+                                    name,
+                                    payload,
+                                },
+                                None,
+                                now,
+                            );
                         }
-                        self.broadcast_reliable(
-                            ReliableMsg::NetEvent {
-                                target: EventTarget::Broadcast,
+                        EventTarget::Player(dest_id) => {
+                            if let Some(origin) = chat_origin
+                                && !origin.is_essential()
+                                && self.player_blocks.is_text_blocked(dest_id, origin)
+                            {
+                                continue;
+                            }
+                            let msg = ReliableMsg::NetEvent {
+                                target: EventTarget::Player(dest_id),
                                 sender_id: PlayerId::SERVER,
                                 name,
                                 payload,
-                            },
-                            None,
-                            now,
-                        );
-                    }
-                    EventTarget::Player(dest_id) => {
-                        if let Some(origin) = chat_origin
-                            && !origin.is_essential()
-                            && self.player_blocks.is_text_blocked(dest_id, origin)
-                        {
-                            continue;
+                            };
+                            self.queue_script_event(dest_id, msg, now);
                         }
-                        let msg = ReliableMsg::NetEvent {
-                            target: EventTarget::Player(dest_id),
-                            sender_id: PlayerId::SERVER,
-                            name,
-                            payload,
-                        };
-                        self.queue_script_event(dest_id, msg, now);
+                        EventTarget::Server => {}
                     }
-                    EventTarget::Server => {}
                 }
             }
         }
@@ -10374,8 +10417,32 @@ impl Server {
                     )
                 }
             }
+            ServerCommand::Profiler(args) => {
+                let base = self
+                    .config
+                    .config_path
+                    .as_deref()
+                    .and_then(std::path::Path::parent)
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let save = |json: &str| -> Result<String, String> {
+                    let dir = base.join("profiles");
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let path = dir.join(format!("server-profile-{stamp}.json"));
+                    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+                    Ok(path.display().to_string())
+                };
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                (
+                    americasm_scripting::profiler::console_command(&args, "server scripts", &save),
+                    false,
+                )
+            }
             ServerCommand::Help => (
-                "Commands: status | players | say <msg> | announce <msg> | kick <id> | ban <id> [reason] | tempban <id> <minutes> [reason] | unban <cta_id|ip> | bans | whitelist <on|off|add|remove|list> | sv_whitelist [true|false] | add_ace/remove_ace/add_principal/remove_principal | set/setr/sets <k> <v> | get <k> | convars | mute/unmute <id> | bucket <id> <bucket> | tp <id> <x> <y> <z> | bring <id> [dest] | freeze <id> <on|off> | spectate <admin_id> <target|off> | givecash <id> <amt> | giveweapon <id> <hash> | start/stop/restart/ensure <res|[folder]> | exec <file.cfg> | refresh | resources | pcap <start [player_id]|stop> | backup | bot add/stress/clear | quit"
+                "Commands: status | players | say <msg> | announce <msg> | kick <id> | ban <id> [reason] | tempban <id> <minutes> [reason] | unban <cta_id|ip> | bans | whitelist <on|off|add|remove|list> | sv_whitelist [true|false] | add_ace/remove_ace/add_principal/remove_principal | set/setr/sets <k> <v> | get <k> | convars | mute/unmute <id> | bucket <id> <bucket> | tp <id> <x> <y> <z> | bring <id> [dest] | freeze <id> <on|off> | spectate <admin_id> <target|off> | givecash <id> <amt> | giveweapon <id> <hash> | start/stop/restart/ensure <res|[folder]> | exec <file.cfg> | refresh | resources | pcap <start [player_id]|stop> | backup | profiler record [s]|view|save | bot add/stress/clear | quit"
                     .to_owned(),
                 false,
             ),
@@ -12292,6 +12359,7 @@ impl Server {
                 script_backlog: VecDeque::new(),
                 script_backlog_bytes: 0,
                 script_backlog_drops: 0,
+                event_pieces: Default::default(),
                 acked_snapshot_tick: 0,
                 acked_bits: 0,
                 has_acked_snapshot: false,
@@ -12318,6 +12386,7 @@ impl Server {
                 legacy_remote_bags_release_at,
                 last_voice_active: None,
                 last_combat_active: None,
+                player_ready: false,
                 scoped_actors: Vec::new(),
                 scoped_vehicles: Vec::new(),
                 scoped_entities_all: Vec::new(),
@@ -14522,7 +14591,11 @@ impl Server {
                     let pvp_blocked =
                         !self.pvp_friendly_fire && self.clients.contains_key(&victim_id);
                     let bucket_mismatch = victim_bucket.is_some_and(|vb| shooter_bucket != vb);
-                    if pvp_blocked || bucket_mismatch {
+                    // `SetPlayerSpawnHold` / `SetPlayerInvincible`: a held player neither takes
+                    // nor deals damage, an invincible one takes none.
+                    let spawn_guard = self.spawn_guard(victim_id).takes_no_damage()
+                        || self.spawn_guard(client_id).held;
+                    if pvp_blocked || bucket_mismatch || spawn_guard {
                         pvp_reject = Some(DamageAck {
                             shot_seq: ev.shot_seq,
                             shooter_id: client_id,
@@ -14739,6 +14812,9 @@ impl Server {
                         } else {
                             false
                         };
+                        let canceled = canceled
+                            || self.spawn_guard(hit.victim_id).takes_no_damage()
+                            || self.spawn_guard(hit.shooter_id).held;
                         if canceled {
                             DamageAck {
                                 shot_seq: hit.shot_seq,
@@ -15495,6 +15571,55 @@ impl Server {
         name: String,
         payload: Vec<u8>,
         now: Instant,
+    ) {
+        use americasm_scripting::event_fragments::EVENT_FRAGMENT;
+        // A client script event over 900 bytes arrives in pieces. Each piece already spent the
+        // event budget; the whole event goes through the normal checks with the 64 KiB limit,
+        // and never into the reserved `__` namespaces.
+        if target == EventTarget::Server && name == EVENT_FRAGMENT {
+            let Some(client) = self.clients.get_mut(&sender_id) else {
+                return;
+            };
+            let Some((whole_name, whole_payload)) = client.event_pieces.push(&payload, now) else {
+                return;
+            };
+            if whole_name.starts_with("__") {
+                tracing::warn!(
+                    security_event = "reserved_system_event_spoof",
+                    %sender_id,
+                    event = %whole_name,
+                    "rejected reserved event sent in pieces"
+                );
+                return;
+            }
+            self.handle_net_event_sized(
+                sender_id,
+                target,
+                whole_name,
+                whole_payload,
+                now,
+                americasm_scripting::MAX_EVENT_PAYLOAD_BYTES,
+            );
+            return;
+        }
+        self.handle_net_event_sized(
+            sender_id,
+            target,
+            name,
+            payload,
+            now,
+            americasm_proto::MAX_EVENT_PAYLOAD_LEN,
+        );
+    }
+
+    fn handle_net_event_sized(
+        &mut self,
+        sender_id: PlayerId,
+        target: EventTarget,
+        name: String,
+        payload: Vec<u8>,
+        now: Instant,
+        max_payload: usize,
     ) {
         // Encrypted post-handshake LMP3 capability negotiation (100% V2 <-> V3 cross-compatible).
         if target == EventTarget::Server && name == EVENT_LMP3_HELLO {
@@ -16343,10 +16468,11 @@ impl Server {
         }
 
         // Handle reserved internal `__am:*` system events exclusively in Rust before Lua dispatch!
-        if let Err(err) = crate::security::validate_net_event_envelope(
+        if let Err(err) = crate::security::validate_net_event_envelope_sized(
             &name,
             &payload,
             target == EventTarget::Server,
+            max_payload,
         ) {
             tracing::warn!(
                 security_event = "invalid_net_event_envelope",
@@ -16409,6 +16535,30 @@ impl Server {
                 }
                 return;
             }
+        }
+
+        // The client is fully in (`americasm:playerReady`): resources hear it once per
+        // connection, with `source`.
+        if name == americasm_proto::spawn_control::PLAYER_READY_EVENT
+            && target == EventTarget::Server
+        {
+            let first = self
+                .clients
+                .get_mut(&sender_id)
+                .is_some_and(|c| !std::mem::replace(&mut c.player_ready, true));
+            if first {
+                tracing::info!(%sender_id, "player ready");
+                self.sync_script_snapshot();
+                // A local hook (like `playerJoining`): the player id is its first argument and
+                // `source`, so no resource has to register it as a net event.
+                let _ = self.resource_mgr.dispatch_server_hook(
+                    americasm_proto::spawn_control::PLAYER_READY_EVENT,
+                    None,
+                    vec![ScriptValue::Int(i64::from(sender_id.raw()))],
+                );
+                self.flush_script_outputs(now);
+            }
+            return;
         }
 
         // Built-in admin / stress-test events (shared contract with F10 -> Multiplayer UI).

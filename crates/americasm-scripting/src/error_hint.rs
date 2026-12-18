@@ -133,6 +133,100 @@ pub fn hint(message: &str) -> Option<&'static str> {
     })
 }
 
+/// The name in `... nil value (global 'Name')` / `(field 'Name')` / `(method 'Name')`.
+fn nil_name<'a>(message: &'a str, what: &str) -> Option<&'a str> {
+    let at = message.find(what)?;
+    let rest = &message[at + what.len()..];
+    let open = rest.find(" '")?;
+    if !rest[..open].trim_start().starts_with('(') {
+        return None;
+    }
+    let tail = &rest[open + 2..];
+    let close = tail.find('\'')?;
+    let name = &tail[..close];
+    (!name.is_empty() && name.len() <= 64).then_some(name)
+}
+
+/// Levenshtein distance, capped: returns `cap + 1` as soon as it is larger.
+fn edit_distance(a: &str, b: &str, cap: usize) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > cap {
+        return cap + 1;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        let mut row_min = cur[0];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(!ca.eq_ignore_ascii_case(cb));
+            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
+            row_min = row_min.min(cur[j + 1]);
+        }
+        if row_min > cap {
+            return cap + 1;
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The documented API name closest to `name` (same name in other case, or up to two edits).
+pub fn did_you_mean(name: &str) -> Option<&'static str> {
+    if name.len() < 4 {
+        return None;
+    }
+    let mut best: Option<(usize, &'static str)> = None;
+    for entry in crate::docs::BUILTIN_API_DOCS {
+        let cand = entry.name;
+        if cand == name || !cand.starts_with(|c: char| c.is_ascii_uppercase()) {
+            continue;
+        }
+        let d = if cand.eq_ignore_ascii_case(name) {
+            0
+        } else {
+            edit_distance(name, cand, 2)
+        };
+        if d <= 2 && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, cand));
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
+/// A hint that names the fix for this exact error, when one is known.
+pub fn specific_hint(message: &str) -> Option<String> {
+    if let Some(name) = nil_name(message, "attempt to index a nil value") {
+        let fix = match name {
+            "ESX" | "QBCore" | "QBX" | "qbx" => {
+                "start americasm-compat-framework and import @americasm-compat-framework/shared/framework.lua (americasm-cli import-fivem adds it for ESX, QBCore and Qbox scripts)"
+            }
+            "lib" | "cache" => {
+                "add \"@americasm-lib/init.lua\" under [imports] shared in resource.toml (ox_lib imports are mapped to it by import-fivem)"
+            }
+            "MySQL" => {
+                "start americasm-mysql and import @americasm-mysql/lib/MySQL.lua (import-fivem adds it)"
+            }
+            _ => return None,
+        };
+        return Some(format!("'{name}' is not loaded in this resource: {fix}"));
+    }
+    let name = nil_name(message, "attempt to call a nil value")?;
+    if let Some(close) = did_you_mean(name) {
+        if close.eq_ignore_ascii_case(name) {
+            return Some(format!("names are case-sensitive: did you mean {close}?"));
+        }
+        return Some(format!("did you mean {close}?"));
+    }
+    let fivem_like = name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    fivem_like.then(|| {
+        format!(
+            "{name} is not available here. If it is a FiveM native, see docs/FIVEM_READINESS.md: resources converted with americasm-cli import-fivem get the FiveM layer, and some natives are not available yet"
+        )
+    })
+}
+
 /// The message with its location and hint added: `msg (at file:line). Hint: ...`.
 /// Messages that already carry the note are returned unchanged.
 pub fn explain(message: &str) -> String {
@@ -147,7 +241,10 @@ pub fn explain(message: &str) -> String {
             out.push_str(&format!(" (at {at})"));
         }
     }
-    if let Some(h) = hint(message) {
+    if let Some(h) = specific_hint(message) {
+        out.push_str(". Hint: ");
+        out.push_str(&h);
+    } else if let Some(h) = hint(message) {
         out.push_str(". Hint: ");
         out.push_str(h);
     }
@@ -205,10 +302,28 @@ mod tests {
         assert!(!out.contains("(at "), "location already leads the message: {out}");
         let cs = explain("NullReferenceException: x\n   at A.B() in C:\\s\\Main.cs:line 9");
         assert!(cs.contains("(at Main.cs:9)"), "{cs}");
-        assert!(out.contains("Hint: this function does not exist"), "{out}");
+        assert!(out.contains("Hint: GetPlayerPedd is not available here"), "{out}");
         assert!(explain("x").eq("x"));
         assert_eq!(explain(&out), out, "explaining twice must not repeat the note");
         assert!(hint("TypeError: Cannot read properties of undefined (reading 'x')").is_some());
         assert!(hint("InvalidCastException: Unable to cast").is_some());
+    }
+
+    #[test]
+    fn names_the_fix_for_missing_functions_and_objects() {
+        let typo = explain("shop/c.lua:5: attempt to call a nil value (global 'GetPlayerCoord')");
+        assert!(typo.contains("did you mean GetPlayerCoords?"), "{typo}");
+        let case = explain("shop/c.lua:5: attempt to call a nil value (global 'getplayercoords')");
+        assert!(case.contains("case-sensitive: did you mean GetPlayerCoords?"), "{case}");
+        let fivem = explain("shop/c.lua:5: attempt to call a nil value (global 'CreateCam')");
+        assert!(fivem.contains("CreateCam is not available here") && fivem.contains("FIVEM_READINESS"), "{fivem}");
+        let esx = explain("shop/s.lua:1: attempt to index a nil value (global 'ESX')");
+        assert!(esx.contains("americasm-compat-framework"), "{esx}");
+        let local = explain("shop/s.lua:1: attempt to call a nil value (local 'cb')");
+        assert!(local.contains("Hint: this function does not exist"), "{local}");
+        let lower = explain("shop/s.lua:1: attempt to call a nil value (global 'helper')");
+        assert!(lower.contains("Hint: this function does not exist"), "{lower}");
+        assert_eq!(did_you_mean("Wat"), None);
+        assert_eq!(edit_distance("kitten", "sitting", 5), 3);
     }
 }

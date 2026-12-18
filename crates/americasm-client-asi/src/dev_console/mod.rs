@@ -169,6 +169,12 @@ pub const COMMANDS: &[CommandSpec] = &[
         false,
     ),
     cmd("clear", "clear", "Empty the console", false),
+    cmd(
+        "profiler",
+        "profiler record [seconds] | stop | status | view | save",
+        "Record how long each resource's scripts take; save writes a trace for ui.perfetto.dev",
+        false,
+    ),
     cmd("openlog", "openlog", "Open the client log in the text editor", false),
     cmd(
         "connect",

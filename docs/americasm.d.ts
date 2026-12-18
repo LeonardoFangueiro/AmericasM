@@ -137,22 +137,52 @@ interface AmericasmExports_americasm_chat {
 
 /** Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically. (v3.1.0) */
 interface AmericasmExports_americasm_compat_fivem {
+  /** Calls the client compat function `name` (for tests). */
+  CallCompat(name: string, ...args: any[]): any;
+  /** Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name. */
+  CallStateGetter(name: string, ...args: any[]): any;
   /** Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance). */
   ClientAppearanceAllowed(src: number): boolean;
+  /** True while the player is connected. */
+  DoesPlayerExist(src: number): boolean;
   /** FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn. */
   DrawMarker(markerType: number, x: number, y: number, z: number, ...args: any[]): void;
   /** Number of markers DrawMarker is currently showing for this resource. */
   DrawnMarkerCount(): number;
+  /** Closes an object walk. */
+  EndFindObject(finder: number): void;
+  /** Closes a ped walk. */
+  EndFindPed(finder: number): void;
+  /** Closes a vehicle walk. */
+  EndFindVehicle(finder: number): void;
   /** The declared vehicle with this model name, or nil. */
   FindDataVehicle(model: string): Record<string, any> | null;
+  /** Starts a walk over known objects; none are known to client scripts yet, so (-1, 0). */
+  FindFirstObject(): [number, number];
+  /** Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none. */
+  FindFirstPed(): [number, number];
+  /** Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0). */
+  FindFirstVehicle(): [number, number];
+  /** Next ped of the walk, or (false, 0) at the end. */
+  FindNextPed(finder: number): [boolean, number];
+  /** Next vehicle of the walk, or (false, 0) at the end. */
+  FindNextVehicle(finder: number): [boolean, number];
+  /** Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests). */
+  FindWalk(kind: string): Record<string, any>;
+  /** Always "gta5". */
+  GetCurrentGameName(): string;
   /** Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model. */
   GetDataVehicles(): Record<string, any>[];
+  /** FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty. */
+  GetGamePool(name: string): number[];
   /** Returns the verified Ed25519 cta:<hex> identity for a connected player. */
   GetPlayerIdentifier(src: number): string | null;
   /** Returns a list containing the player's verified cta:<hex> identity (empty if offline). */
   GetPlayerIdentifiers(src: number): string[];
   /** Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID. */
   GetPlayerPed(playerId?: number): number;
+  /** Seconds since the player joined (0 if this resource started after they joined). */
+  GetPlayerTimeOnline(src: number): number;
   /** Returns an ordered list of currently connected player IDs tracked by the compat adapter. */
   GetPlayers(): number[];
   /** Plate text in the vehicle's veh:plate state bag, or an empty string. */
@@ -167,6 +197,8 @@ interface AmericasmExports_americasm_compat_fivem {
   IsPlayerDead(playerId?: number): boolean;
   /** Registers a playerConnecting handler with normalized deferrals (defer/update/done). */
   OnPlayerConnecting(handler: (...args: any[]) => any): boolean;
+  /** Number of entity walks still open (for tests). */
+  OpenFinderCount(): number;
   /** Records the vehicles a converted resource's vehicles.meta declares (called by its generated americasm_data_files.lua). */
   RegisterDataVehicles(resource: string, vehicles: Record<string, any>[]): number;
   /** Invokes another resource's export inside pcall and returns (ok, resultOrError). */
@@ -183,9 +215,11 @@ interface AmericasmExports_americasm_compat_fivem {
   SetVehicleDirtLevel(netId: number, level: number): boolean;
   /** Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag. */
   SetVehicleNumberPlateText(netId: number, text: string): boolean;
+  /** Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value). */
+  StateGetterKinds(): Record<string, any>;
 }
 
-/** Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Converted resources that depend on es_extended or qb-core import it automatically. (v1.0.0) */
+/** Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Also answers exports.qbx_core (Qbox) with the qbx helpers. Converted resources that depend on es_extended, qb-core or qbx_core import it automatically. (v1.0.0) */
 interface AmericasmExports_americasm_compat_framework {
   /** Gives items (through americasm-inventory when it runs). */
   AddItem(src: number, item: string, count?: number): boolean;
@@ -251,6 +285,22 @@ interface AmericasmExports_americasm_death_respawn {
   SetRpDownedEnabled(enabled: boolean): boolean;
 }
 
+/** Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights), /devtime and /devweather set the world clock and weather, /devbag reads a state bag, /devtools opens a menu with all of it. (v1.0.0) */
+interface AmericasmExports_americasm_devtools {
+  /** One line of text for a value: JSON for tables, quoted strings, tostring otherwise. */
+  Describe(value: any): string;
+  /** The pasteable forms of a position: { vector3, vector4, heading, json }. */
+  FormatCoords(x: number, y: number, z: number, heading?: number): Record<string, any>;
+  /** True when the player has the ACE devtools (or is the server console). */
+  IsAllowed(src: number): boolean;
+  /** True while /devhud is showing. */
+  IsHudOn(): boolean;
+  /** Sets the world clock if src has devtools; returns ok and a message. */
+  SetTime(src: number, hour: number, minute?: number): [boolean, string];
+  /** Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message. */
+  SetWeather(src: number, weather: string): [boolean, string];
+}
+
 /** Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM lib.target zones, transfer logs) (v2.0.0) */
 interface AmericasmExports_americasm_economy {
   /** Credits a positive integer amount to a player's account. */
@@ -273,16 +323,22 @@ interface AmericasmExports_americasm_economy {
   TransferMoney(fromSrc: number, toSrc: number, account: string, amount: number): Record<string, any>;
 }
 
-/** Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote. (v1.0.0) */
+/** Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it. (v1.0.0) */
 interface AmericasmExports_americasm_emotes {
   /** Closes the emote wheel. */
   CloseWheel(): boolean;
   /** The emotes on the wheel: { id, label, dict, clip, flags }. */
   GetEmotes(): Record<string, any>[];
+  /** The emote ids on the player's wheel, in order (saved on this PC). */
+  GetFavourites(): string[];
   /** Opens the emote wheel. */
   OpenWheel(): boolean;
   /** Plays a wheel emote by id (synced to nearby players). */
   PlayEmoteById(id: string): boolean;
+  /** The emote id a typed name means: id, label, or a unique start of either. */
+  SearchEmote(query: string): string | null;
+  /** Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full). */
+  SetFavourite(id: string, on: boolean): boolean;
 }
 
 /** Reference AmericasM V2 freeroam template demonstrating @americasm-lib/init.lua callbacks, menus, and notifications (v2.0.0) */
@@ -315,14 +371,22 @@ interface AmericasmExports_americasm_inventory {
   AddItem(src: number, itemId: string, qty: number): Record<string, any>;
   /** Drops items from inventory and spawns a synced WorldProp pickup. */
   DropItem(src: number, itemId: string, qty: number): Record<string, any>;
+  /** Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade). */
+  GetFreshness(src: number): Record<string, any>;
   /** Returns player's inventory items, slot usage, and weight summary. */
   GetInventory(src: number): Record<string, any> | null;
+  /** Every known item: label, weightGrams, stackable, maxStack, usable, description. */
+  GetItemDefs(): Record<string, any>;
   /** Returns locally mirrored inventory state. */
   GetLocalInventory(): Record<string, any>;
   /** Returns true if player holds at least minQty of an item. */
   HasItem(src: number, itemId: string, minQty?: number): boolean;
+  /** Opens the inventory menu. */
+  OpenMenu(): void;
   /** Picks up a nearby synced WorldProp drop and deletes its prop entity. */
   PickupDrop(src: number, dropId: number): Record<string, any>;
+  /** Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed. */
+  RegisterItems(defs: Record<string, any>): Record<string, any>;
   /** Removes items from a player's inventory. */
   RemoveItem(src: number, itemId: string, qty: number): Record<string, any>;
   /** Atomically transfers items between two players. */
@@ -365,6 +429,8 @@ interface AmericasmExports_americasm_lib {
   InvokeCallback(name: string, src: number, args: any[]): Record<string, any>;
   /** Sends a client notification to target player or -1 (broadcast). */
   Notify(target: number, message: string): boolean;
+  /** Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }. */
+  OxSelfTest(): Record<string, any>;
   /** Legacy V1 callback registration (use lib.callback.register in V2). */
   RegisterCallback(name: string, handler: (source: number, ...args: any[]) => any): boolean;
   /** Registers a legacy V1 [E] interact zone. */
@@ -411,6 +477,82 @@ interface AmericasmExports_americasm_mysql {
   SelfTestResult(): Record<string, any> | null;
 }
 
+/** Stand-in for ox_inventory: answers exports.ox_inventory on both sides over americasm-inventory (player inventories) plus its own stashes. Items, AddItem, RemoveItem, Search, GetItemCount, CanCarryItem, GetInventory, RegisterStash, usable items through server.export / client.event. Add your items to data/items.lua. No metadata, durability, shops or weapons. (v1.0.0) */
+interface AmericasmExports_americasm_oxinventory {
+  /** Adds items to a player (id) or stash (name). */
+  AddItem(inv: number | string, item: string, count?: number, metadata?: Record<string, any>, slot?: number, cb?: (...args: any[]) => any): [boolean, any];
+  /** Whether the items fit (weight and slots). */
+  CanCarryItem(inv: number | string, item: string, count?: number): boolean;
+  /** Whether this much extra weight fits. */
+  CanCarryWeight(inv: number | string, weight: number): boolean;
+  /** Empties an inventory, keeping the named items. */
+  ClearInventory(inv: number | string, keep?: string | string[]): void;
+  /** Always nil: weapons are not inventory items here. */
+  GetCurrentWeapon(src: number): void;
+  /** First free slot id. */
+  GetEmptySlot(inv: number | string): number | null;
+  /** Inventory summary: id, label, type, slots, weight, maxWeight, items. */
+  GetInventory(inv: number | string): Record<string, any> | null;
+  /** Slot list of the inventory. */
+  GetInventoryItems(inv: number | string): Record<string, any> | null;
+  /** Item definition with count, or the count alone. */
+  GetItem(inv: number | string, item: string, metadata?: any, returnsCount?: boolean): any;
+  /** How many of an item the inventory holds. */
+  GetItemCount(inv: number | string, item: string): number;
+  /** Slot list of the local player's items. */
+  GetPlayerItems(): Record<string, any>;
+  /** Weight limit in grams. */
+  GetPlayerMaxWeight(): number;
+  /** Carried weight in grams. */
+  GetPlayerWeight(): number;
+  /** One slot. */
+  GetSlot(inv: number | string, slot: number): Record<string, any> | null;
+  /** First slot id holding an item. */
+  GetSlotIdWithItem(inv: number | string, item: string): number | null;
+  /** Slot ids holding an item. */
+  GetSlotIdsWithItem(inv: number | string, item: string): number[];
+  /** First slot holding an item. */
+  GetSlotWithItem(inv: number | string, item: string): Record<string, any> | null;
+  /** Slots holding an item. */
+  GetSlotsWithItem(inv: number | string, item: string): Record<string, any>;
+  /** All item definitions, or one item by name. */
+  Items(name?: string): Record<string, any> | null;
+  /** Adds ox-format item definitions at runtime. */
+  RegisterItems(items: Record<string, any>): Record<string, any>;
+  /** Registers a stash; contents are kept in resource KVP. */
+  RegisterStash(id: string, label: string, slots?: number, maxWeight?: number, owner?: boolean | string, groups?: Record<string, any>): void;
+  /** Removes items from a player or stash. */
+  RemoveItem(inv: number | string, item: string, count?: number): [boolean, any];
+  /** 'count' or 'slots' search, like ox_inventory. */
+  Search(inv: number | string, search: string, items: string | string[]): any;
+  /** Checks the stand-in against a connected player; returns { ok, checks, failures }. */
+  SelfTest(src: number): Record<string, any>;
+  /** Accepted and ignored. */
+  SetDurability(inv: number | string, slot: number, durability: number): void;
+  /** Accepted and ignored: item metadata is not stored. */
+  SetMetadata(inv: number | string, slot: number, metadata: Record<string, any>): void;
+  /** Closes the menu. */
+  closeInventory(): void;
+  /** Accepted and ignored. */
+  displayMetadata(key: any, label?: string): void;
+  /** Opens the player's inventory or a stash on their screen. */
+  forceOpenInventory(src: number, type: string, data: any): void;
+  /** Always nil. */
+  getCurrentWeapon(): void;
+  /** Opens the player inventory or a stash menu. */
+  openInventory(type?: string, data?: any): void;
+  /** Hooks 'usingItem' (return false to cancel); other events are accepted and never fire. */
+  registerHook(event: string, fn: (...args: any[]) => any, options?: Record<string, any>): number;
+  /** Removes one hook or all of this caller's hooks. */
+  removeHooks(id?: number): void;
+  /** Accepted and ignored. */
+  setStashTarget(id?: string): void;
+  /** Uses an item by name. */
+  useItem(data: Record<string, any>, cb?: (...args: any[]) => any): void;
+  /** Accepted and ignored. */
+  weaponWheel(state: boolean): void;
+}
+
 /** Permission groups (user, mod, admin, owner) with SQLite persistence and the native ACE engine bridge (/setgroup, /mygroup) (v2.0.0) */
 interface AmericasmExports_americasm_permissions {
   /** Adds an extra permission principal to a player. */
@@ -429,6 +571,20 @@ interface AmericasmExports_americasm_permissions {
   RemovePrincipal(src: number, principal: string): boolean;
   /** Assigns player to an RP permission group, syncing native ACE principals and SQLite. */
   SetGroup(src: number, groupName: string): boolean;
+}
+
+/** vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua. (v1.0.0) */
+interface AmericasmExports_americasm_playermenu {
+  /** Runs a menu action for the player after its permission check: { ok, message, data }. */
+  Act(src: number, action: string, args?: Record<string, any>): Record<string, any>;
+  /** The menu actions the player may use: { ["players.goto"] = true, ... }. */
+  GetAllowed(src: number): Record<string, any>;
+}
+
+/** Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead. (v1.0.0) */
+interface AmericasmExports_americasm_polyzone {
+  /** Runs the zone math checks and returns { ok, checks, failures }. */
+  SelfTest(): Record<string, any>;
 }
 
 /** Priority connection queue (owner/admin/vip/default tiers, reconnect grace, ACE-gated /setprio) (v2.0.0) */
@@ -495,6 +651,94 @@ interface AmericasmExports_americasm_spawnmanager {
   requestRespawn(playerId: number, requestedSpawnId?: string): Record<string, any> | null;
 }
 
+/** Stand-in for ox_target and qb-target: zones (sphere, box, poly), entity, model and global ped/vehicle/object/player options with canInteract, onSelect, events, commands, groups and items, on the americasm-lib Alt-key target menu. Scripts reach it as exports.ox_target and exports['qb-target']. (v1.0.0) */
+interface AmericasmExports_americasm_target {
+  /** qb-target: a box zone (heading, minZ, maxZ in zoneOptions). */
+  AddBoxZone(name: string, center: vector3, length: number, width: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: a circle zone. */
+  AddCircleZone(name: string, center: vector3, radius: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: options on one entity. */
+  AddEntityZone(name: string, entity: number, zoneOptions: Record<string, any>, targetOptions: Record<string, any>): void;
+  /** qb-target: options on every object. */
+  AddGlobalObject(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every ped. */
+  AddGlobalPed(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every other player. */
+  AddGlobalPlayer(targetOptions: Record<string, any>): void;
+  /** qb-target: options on every vehicle. */
+  AddGlobalVehicle(targetOptions: Record<string, any>): void;
+  /** qb-target: a polygon zone (minZ, maxZ in zoneOptions). */
+  AddPolyZone(name: string, points: vector2[], zoneOptions: Record<string, any>, targetOptions: Record<string, any>): number;
+  /** qb-target: vehicle bone options (here: on every vehicle). */
+  AddTargetBone(bones: any, targetOptions: Record<string, any>): void;
+  /** qb-target: options on entities. */
+  AddTargetEntity(entities: any, targetOptions: Record<string, any>): void;
+  /** qb-target: options on models. */
+  AddTargetModel(models: any, targetOptions: Record<string, any>): void;
+  /** qb-target: turns targeting on (true) or off. */
+  AllowTargeting(state: boolean): void;
+  /** qb-target: true while the target menu is open. */
+  IsTargetActive(): boolean;
+  /** qb-target: removes global object options. */
+  RemoveGlobalObject(labels: any): void;
+  /** qb-target: removes global ped options. */
+  RemoveGlobalPed(labels: any): void;
+  /** qb-target: removes global player options. */
+  RemoveGlobalPlayer(labels: any): void;
+  /** qb-target: removes global vehicle options. */
+  RemoveGlobalVehicle(labels: any): void;
+  /** qb-target: removes entity options. */
+  RemoveTargetEntity(entities: any, labels?: any): void;
+  /** qb-target: removes model options. */
+  RemoveTargetModel(models: any, labels?: any): void;
+  /** qb-target: removes a zone by name. */
+  RemoveZone(name: string): boolean;
+  /** Runs the zone and option checks and returns { ok, checks, failures }. */
+  SelfTest(): Record<string, any>;
+  /** ox_target: a box zone { coords, size, rotation?, name?, options }. */
+  addBoxZone(data: Record<string, any>): number;
+  /** ox_target: options on networked entities by network id. */
+  addEntity(netIds: any, options: Record<string, any>): void;
+  /** ox_target: options on every object. */
+  addGlobalObject(options: Record<string, any>): void;
+  /** ox_target: options on every non-player ped. */
+  addGlobalPed(options: Record<string, any>): void;
+  /** ox_target: options on every other player. */
+  addGlobalPlayer(options: Record<string, any>): void;
+  /** ox_target: options on every vehicle. */
+  addGlobalVehicle(options: Record<string, any>): void;
+  /** ox_target: options on local entity handles. */
+  addLocalEntity(entities: any, options: Record<string, any>): void;
+  /** ox_target: options on every entity of these models. */
+  addModel(models: any, options: Record<string, any>): void;
+  /** ox_target: a polygon zone { points, thickness?, name?, options }. */
+  addPolyZone(data: Record<string, any>): number;
+  /** ox_target: a sphere zone { coords, radius, name?, options }. */
+  addSphereZone(data: Record<string, any>): number;
+  /** ox_target: turns targeting off (true) or on. */
+  disableTargeting(state: boolean): void;
+  /** ox_target: true while the target menu is open. */
+  isActive(): boolean;
+  /** ox_target: removes network entity options. */
+  removeEntity(netIds: any, optionNames?: any): void;
+  /** ox_target: removes global object options. */
+  removeGlobalObject(optionNames: any): void;
+  /** ox_target: removes global ped options. */
+  removeGlobalPed(optionNames: any): void;
+  /** ox_target: removes global player options. */
+  removeGlobalPlayer(optionNames: any): void;
+  /** ox_target: removes global vehicle options. */
+  removeGlobalVehicle(optionNames: any): void;
+  /** ox_target: removes local entity options (all, or by name). */
+  removeLocalEntity(entities: any, optionNames?: any): void;
+  /** ox_target: removes model options. */
+  removeModel(models: any, optionNames?: any): void;
+  /** ox_target: removes a zone by id or name. */
+  removeZone(id: number | string): boolean;
+  /** ox_target: true while the zone exists. */
+  zoneExists(id: number | string): boolean;
+}
+
 /** Driver-only tuning shop with a model-specific parts catalogue and saved builds. (v1.0.0) */
 interface AmericasmExports_americasm_tuning {
   /** Validates choices and returns removals and additions for a packed hex item list. */
@@ -515,6 +759,10 @@ interface AmericasmExports_americasm_vehicles {
   getPlayerVehicle(playerId: number): Record<string, any> | null;
   /** Returns true if the specified vehicle is currently locked. */
   isVehicleLocked(netId: number): boolean;
+  /** The curated vehicle catalog: { model, label, class, seats } sorted by label. */
+  listModels(): Record<string, any>;
+  /** Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }. */
+  spawnPlayerVehicle(playerId: number, model: string): Record<string, any>;
 }
 
 /** Proximity (Whisper/Normal/Shout) & Radio Frequency Voice HUD synchronized via State Bags and Flat Industrial NUI (v2.0.0) */
@@ -848,6 +1096,7 @@ interface AmericasmExportsTable {
   "americasm-compat-fivem": AmericasmExports_americasm_compat_fivem;
   "americasm-compat-framework": AmericasmExports_americasm_compat_framework;
   "americasm-death-respawn": AmericasmExports_americasm_death_respawn;
+  "americasm-devtools": AmericasmExports_americasm_devtools;
   "americasm-economy": AmericasmExports_americasm_economy;
   "americasm-emotes": AmericasmExports_americasm_emotes;
   "americasm-freeroam-template": AmericasmExports_americasm_freeroam_template;
@@ -857,11 +1106,15 @@ interface AmericasmExportsTable {
   "americasm-lib": AmericasmExports_americasm_lib;
   "americasm-map-markers": AmericasmExports_americasm_map_markers;
   "americasm-mysql": AmericasmExports_americasm_mysql;
+  "americasm-oxinventory": AmericasmExports_americasm_oxinventory;
   "americasm-permissions": AmericasmExports_americasm_permissions;
+  "americasm-playermenu": AmericasmExports_americasm_playermenu;
+  "americasm-polyzone": AmericasmExports_americasm_polyzone;
   "americasm-queue": AmericasmExports_americasm_queue;
   "americasm-resmon": AmericasmExports_americasm_resmon;
   "americasm-shops": AmericasmExports_americasm_shops;
   "americasm-spawnmanager": AmericasmExports_americasm_spawnmanager;
+  "americasm-target": AmericasmExports_americasm_target;
   "americasm-tuning": AmericasmExports_americasm_tuning;
   "americasm-vehicles": AmericasmExports_americasm_vehicles;
   "americasm-voice-ui": AmericasmExports_americasm_voice_ui;
@@ -903,7 +1156,7 @@ declare function RegisterNetEvent(eventName: string, handler?: (...args: any[]) 
 declare function SetNetEventRateLimit(eventName: string, count: number, windowMs: number): void;
 
 /**
- * [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+ * [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
  * @param eventName Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
  * @param handler Callback receiving event arguments.
  */
@@ -919,7 +1172,7 @@ declare function TriggerEvent(eventName: string, ...args: any[]): void;
 /**
  * [client] Sends a bounded reliable NetEvent from the client to the server.
  * @param eventName Server event identifier.
- * @param args Bounded serializable arguments (<= 64 KiB).
+ * @param args Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server.
  */
 declare function TriggerServerEvent(eventName: string, ...args: any[]): void;
 
@@ -927,7 +1180,7 @@ declare function TriggerServerEvent(eventName: string, ...args: any[]): void;
  * [server] Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
  * @param eventName Client event identifier.
  * @param target Target PlayerId (> 0) or -1 to broadcast to all connected clients.
- * @param args Bounded serializable arguments (<= 64 KiB).
+ * @param args Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).
  */
 declare function TriggerClientEvent(eventName: string, target: number, ...args: any[]): void;
 
@@ -971,6 +1224,32 @@ declare function SetStateBag(bagName: string, key: string, value: any, replicate
  * @param isPrivate Defaults to true; false sends the key to every client again.
  */
 declare function SetPlayerStatePrivate(playerId: number, key: string, isPrivate?: boolean): void;
+
+/**
+ * [server] Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.
+ * @param playerId The player's server id.
+ * @param held true holds the player, false lets them go.
+ */
+declare function SetPlayerSpawnHold(playerId: number, held: boolean): void;
+
+/**
+ * [server] Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.
+ * @param playerId The player's server id.
+ * @param invincible true for no damage.
+ */
+declare function SetPlayerInvincible(playerId: number, invincible: boolean): void;
+
+/**
+ * [shared] Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+ * @param playerId The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerSpawnHeld(playerId?: number): boolean;
+
+/**
+ * [shared] Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+ * @param playerId The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerInvincible(playerId?: number): boolean;
 
 /**
  * [shared] Returns the number of currently connected players in the session.
@@ -1022,6 +1301,56 @@ declare function SetGameDeathScreenEnabled(enabled: boolean): void;
  * @param resourceName Resource folder name.
  */
 declare function GetResourceState(resourceName: string): string;
+
+/**
+ * [shared] Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+ * @param path Path inside the resource, such as "modules/utils.lua".
+ * @param resource Must be this resource's name when given.
+ */
+declare function LoadResourceModule(path: string, resource?: string): any;
+
+/**
+ * [shared] Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+ * @param resource Resource name (a name another resource provides works too).
+ * @param key Metadata key, such as "version".
+ * @param index Which value, from 0, for keys with several values (dependency). Default 0.
+ */
+declare function GetResourceMetadata(resource: string, key: string, index?: number): string | null;
+
+/**
+ * [shared] How many values a resource's manifest has for a metadata key (0 when none).
+ * @param resource Resource name.
+ * @param key Metadata key, such as "dependency".
+ */
+declare function GetNumResourceMetadata(resource: string, key: string): number;
+
+/**
+ * [shared] Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+ */
+declare function GetRegisteredCommands(): Record<string, any>;
+
+/**
+ * [shared] The command names one resource registered with `RegisterCommand` (empty list when none).
+ * @param resource Resource name.
+ */
+declare function GetResourceCommands(resource: string): string[];
+
+/**
+ * [shared] The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+ * @param bagName State bag name.
+ */
+declare function GetStateBagKeys(bagName: string): string[];
+
+/**
+ * [shared] How many resources are loaded on this side, the calling resource included.
+ */
+declare function GetNumResources(): number;
+
+/**
+ * [shared] The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+ * @param index Position from 0 to `GetNumResources() - 1`.
+ */
+declare function GetResourceByFindIndex(index: number): string | null;
 
 /**
  * [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
@@ -1361,6 +1690,34 @@ declare function SetMapName(name: string): void;
  * @param key KVP key (1..=128 bytes, no NUL).
  */
 declare function GetResourceKvpString(key: string): string | null;
+
+/**
+ * [shared] Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpString(resource: string, key: string): string | null;
+
+/**
+ * [shared] Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpInt(resource: string, key: string): number;
+
+/**
+ * [shared] Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param key KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpFloat(resource: string, key: string): number;
+
+/**
+ * [shared] Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+ * @param resource Name of the resource that owns the value.
+ * @param prefix Only keys that start with this.
+ */
+declare function StartFindExternalKvp(resource: string, prefix?: string): number;
 
 /**
  * [shared] Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
@@ -1818,6 +2175,63 @@ declare function SendLoadingScreenMessage(message: Record<string, any> | string)
 declare function ShutdownLoadingScreenNui(): void;
 
 /**
+ * [client] Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+ * @param manual True to wait for ShutdownLoadingScreenNui.
+ */
+declare function SetManualShutdownLoadingScreenNui(manual: boolean): void;
+
+/**
+ * [client] Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+ */
+declare function IsNuiFocusKeepingInput(): boolean;
+
+/**
+ * [client] Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+ * @param zIndex Stacking order, 0..899.
+ */
+declare function SetNuiZindex(zIndex: number): void;
+
+/**
+ * [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+ */
+declare function GetNuiCursorPosition(): [number, number];
+
+/**
+ * [client] The server this client is connected to, as `host:port`, or nil when not connected.
+ */
+declare function GetCurrentServerEndpoint(): string | null;
+
+/**
+ * [client] Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+ * @param enabled False to keep the chat closed.
+ */
+declare function SetTextChatEnabled(enabled: boolean): boolean;
+
+/**
+ * [client] How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+ * @param distance Meters.
+ */
+declare function SetMpGamerTagsVisibleDistance(distance: number): void;
+
+/**
+ * [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+ * @param screenX 0..1 from the left.
+ * @param screenY 0..1 from the top.
+ */
+declare function GetWorldCoordFromScreenCoord(screenX: number, screenY: number): [vector3, vector3];
+
+/**
+ * [client] Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+ */
+declare function MumbleIsActive(): boolean;
+
+/**
+ * [client] `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+ * @param active False to turn voice off.
+ */
+declare function MumbleSetActive(active: boolean): void;
+
+/**
  * [client] Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
  * @param hasFocus True to route keyboard input to NUI.
  * @param hasCursor True to display the cursor and route mouse clicks to NUI.
@@ -2003,6 +2417,131 @@ declare function GetVehicleGearRatio(vehicle: number | Record<string, any>, gear
  * @param ratio The new ratio.
  */
 declare function SetVehicleGearRatio(vehicle: number | Record<string, any>, gear: number, ratio: number): boolean;
+
+/**
+ * [client] The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNextGear(vehicle: number | Record<string, any>): number | null;
+
+/**
+ * [client] The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleDashboardCurrentGear(vehicle: number | Record<string, any>): number | null;
+
+/**
+ * [client] Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleCurrentGear(vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * [client] Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleNextGear(vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * [client] The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+ */
+declare function GetPedDensityMultiplier(): number;
+
+/**
+ * [client] The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+ */
+declare function GetScenarioPedDensityMultiplier(): number;
+
+/**
+ * [client] The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+ */
+declare function GetVehicleDensityMultiplier(): number;
+
+/**
+ * [client] The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetRandomVehicleDensityMultiplier(): number;
+
+/**
+ * [client] The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetParkedVehicleDensityMultiplier(): number;
+
+/**
+ * [client] How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+ */
+declare function GetAmbientVehicleRangeMultiplier(): number;
+
+/**
+ * [client] The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+ */
+declare function GetTimecycleModifierStrength(): number;
+
+/**
+ * [client] The game's own vehicle type number for a vehicle (0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTypeRaw(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] How many wheels the game gives a vehicle (0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNumberOfWheels(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelHealth(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A wheel's steering angle now, in radians (0 for wheels that do not steer).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelSteeringAngle(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A tyre's radius in meters, as the game's wheel uses it.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelTireColliderSize(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelFlags(vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * [client] Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleIndicatorLights(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTopSpeedModifier(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleCheatPowerIncrease(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function IsVehicleAlarmSet(vehicle: number | Record<string, any>): boolean;
 
 /**
  * [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
@@ -2277,6 +2816,60 @@ declare function IsDisabledControlJustPressed(group: number, control: number): b
 declare function IsDisabledControlJustReleased(group: number, control: number): boolean;
 
 /**
+ * [client] Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyDown(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyUp(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key went down since the last script tick (once per press).
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyPressed(vk: number): boolean;
+
+/**
+ * [client] Whether a keyboard key was let go since the last script tick.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyReleased(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyDown(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyUp(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyPressed(vk: number): boolean;
+
+/**
+ * [client] Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyReleased(vk: number): boolean;
+
+/**
+ * [client] Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+ * @param vk Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function DisableRawKeyThisFrame(vk: number): boolean;
+
+/**
  * [client] Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.
  * @param group Input group (ignored).
  * @param control Control index 0..360.
@@ -2325,7 +2918,23 @@ declare function IsUsingKeyboard(padIndex: number): boolean;
 declare function IsInputDisabled(padIndex: number): boolean;
 
 /**
- * [client] Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+ * [shared] Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+ * @param name What the span measures, shown in the saved trace.
+ */
+declare function ProfilerEnterScope(name: string): void;
+
+/**
+ * [shared] Ends the span the last ProfilerEnterScope started.
+ */
+declare function ProfilerExitScope(): void;
+
+/**
+ * [shared] True while `profiler record` runs, so a script can add detail only then.
+ */
+declare function ProfilerIsRecording(): boolean;
+
+/**
+ * [client] Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
  */
 declare function GetFrameTime(): number;
 
@@ -2739,12 +3348,16 @@ interface AmericasmBuiltinEvents {
   onResourceStop: (resourceName: string) => void;
   /** [client] A resource started on this client. */
   onClientResourceStart: (resourceName: string) => void;
+  /** [client] The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection. */
+  "americasm:playerReady": (x: number, y: number, z: number, heading: number) => void;
   /** [client] A resource stopped on this client. */
   onClientResourceStop: (resourceName: string) => void;
   /** [server] A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id. Cancellable. */
   playerConnecting: (name: string, setKickReason: (reason: string) => void, deferrals: Record<string, any>) => void;
   /** [server] A player has fully joined. */
   playerJoining: (source: number, name: string) => void;
+  /** [server] The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here. */
+  "americasm:playerReady": (source: number) => void;
   /** [server] A player left or was kicked. */
   playerDropped: (source: number, reason: string) => void;
   /** [server] A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event. */

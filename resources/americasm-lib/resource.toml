@@ -36,6 +36,7 @@ server = [
     { name = "HasCallback", params = ["name: string"], returns = "boolean", description = "Returns true if a V1 callback name is registered." },
     { name = "GetCallbackCount", params = [], returns = "integer", description = "Returns count of registered V1 callbacks." },
     { name = "Notify", params = ["target: integer", "message: string"], returns = "boolean", description = "Sends a client notification to target player or -1 (broadcast)." },
+    { name = "OxSelfTest", params = [], returns = "table", description = "Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }." },
 ]
 client = [
     { name = "TriggerCallback", params = ["name: string", "...: any"], returns = "integer", description = "Legacy V1 client callback trigger (use lib.callback.await in V2)." },
@@ -47,4 +48,5 @@ client = [
     { name = "Notify", params = ["text: string"], returns = "boolean", description = "Shows a client toast notification." },
     { name = "HelpText", params = ["text: string"], returns = "boolean", description = "Shows a client contextual help prompt." },
     { name = "SelfTest", params = [], returns = "table", description = "Runs the lib.points, lib.timer, lib.addKeybind, radial and alert dialog checks and returns { ok, checks, failures }." },
+    { name = "OxSelfTest", params = [], returns = "table", description = "Runs the ox_lib-style client helper checks (disableControls, menus, cache) and returns { ok, checks, failures }." },
 ]

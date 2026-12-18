@@ -1626,3 +1626,15 @@ fn host_page_frame_cap_is_the_hard_maximum() {
     // so it has no frame cap of its own.
     assert!(!americasm_nui::HOST_SHELL_JS.contains("MAX_FRAMES"));
 }
+
+#[test]
+fn nui_html_script_tags_load_in_cors_mode() {
+    use americasm_nui::host::add_script_crossorigin;
+    let html = r#"<html><head><SCRIPT src="a.js"></SCRIPT><script type="module" src="b.js" crossorigin="use-credentials"></script></head><body><scripts></scripts><script>/*no src*/</script><script defer src=c.js></script></body></html>"#;
+    let out = add_script_crossorigin(html);
+    assert_eq!(
+        out,
+        r#"<html><head><SCRIPT crossorigin="anonymous" src="a.js"></SCRIPT><script type="module" src="b.js" crossorigin="use-credentials"></script></head><body><scripts></scripts><script>/*no src*/</script><script crossorigin="anonymous" defer src=c.js></script></body></html>"#
+    );
+    assert!(matches!(add_script_crossorigin("<p>none</p>"), std::borrow::Cow::Borrowed(_)));
+}

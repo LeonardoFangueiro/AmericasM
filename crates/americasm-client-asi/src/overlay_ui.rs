@@ -16,6 +16,7 @@
 mod browser_home;
 mod browser_shell;
 mod creator_looks;
+mod creator_pieces;
 pub use creator_looks::LookAction;
 #[cfg(test)]
 mod browser_shots_tests;
@@ -118,6 +119,42 @@ pub const COL_STATUS_WARN: [u8; 4] = [0xE0, 0xA3, 0x26, 0xFF];
 pub const COL_DANGER: [u8; 4] = [0xD9, 0x44, 0x44, 0xFF];
 /// Maximum distance in meters at which overhead player nametags are rendered.
 pub const NAMETAG_MAX_DIST: f32 = 25.0;
+/// Farthest a script may set the nametag distance to (`SetMpGamerTagsVisibleDistance`).
+pub const NAMETAG_SCRIPT_MAX_DIST: f32 = 250.0;
+/// The nametag distance a client script set (`f32` bits; `u32::MAX` = [`NAMETAG_MAX_DIST`]).
+static SCRIPT_NAMETAG_DIST: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// `SetMpGamerTagsVisibleDistance(meters)`: how far overhead nametags show (0 to 250 m; a
+/// value that is not a number gives the default back).
+pub fn set_script_nametag_distance(meters: f32) {
+    SCRIPT_NAMETAG_DIST.store(
+        script_nametag_distance(meters).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The nametag distance a script's `meters` gives.
+fn script_nametag_distance(meters: f32) -> f32 {
+    if meters.is_finite() {
+        meters.clamp(0.0, NAMETAG_SCRIPT_MAX_DIST)
+    } else {
+        NAMETAG_MAX_DIST
+    }
+}
+
+/// Restores the default nametag distance (the session ended).
+pub fn reset_script_nametag_distance() {
+    SCRIPT_NAMETAG_DIST.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How far overhead nametags show now.
+pub fn nametag_distance() -> f32 {
+    match SCRIPT_NAMETAG_DIST.load(std::sync::atomic::Ordering::Relaxed) {
+        u32::MAX => NAMETAG_MAX_DIST,
+        bits => f32::from_bits(bits),
+    }
+}
 pub const COL_TEXT_PRIMARY: [u8; 4] = [0xF0, 0xF4, 0xF8, 0xFF];
 pub const COL_TEXT_CRISP: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
 pub const COL_TEXT_SECONDARY: [u8; 4] = [0x9A, 0xB0, 0xC4, 0xFF];
@@ -1130,6 +1167,14 @@ pub enum HitAction {
     /// Browser row: the model at this position of `PED_MODELS`.
     CreatorBrowsePick(u16),
     CreatorBrowseFocusSearch,
+    /// Opens the piece browser for a Creator row (all its hairstyles, tops ...).
+    CreatorPieces(CreatorField),
+    /// Piece browser sub-category tab (`None` = all), as an index into its sub-categories.
+    CreatorPiecesSub(Option<u8>),
+    /// Piece browser row: the row's position to wear.
+    CreatorPiecesPick(u16),
+    /// Piece browser: wear a random piece from what the list shows.
+    CreatorPiecesRandom,
     Notification(notifications::NotificationHitAction),
     Streamer(streamer::StreamerHitAction),
 }
@@ -3262,6 +3307,10 @@ pub struct StandaloneOverlayUi {
     pub creator_browse_open: bool,
     pub creator_browse_group: Option<PedGroup>,
     pub creator_browse_query: String,
+    /// The row the browser lists pieces for; `None` lists characters.
+    pub creator_pieces: Option<CreatorField>,
+    /// The piece browser's sub-category (`None` = all).
+    pub creator_pieces_sub: Option<&'static str>,
     pub creator_browse_focused: bool,
     pub creator_browse_scroll: usize,
     /// Rows the browser list showed last frame (for the mouse wheel).
@@ -3402,6 +3451,8 @@ impl StandaloneOverlayUi {
             creator_browse_open: false,
             creator_browse_group: None,
             creator_browse_query: String::new(),
+            creator_pieces: None,
+            creator_pieces_sub: None,
             creator_browse_focused: false,
             creator_browse_scroll: 0,
             creator_browse_visible: 12,
@@ -4557,7 +4608,11 @@ impl StandaloneOverlayUi {
             && self.creator_open
             && self.creator_browse_open
         {
-            let len = self.creator_model_list().len();
+            let len = if self.creator_pieces.is_some() {
+                self.creator_piece_list().len() + 1
+            } else {
+                self.creator_model_list().len()
+            };
             let max_scroll = len.saturating_sub(self.creator_browse_visible.max(1));
             if delta < 0 {
                 self.creator_browse_scroll = (self.creator_browse_scroll + 3).min(max_scroll);
@@ -4978,6 +5033,10 @@ impl StandaloneOverlayUi {
             HitAction::CreatorPrevModel => self.step_creator_model(-1),
             HitAction::CreatorNextModel => self.step_creator_model(1),
             HitAction::CreatorBrowseToggle => {
+                if self.creator_pieces.take().is_some() {
+                    // The panel showed pieces: the Look tab's button shows characters instead.
+                    self.creator_browse_open = self.creator_tab == 0 && !self.creator_browse_open;
+                }
                 self.creator_browse_open = !self.creator_browse_open;
                 self.creator_browse_focused = self.creator_browse_open;
                 if self.creator_browse_open {
@@ -4997,6 +5056,36 @@ impl StandaloneOverlayUi {
             HitAction::CreatorBrowseFocusSearch => {
                 self.creator_browse_focused = true;
                 None
+            }
+            HitAction::CreatorPieces(field) => {
+                if self.creator_browse_open && self.creator_pieces == Some(field) {
+                    self.creator_browse_open = false;
+                    self.creator_pieces = None;
+                } else {
+                    self.open_creator_pieces(field);
+                }
+                None
+            }
+            HitAction::CreatorPiecesSub(idx) => {
+                self.creator_pieces_sub = idx.and_then(|i| {
+                    self.creator_piece_subs().get(usize::from(i)).copied()
+                });
+                self.creator_browse_scroll = 0;
+                None
+            }
+            HitAction::CreatorPiecesPick(pos) => self.wear_creator_piece(pos),
+            HitAction::CreatorPiecesRandom => {
+                let list = self.creator_piece_list();
+                if list.is_empty() {
+                    return None;
+                }
+                self.creator_rand_seed = self
+                    .creator_rand_seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let pick = list[(self.creator_rand_seed >> 33) as usize % list.len()];
+                self.scroll_pieces_to(pick.pos);
+                self.wear_creator_piece(pick.pos)
             }
             HitAction::CreatorAdjust(CreatorField::Outfit, delta) => {
                 self.step_creator_outfit(delta)
@@ -5026,6 +5115,9 @@ impl StandaloneOverlayUi {
                     self.anim.tab_since = Some(now);
                 }
                 self.creator_tab = tab;
+                if self.creator_pieces.take().is_some() {
+                    self.creator_browse_open = false;
+                }
                 None
             }
             HitAction::CreatorToggleZoom => {
@@ -5789,7 +5881,8 @@ impl StandaloneOverlayUi {
             self.chat_open = false;
             self.chat_layout.scroll = 0;
             self.chat_select_all = false;
-            if !msg.is_empty() {
+            // A script turned the chat off while it was open: nothing is sent.
+            if !msg.is_empty() && crate::overlay_input::script_chat_enabled() {
                 return Some(OverlayCommand::SendChat(msg));
             }
         }
@@ -6283,6 +6376,8 @@ impl StandaloneOverlayUi {
                     h.bool(self.creator_browse_open);
                     h.u8(self.creator_browse_group.map_or(255, |g| g as u8));
                     h.str(&self.creator_browse_query);
+                    h.u8(self.creator_pieces.map_or(255, |f| f as u8));
+                    h.opt_str(self.creator_pieces_sub);
                     h.bool(self.creator_browse_focused);
                     h.usize(self.creator_browse_scroll);
                     h.u32(u32::from(self.creator_outfit_idx));
@@ -7986,6 +8081,26 @@ impl StandaloneOverlayUi {
                 self.creator_arrow(canvas, right, 1, *right_act);
                 let vx = left.x + left.w + 6;
                 let vw = right.x - vx - 6;
+                // Rows with a catalog open the piece browser from their value.
+                if let HitAction::CreatorAdjust(field, _) = *left_act
+                    && creator_pieces::browsable(field)
+                {
+                    let value_rect = HitRect::new(vx - 4, sy + 2, vw + 8, sh - 4);
+                    let open = self.creator_browse_open && self.creator_pieces == Some(field);
+                    if open || value_rect.contains(self.cursor_x, self.cursor_y) {
+                        canvas.round_rect(
+                            value_rect.x,
+                            value_rect.y,
+                            value_rect.w,
+                            value_rect.h,
+                            6,
+                            Some(COL_BG_HOVER),
+                            None,
+                        );
+                    }
+                    self.hit_rects
+                        .push((value_rect, HitAction::CreatorPieces(field)));
+                }
                 let (vw_text, vh) = OverlayCanvas::measure_text(value, font, 14, 500);
                 let text_x = if vw_text <= vw {
                     vx + (vw - vw_text) / 2
@@ -8098,7 +8213,11 @@ impl StandaloneOverlayUi {
             canvas.fade_rect(mx, my, mw, mh, open_t);
 
             if self.creator_browse_open {
-                self.draw_creator_browser(canvas, mx + mw + 12, my, w, mh);
+                if self.creator_pieces.is_some() {
+                    self.draw_creator_pieces(canvas, mx + mw + 12, my, w, mh);
+                } else {
+                    self.draw_creator_browser(canvas, mx + mw + 12, my, w, mh);
+                }
             }
         }
     }
@@ -8945,6 +9064,19 @@ impl FnvHasher64 {
                 self.u32(u32::from(i));
             }
             Some(HitAction::CreatorBrowseFocusSearch) => self.u8(32),
+            Some(HitAction::CreatorPieces(f)) => {
+                self.u8(105);
+                self.u8(f as u8);
+            }
+            Some(HitAction::CreatorPiecesSub(i)) => {
+                self.u8(106);
+                self.u8(i.unwrap_or(255));
+            }
+            Some(HitAction::CreatorPiecesPick(p)) => {
+                self.u8(107);
+                self.u32(u32::from(p));
+            }
+            Some(HitAction::CreatorPiecesRandom) => self.u8(108),
             Some(HitAction::Notification(act)) => {
                 self.u8(33);
                 match act {
@@ -9536,7 +9668,7 @@ fn world_text_is_visible_in_range(wt: &WorldTextRender, cam: &CameraProjectionSn
 
 fn nametag_is_visible_in_range(tag: &NametagRender, cam: &CameraProjectionSnapshot) -> bool {
     let dist = dist_3d(cam.cam_pos, tag.world_pos);
-    dist.is_finite() && dist <= NAMETAG_MAX_DIST
+    dist.is_finite() && dist <= nametag_distance()
 }
 
 // Geometry is part of the dirty key. Reprojecting it with the last painted camera
@@ -12269,6 +12401,14 @@ mod u08_overlay_invalidation_tests {
             col[0] += 2.0 * px / width * col[3];
         }
         cam
+    }
+
+    #[test]
+    fn script_nametag_distance_is_clamped() {
+        assert_eq!(script_nametag_distance(60.0), 60.0);
+        assert_eq!(script_nametag_distance(-5.0), 0.0);
+        assert_eq!(script_nametag_distance(1e9), NAMETAG_SCRIPT_MAX_DIST);
+        assert_eq!(script_nametag_distance(f32::NAN), NAMETAG_MAX_DIST);
     }
 
     #[test]

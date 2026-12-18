@@ -492,6 +492,20 @@ Gives the built text to a blip as its name on the map.
 EndTextCommandSetBlipName(blip)
 ```
 
+## Chat
+
+### `SetTextChatEnabled(enabled: boolean) -> boolean` (`client`)
+
+Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `enabled` | `boolean` | False to keep the chat closed. |
+
+```lua
+SetTextChatEnabled(false)
+```
+
 ## Combat
 
 ### `RevivePlayer(targetId: integer, health?: number) -> boolean` (`server`)
@@ -802,6 +816,114 @@ Same as `IsControlJustReleased`, also for disabled controls.
 if IsDisabledControlJustReleased(0, 44) then print('Q let go') end
 ```
 
+### `IsRawKeyDown(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyDown(0x12) then print('Alt held') end
+```
+
+### `IsRawKeyUp(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyUp(0x10) then print('Shift not held') end
+```
+
+### `IsRawKeyPressed(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key went down since the last script tick (once per press).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyPressed(0x71) then print('F2') end
+```
+
+### `IsRawKeyReleased(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key was let go since the last script tick.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyReleased(0x71) then print('F2 let go') end
+```
+
+### `IsDisabledRawKeyDown(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+DisableRawKeyThisFrame(0x47) if IsDisabledRawKeyDown(0x47) then print('G (hidden from others)') end
+```
+
+### `IsDisabledRawKeyUp(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyUp(0x47) then print('G not held') end
+```
+
+### `IsDisabledRawKeyPressed(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyPressed(0x47) then print('G') end
+```
+
+### `IsDisabledRawKeyReleased(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyReleased(0x47) then print('G let go') end
+```
+
+### `DisableRawKeyThisFrame(vk: integer) -> boolean` (`client`)
+
+Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+CreateThread(function() while true do DisableRawKeyThisFrame(0x47) Wait(0) end end)
+```
+
 ### `GetControlNormal(group: integer, control: integer) -> number` (`client`)
 
 Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.
@@ -894,7 +1016,7 @@ if IsInputDisabled(2) then print('keyboard') end
 
 ### `GetFrameTime() -> number` (`client`)
 
-Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
 
 ```lua
 heading = heading + 90.0 * GetFrameTime()
@@ -1206,6 +1328,38 @@ Runs a list of MySQL-dialect statements as one transaction on the server databas
 
 ```lua
 MySqlTransaction({ { 'UPDATE users SET money = money - ? WHERE id = ?', { 50, a } }, { 'UPDATE users SET money = money + ? WHERE id = ?', { 50, b } } })
+```
+
+## Debugging
+
+### `ProfilerEnterScope(name: string) -> nil` (`shared`)
+
+Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `name` | `string` | What the span measures, shown in the saved trace. |
+
+```lua
+ProfilerEnterScope('rebuild blips')
+rebuildBlips()
+ProfilerExitScope()
+```
+
+### `ProfilerExitScope() -> nil` (`shared`)
+
+Ends the span the last ProfilerEnterScope started.
+
+```lua
+ProfilerExitScope()
+```
+
+### `ProfilerIsRecording() -> boolean` (`shared`)
+
+True while `profiler record` runs, so a script can add detail only then.
+
+```lua
+if ProfilerIsRecording() then print('profiling') end
 ```
 
 ## Discord
@@ -1701,7 +1855,7 @@ SetNetEventRateLimit('shop:buy', 3, 10000)
 
 ### `AddEventHandler(eventName: string, handler: fun(...: any)) -> nil` (`shared`)
 
-Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -1732,7 +1886,7 @@ Sends a bounded reliable NetEvent from the client to the server.
 | Parameter | Type | Description |
 |---|---|---|
 | `eventName` | `string` | Server event identifier. |
-| `...` | `any` | Bounded serializable arguments (<= 64 KiB). |
+| `...` | `any` | Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server. |
 
 ```lua
 TriggerServerEvent('cta:spawnCar', 'banshee')
@@ -1746,7 +1900,7 @@ Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadc
 |---|---|---|
 | `eventName` | `string` | Client event identifier. |
 | `target` | `integer` | Target PlayerId (> 0) or -1 to broadcast to all connected clients. |
-| `...` | `any` | Bounded serializable arguments (<= 64 KiB). |
+| `...` | `any` | Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients). |
 
 ```lua
 TriggerClientEvent('cta:notify', -1, 'Welcome to Harbor City!')
@@ -1819,6 +1973,18 @@ Shows the text in the game's own hint box for about 3 seconds. Calling it again 
 ShowHelpText('[E] Open Downtown Clothing Boutique')
 ```
 
+### `SetMpGamerTagsVisibleDistance(distance: number) -> nil` (`client`)
+
+How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `distance` | `number` | Meters. |
+
+```lua
+SetMpGamerTagsVisibleDistance(50.0)
+```
+
 ## KVP
 
 ### `GetResourceKvpString(key: string) -> string|nil` (`shared`)
@@ -1831,6 +1997,58 @@ Reads a persistent string KVP value owned strictly by the calling resource, or n
 
 ```lua
 local theme = GetResourceKvpString('ui:theme')
+```
+
+### `GetExternalKvpString(resource: string, key: string) -> string|nil` (`shared`)
+
+Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local theme = GetExternalKvpString('other-res', 'ui:theme')
+```
+
+### `GetExternalKvpInt(resource: string, key: string) -> integer` (`shared`)
+
+Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local n = GetExternalKvpInt('other-res', 'score')
+```
+
+### `GetExternalKvpFloat(resource: string, key: string) -> number` (`shared`)
+
+Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local r = GetExternalKvpFloat('other-res', 'ratio')
+```
+
+### `StartFindExternalKvp(resource: string, prefix: string?) -> integer` (`shared`)
+
+Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `prefix` | `string?` | Only keys that start with this. |
+
+```lua
+local h = StartFindExternalKvp('other-res', 'user:')
 ```
 
 ### `GetResourceKvpInt(key: string) -> integer` (`shared`)
@@ -2041,6 +2259,46 @@ Lets a loading screen page with `loadscreen_manual_shutdown = true` close. It cl
 AddEventHandler('cta:client:onPlayerSpawned', function() ShutdownLoadingScreenNui() end)
 ```
 
+### `SetManualShutdownLoadingScreenNui(manual: boolean) -> nil` (`client`)
+
+Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `manual` | `boolean` | True to wait for ShutdownLoadingScreenNui. |
+
+```lua
+SetManualShutdownLoadingScreenNui(true)
+```
+
+### `IsNuiFocusKeepingInput() -> boolean` (`client`)
+
+Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+
+```lua
+if IsNuiFocused() and not IsNuiFocusKeepingInput() then print('menu owns the input') end
+```
+
+### `SetNuiZindex(zIndex: integer) -> nil` (`client`)
+
+Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `zIndex` | `integer` | Stacking order, 0..899. |
+
+```lua
+SetNuiZindex(350)
+```
+
+### `GetNuiCursorPosition() -> integer, integer` (`client`)
+
+The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+
+```lua
+local x, y = GetNuiCursorPosition()
+```
+
 ### `SetNuiFocus(hasFocus: boolean, hasCursor: boolean) -> nil` (`client`)
 
 Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
@@ -2216,6 +2474,16 @@ How many game natives InvokeNative can call (0 until the table is built, a momen
 print(GetNativeCount())
 ```
 
+## Network
+
+### `GetCurrentServerEndpoint() -> string|nil` (`client`)
+
+The server this client is connected to, as `host:port`, or nil when not connected.
+
+```lua
+print(GetCurrentServerEndpoint())
+```
+
 ## Permissions
 
 ### `IsPrincipalAceAllowed(principal: string, ace: string) -> boolean` (`server`)
@@ -2298,6 +2566,57 @@ RemovePrincipal('group.admin', 'group.mod')
 ```
 
 ## Players
+
+### `SetPlayerSpawnHold(playerId: integer, held: boolean) -> nil` (`server`)
+
+Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `playerId` | `integer` | The player's server id. |
+| `held` | `boolean` | true holds the player, false lets them go. |
+
+```lua
+AddEventHandler('playerJoining', function() SetPlayerSpawnHold(source, true) end)
+AddEventHandler('americasm:playerReady', function() SetPlayerCoords(source, 100.0, 200.0, 12.0) SetPlayerSpawnHold(source, false) end)
+```
+
+### `SetPlayerInvincible(playerId: integer, invincible: boolean) -> nil` (`server`)
+
+Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `playerId` | `integer` | The player's server id. |
+| `invincible` | `boolean` | true for no damage. |
+
+```lua
+SetPlayerInvincible(source, true)
+```
+
+### `IsPlayerSpawnHeld(playerId: integer?) -> boolean` (`shared`)
+
+Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `playerId` | `integer?` | The player's server id (client: defaults to the local player). |
+
+```lua
+if IsPlayerSpawnHeld() then DisableAllControlActions(0) end
+```
+
+### `IsPlayerInvincible(playerId: integer?) -> boolean` (`shared`)
+
+Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `playerId` | `integer?` | The player's server id (client: defaults to the local player). |
+
+```lua
+print(IsPlayerInvincible(source))
+```
 
 ### `GetPlayersCount() -> integer` (`shared`)
 
@@ -2565,6 +2884,56 @@ A ped's maximum stamina in the game's own units.
 local max = GetPedMaxStamina(PlayerPedId())
 ```
 
+## Population
+
+### `GetPedDensityMultiplier() -> number` (`client`)
+
+The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+
+```lua
+print(GetPedDensityMultiplier())
+```
+
+### `GetScenarioPedDensityMultiplier() -> number` (`client`)
+
+The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+
+```lua
+print(GetScenarioPedDensityMultiplier())
+```
+
+### `GetVehicleDensityMultiplier() -> number` (`client`)
+
+The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+
+```lua
+print(GetVehicleDensityMultiplier())
+```
+
+### `GetRandomVehicleDensityMultiplier() -> number` (`client`)
+
+The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetRandomVehicleDensityMultiplier())
+```
+
+### `GetParkedVehicleDensityMultiplier() -> number` (`client`)
+
+The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetParkedVehicleDensityMultiplier())
+```
+
+### `GetAmbientVehicleRangeMultiplier() -> number` (`client`)
+
+How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+
+```lua
+print(GetAmbientVehicleRangeMultiplier())
+```
+
 ## RPC
 
 ### `RegisterServerCallback(name: string, handler: fun(source: integer, ...: any): any) -> boolean` (`server`)
@@ -2620,6 +2989,86 @@ Returns "started" when the named resource is loaded on this side, otherwise "mis
 
 ```lua
 if GetResourceState('americasm-inventory') == 'started' then ... end
+```
+
+### `LoadResourceModule(path: string, resource: string?) -> any` (`shared`)
+
+Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `path` | `string` | Path inside the resource, such as "modules/utils.lua". |
+| `resource` | `string?` | Must be this resource's name when given. |
+
+```lua
+local utils = LoadResourceModule('modules/utils.lua')
+```
+
+### `GetResourceMetadata(resource: string, key: string, index: integer?) -> string?` (`shared`)
+
+Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name (a name another resource provides works too). |
+| `key` | `string` | Metadata key, such as "version". |
+| `index` | `integer?` | Which value, from 0, for keys with several values (dependency). Default 0. |
+
+```lua
+local version = GetResourceMetadata(GetCurrentResourceName(), 'version', 0)
+```
+
+### `GetNumResourceMetadata(resource: string, key: string) -> integer` (`shared`)
+
+How many values a resource's manifest has for a metadata key (0 when none).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name. |
+| `key` | `string` | Metadata key, such as "dependency". |
+
+```lua
+for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end
+```
+
+### `GetRegisteredCommands() -> table` (`shared`)
+
+Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+
+```lua
+for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end
+```
+
+### `GetResourceCommands(resource: string) -> string[]` (`shared`)
+
+The command names one resource registered with `RegisterCommand` (empty list when none).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name. |
+
+```lua
+print(table.concat(GetResourceCommands('my-res'), ', '))
+```
+
+### `GetNumResources() -> integer` (`shared`)
+
+How many resources are loaded on this side, the calling resource included.
+
+```lua
+for i = 0, GetNumResources() - 1 do print(GetResourceByFindIndex(i)) end
+```
+
+### `GetResourceByFindIndex(index: integer) -> string|nil` (`shared`)
+
+The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `index` | `integer` | Position from 0 to `GetNumResources() - 1`. |
+
+```lua
+print(GetResourceByFindIndex(0))
 ```
 
 ### `GetCurrentResourceName() -> string` (`shared`)
@@ -2729,6 +3178,21 @@ Schedules a one-shot callback to run after delayMs milliseconds inside a watchdo
 SetTimeout(2000, function() print('2s elapsed') end)
 ```
 
+## Screen
+
+### `GetWorldCoordFromScreenCoord(screenX: number, screenY: number) -> vector3, vector3` (`client`)
+
+The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `screenX` | `number` | 0..1 from the left. |
+| `screenY` | `number` | 0..1 from the top. |
+
+```lua
+local from, dir = GetWorldCoordFromScreenCoord(0.5, 0.5)
+```
+
 ## Screen Effects
 
 ### `GetScreenEffects() -> table[]?` (`client`)
@@ -2762,6 +3226,14 @@ Lets the game's own death look (the red low-health filter) play while the player
 
 ```lua
 SetGameDeathScreenEnabled(true)
+```
+
+### `GetTimecycleModifierStrength() -> number` (`client`)
+
+The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+
+```lua
+print(GetTimecycleModifierStrength())
 ```
 
 ## Settings
@@ -2863,6 +3335,18 @@ Makes a key of a player's State Bag private: replicated writes to it reach that 
 ```lua
 SetPlayerStatePrivate(source, 'job:salary')
 SetStateBag('player:' .. source, 'job:salary', 1200, true)
+```
+
+### `GetStateBagKeys(bagName: string) -> string[]` (`shared`)
+
+The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `bagName` | `string` | State bag name. |
+
+```lua
+for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end
 ```
 
 ### `AddStateBagChangeHandler(keyFilter: string?, bagFilter: string?, handler: fun(bagName: string, key: string, value: any, reserved: integer, replicated: boolean)) -> integer` (`shared`)
@@ -3042,6 +3526,202 @@ Sets a gear's ratio: finite, not 0, at most 100 either way, and with the sign th
 
 ```lua
 SetVehicleGearRatio(veh, 1, GetVehicleGearRatio(veh, 1) * 1.2)
+```
+
+### `GetVehicleNextGear(vehicle: integer|table) -> integer?` (`client`)
+
+The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local nextGear = GetVehicleNextGear(veh)
+```
+
+### `GetVehicleDashboardCurrentGear(vehicle: integer|table) -> number?` (`client`)
+
+The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local shown = GetVehicleDashboardCurrentGear(veh)
+```
+
+### `SetVehicleCurrentGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleCurrentGear(veh, 2)
+```
+
+### `SetVehicleNextGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleNextGear(veh, 3)
+```
+
+### `GetVehicleTypeRaw(vehicle: integer|table) -> integer` (`client`)
+
+The game's own vehicle type number for a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTypeRaw(veh))
+```
+
+### `GetVehicleNumberOfWheels(vehicle: integer|table) -> integer` (`client`)
+
+How many wheels the game gives a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+for i = 0, GetVehicleNumberOfWheels(veh) - 1 do print(GetVehicleWheelHealth(veh, i)) end
+```
+
+### `GetVehicleWheelHealth(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+if GetVehicleWheelHealth(veh, 0) < 1000.0 then print('front left is burst') end
+```
+
+### `GetVehicleWheelSteeringAngle(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A wheel's steering angle now, in radians (0 for wheels that do not steer).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(math.deg(GetVehicleWheelSteeringAngle(veh, 0)))
+```
+
+### `GetVehicleWheelTireColliderSize(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's radius in meters, as the game's wheel uses it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(GetVehicleWheelTireColliderSize(veh, 0))
+```
+
+### `GetVehicleWheelFlags(vehicle: integer|table, wheelIndex: integer) -> integer` (`client`)
+
+A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+local steers = (GetVehicleWheelFlags(veh, 0) & 8) ~= 0
+```
+
+### `GetVehicleIndicatorLights(vehicle: integer|table) -> integer` (`client`)
+
+Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end
+```
+
+### `GetVehicleTopSpeedModifier(vehicle: integer|table) -> number` (`client`)
+
+The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTopSpeedModifier(veh))
+```
+
+### `GetVehicleCheatPowerIncrease(vehicle: integer|table) -> number` (`client`)
+
+The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleCheatPowerIncrease(veh))
+```
+
+### `IsVehicleAlarmSet(vehicle: integer|table) -> boolean` (`client`)
+
+Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if IsVehicleAlarmSet(veh) then print('armed') end
+```
+
+## Voice
+
+### `MumbleIsActive() -> boolean` (`client`)
+
+Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+
+```lua
+if not MumbleIsActive() then print('voice off') end
+```
+
+### `MumbleSetActive(active: boolean) -> nil` (`client`)
+
+`false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `active` | `boolean` | False to turn voice off. |
+
+```lua
+MumbleSetActive(false)
 ```
 
 ## Webhooks
@@ -3551,6 +4231,11 @@ Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citiz
 | `exports["americasm-compat-fivem"].GetVehicleNumberPlateText` | `(netId: integer)` | `string` | Plate text in the vehicle's veh:plate state bag, or an empty string. |
 | `exports["americasm-compat-fivem"].SetVehicleNumberPlateText` | `(netId: integer, text: string)` | `boolean` | Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag. |
 | `exports["americasm-compat-fivem"].SetVehicleDirtLevel` | `(netId: integer, level: number)` | `boolean` | Sets a server vehicle's dirt (0.0-15.0, clamped) and syncs it to all clients, including late joiners. |
+| `exports["americasm-compat-fivem"].GetGamePool` | `(name: string)` | `integer[]` | FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty. |
+| `exports["americasm-compat-fivem"].CallStateGetter` | `(name: string, ...: any)` | `any` | Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name. |
+| `exports["americasm-compat-fivem"].StateGetterKinds` | `()` | `table` | Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value). |
+| `exports["americasm-compat-fivem"].DoesPlayerExist` | `(src: integer)` | `boolean` | True while the player is connected. |
+| `exports["americasm-compat-fivem"].GetPlayerTimeOnline` | `(src: integer)` | `integer` | Seconds since the player joined (0 if this resource started after they joined). |
 
 #### Client Exports
 
@@ -3565,10 +4250,22 @@ Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citiz
 | `exports["americasm-compat-fivem"].DrawnMarkerCount` | `()` | `integer` | Number of markers DrawMarker is currently showing for this resource. |
 | `exports["americasm-compat-fivem"].SafeExport` | `(resourceName: string, exportName: string, ...: any)` | `boolean, any` | Invokes another resource's client export inside pcall and returns (ok, resultOrError). |
 | `exports["americasm-compat-fivem"].SelfTest` | `()` | `table` | Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }. |
+| `exports["americasm-compat-fivem"].FindFirstPed` | `()` | `integer, integer` | Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none. |
+| `exports["americasm-compat-fivem"].FindNextPed` | `(finder: integer)` | `boolean, integer` | Next ped of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindPed` | `(finder: integer)` | `nil` | Closes a ped walk. |
+| `exports["americasm-compat-fivem"].FindFirstVehicle` | `()` | `integer, integer` | Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0). |
+| `exports["americasm-compat-fivem"].FindNextVehicle` | `(finder: integer)` | `boolean, integer` | Next vehicle of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindVehicle` | `(finder: integer)` | `nil` | Closes a vehicle walk. |
+| `exports["americasm-compat-fivem"].FindFirstObject` | `()` | `integer, integer` | Starts a walk over known objects; none are known to client scripts yet, so (-1, 0). |
+| `exports["americasm-compat-fivem"].EndFindObject` | `(finder: integer)` | `nil` | Closes an object walk. |
+| `exports["americasm-compat-fivem"].FindWalk` | `(kind: string)` | `table` | Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests). |
+| `exports["americasm-compat-fivem"].OpenFinderCount` | `()` | `integer` | Number of entity walks still open (for tests). |
+| `exports["americasm-compat-fivem"].GetCurrentGameName` | `()` | `string` | Always "gta5". |
+| `exports["americasm-compat-fivem"].CallCompat` | `(name: string, ...: any)` | `any` | Calls the client compat function `name` (for tests). |
 
 ### `americasm-compat-framework` (`v1.0.0`)
 
-Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Converted resources that depend on es_extended or qb-core import it automatically.
+Opt-in ESX-style and QBCore-style bridge for converted FiveM resources: getSharedObject / GetCoreObject, xPlayer / Player money, accounts, jobs, items, metadata, server callbacks, usable items, commands, notifications, player events and locales. Uses americasm-economy and americasm-inventory when they run; works on its own otherwise. Also answers exports.qbx_core (Qbox) with the qbx helpers. Converted resources that depend on es_extended, qb-core or qbx_core import it automatically.
 
 #### Server Exports
 
@@ -3626,6 +4323,26 @@ Server-authoritative death handling: hospital respawn for any game mode, plus an
 | `exports["americasm-death-respawn"].GetRecoveryGeneration` | `()` | `integer` | Returns the latest authoritative recovery generation received by the client. |
 | `exports["americasm-death-respawn"].GetLastHospital` | `()` | `table?` | Returns the most recent hospital respawn location. |
 
+### `americasm-devtools` (`v1.0.0`)
+
+Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights), /devtime and /devweather set the world clock and weather, /devbag reads a state bag, /devtools opens a menu with all of it.
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-devtools"].IsAllowed` | `(src: integer)` | `boolean` | True when the player has the ACE devtools (or is the server console). |
+| `exports["americasm-devtools"].SetTime` | `(src: integer, hour: integer, minute?: integer)` | `boolean, string` | Sets the world clock if src has devtools; returns ok and a message. |
+| `exports["americasm-devtools"].SetWeather` | `(src: integer, weather: string)` | `boolean, string` | Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message. |
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-devtools"].FormatCoords` | `(x: number, y: number, z: number, heading?: number)` | `table` | The pasteable forms of a position: { vector3, vector4, heading, json }. |
+| `exports["americasm-devtools"].IsHudOn` | `()` | `boolean` | True while /devhud is showing. |
+| `exports["americasm-devtools"].Describe` | `(value: any)` | `string` | One line of text for a value: JSON for tables, quoted strings, tostring otherwise. |
+
 ### `americasm-economy` (`v2.0.0`)
 
 Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM lib.target zones, transfer logs)
@@ -3651,7 +4368,7 @@ Server-authoritative multi-account economy (SQLite WAL EconomyBridge, Bank/ATM l
 
 ### `americasm-emotes` (`v1.0.0`)
 
-Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote.
+Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it.
 
 #### Client Exports
 
@@ -3660,6 +4377,9 @@ Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mou
 | `exports["americasm-emotes"].OpenWheel` | `()` | `boolean` | Opens the emote wheel. |
 | `exports["americasm-emotes"].CloseWheel` | `()` | `boolean` | Closes the emote wheel. |
 | `exports["americasm-emotes"].GetEmotes` | `()` | `table[]` | The emotes on the wheel: { id, label, dict, clip, flags }. |
+| `exports["americasm-emotes"].GetFavourites` | `()` | `string[]` | The emote ids on the player's wheel, in order (saved on this PC). |
+| `exports["americasm-emotes"].SetFavourite` | `(id: string, on: boolean)` | `boolean` | Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full). |
+| `exports["americasm-emotes"].SearchEmote` | `(query: string)` | `string?` | The emote id a typed name means: id, label, or a unique start of either. |
 | `exports["americasm-emotes"].PlayEmoteById` | `(id: string)` | `boolean` | Plays a wheel emote by id (synced to nearby players). |
 
 ### `americasm-freeroam-template` (`v2.0.0`)
@@ -3707,12 +4427,17 @@ Weight & slot SQLite inventory with [I] Flat Industrial NUI menu and synced Worl
 | `exports["americasm-inventory"].HasItem` | `(src: integer, itemId: string, minQty?: integer)` | `boolean` | Returns true if player holds at least minQty of an item. |
 | `exports["americasm-inventory"].TransferItem` | `(fromSrc: integer, toSrc: integer, itemId: string, qty: integer)` | `table` | Atomically transfers items between two players. |
 | `exports["americasm-inventory"].DropItem` | `(src: integer, itemId: string, qty: integer)` | `table` | Drops items from inventory and spawns a synced WorldProp pickup. |
+| `exports["americasm-inventory"].RegisterItems` | `(defs: table)` | `table` | Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed. |
+| `exports["americasm-inventory"].GetItemDefs` | `()` | `table` | Every known item: label, weightGrams, stackable, maxStack, usable, description. |
+| `exports["americasm-inventory"].GetFreshness` | `(src: integer)` | `table` | Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade). |
 | `exports["americasm-inventory"].PickupDrop` | `(src: integer, dropId: integer)` | `table` | Picks up a nearby synced WorldProp drop and deletes its prop entity. |
 
 #### Client Exports
 
 | Export | Signature | Returns | Description |
 |---|---|---|---|
+| `exports["americasm-inventory"].OpenMenu` | `()` | `nil` | Opens the inventory menu. |
+| `exports["americasm-inventory"].GetFreshness` | `()` | `table` | Food that goes bad: { [itemId] = text such as "goes bad in 12 min" }. |
 | `exports["americasm-inventory"].GetLocalInventory` | `()` | `table` | Returns locally mirrored inventory state. |
 
 ### `americasm-jobs-starter` (`v2.0.0`)
@@ -3749,6 +4474,7 @@ Standard AmericasM V2 framework developer kit (lib.callback, lib.zones, lib.math
 | `exports["americasm-lib"].HasCallback` | `(name: string)` | `boolean` | Returns true if a V1 callback name is registered. |
 | `exports["americasm-lib"].GetCallbackCount` | `()` | `integer` | Returns count of registered V1 callbacks. |
 | `exports["americasm-lib"].Notify` | `(target: integer, message: string)` | `boolean` | Sends a client notification to target player or -1 (broadcast). |
+| `exports["americasm-lib"].OxSelfTest` | `()` | `table` | Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }. |
 
 #### Client Exports
 
@@ -3763,6 +4489,7 @@ Standard AmericasM V2 framework developer kit (lib.callback, lib.zones, lib.math
 | `exports["americasm-lib"].Notify` | `(text: string)` | `boolean` | Shows a client toast notification. |
 | `exports["americasm-lib"].HelpText` | `(text: string)` | `boolean` | Shows a client contextual help prompt. |
 | `exports["americasm-lib"].SelfTest` | `()` | `table` | Runs the lib.points, lib.timer, lib.addKeybind, radial and alert dialog checks and returns { ok, checks, failures }. |
+| `exports["americasm-lib"].OxSelfTest` | `()` | `table` | Runs the ox_lib-style client helper checks (disableControls, menus, cache) and returns { ok, checks, failures }. |
 
 ### `americasm-map-markers` (`v1.0.0`)
 
@@ -3800,6 +4527,59 @@ MySQL-style database API for converted FiveM resources: MySQL.query / single / s
 | `exports["americasm-mysql"].SelfTest` | `()` | `boolean` | Starts a round trip through a scratch table with every call shape; false while one is running. The console command mysqltest does the same. |
 | `exports["americasm-mysql"].SelfTestResult` | `()` | `table?` | Result of the last self-test: { ok, checks, failures }. |
 
+### `americasm-oxinventory` (`v1.0.0`)
+
+Stand-in for ox_inventory: answers exports.ox_inventory on both sides over americasm-inventory (player inventories) plus its own stashes. Items, AddItem, RemoveItem, Search, GetItemCount, CanCarryItem, GetInventory, RegisterStash, usable items through server.export / client.event. Add your items to data/items.lua. No metadata, durability, shops or weapons.
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-oxinventory"].Items` | `(name?: string)` | `table?` | All item definitions, or one item by name. |
+| `exports["americasm-oxinventory"].AddItem` | `(inv: integer|string, item: string, count?: integer, metadata?: table, slot?: integer, cb?: function)` | `boolean, any` | Adds items to a player (id) or stash (name). |
+| `exports["americasm-oxinventory"].RemoveItem` | `(inv: integer|string, item: string, count?: integer)` | `boolean, any` | Removes items from a player or stash. |
+| `exports["americasm-oxinventory"].CanCarryItem` | `(inv: integer|string, item: string, count?: integer)` | `boolean` | Whether the items fit (weight and slots). |
+| `exports["americasm-oxinventory"].CanCarryWeight` | `(inv: integer|string, weight: integer)` | `boolean` | Whether this much extra weight fits. |
+| `exports["americasm-oxinventory"].GetItemCount` | `(inv: integer|string, item: string)` | `integer` | How many of an item the inventory holds. |
+| `exports["americasm-oxinventory"].GetItem` | `(inv: integer|string, item: string, metadata?: any, returnsCount?: boolean)` | `any` | Item definition with count, or the count alone. |
+| `exports["americasm-oxinventory"].Search` | `(inv: integer|string, search: string, items: string|string[])` | `any` | 'count' or 'slots' search, like ox_inventory. |
+| `exports["americasm-oxinventory"].GetInventory` | `(inv: integer|string)` | `table?` | Inventory summary: id, label, type, slots, weight, maxWeight, items. |
+| `exports["americasm-oxinventory"].GetInventoryItems` | `(inv: integer|string)` | `table?` | Slot list of the inventory. |
+| `exports["americasm-oxinventory"].GetSlot` | `(inv: integer|string, slot: integer)` | `table?` | One slot. |
+| `exports["americasm-oxinventory"].GetSlotsWithItem` | `(inv: integer|string, item: string)` | `table` | Slots holding an item. |
+| `exports["americasm-oxinventory"].GetSlotWithItem` | `(inv: integer|string, item: string)` | `table?` | First slot holding an item. |
+| `exports["americasm-oxinventory"].GetSlotIdWithItem` | `(inv: integer|string, item: string)` | `integer?` | First slot id holding an item. |
+| `exports["americasm-oxinventory"].GetSlotIdsWithItem` | `(inv: integer|string, item: string)` | `integer[]` | Slot ids holding an item. |
+| `exports["americasm-oxinventory"].GetEmptySlot` | `(inv: integer|string)` | `integer?` | First free slot id. |
+| `exports["americasm-oxinventory"].RegisterStash` | `(id: string, label: string, slots?: integer, maxWeight?: integer, owner?: boolean|string, groups?: table)` | `nil` | Registers a stash; contents are kept in resource KVP. |
+| `exports["americasm-oxinventory"].ClearInventory` | `(inv: integer|string, keep?: string|string[])` | `nil` | Empties an inventory, keeping the named items. |
+| `exports["americasm-oxinventory"].RegisterItems` | `(items: table)` | `table` | Adds ox-format item definitions at runtime. |
+| `exports["americasm-oxinventory"].SetMetadata` | `(inv: integer|string, slot: integer, metadata: table)` | `nil` | Accepted and ignored: item metadata is not stored. |
+| `exports["americasm-oxinventory"].SetDurability` | `(inv: integer|string, slot: integer, durability: number)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].registerHook` | `(event: string, fn: function, options?: table)` | `integer` | Hooks 'usingItem' (return false to cancel); other events are accepted and never fire. |
+| `exports["americasm-oxinventory"].removeHooks` | `(id?: integer)` | `nil` | Removes one hook or all of this caller's hooks. |
+| `exports["americasm-oxinventory"].forceOpenInventory` | `(src: integer, type: string, data: any)` | `nil` | Opens the player's inventory or a stash on their screen. |
+| `exports["americasm-oxinventory"].GetCurrentWeapon` | `(src: integer)` | `nil` | Always nil: weapons are not inventory items here. |
+| `exports["americasm-oxinventory"].SelfTest` | `(src: integer)` | `table` | Checks the stand-in against a connected player; returns { ok, checks, failures }. |
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-oxinventory"].Items` | `(name?: string)` | `table?` | Item definitions. |
+| `exports["americasm-oxinventory"].Search` | `(search: string, items: string|string[])` | `any` | 'count' or 'slots' search over the local player's items. |
+| `exports["americasm-oxinventory"].GetItemCount` | `(item: string)` | `integer` | How many the local player has. |
+| `exports["americasm-oxinventory"].GetPlayerItems` | `()` | `table` | Slot list of the local player's items. |
+| `exports["americasm-oxinventory"].GetPlayerWeight` | `()` | `integer` | Carried weight in grams. |
+| `exports["americasm-oxinventory"].GetPlayerMaxWeight` | `()` | `integer` | Weight limit in grams. |
+| `exports["americasm-oxinventory"].openInventory` | `(type?: string, data?: any)` | `nil` | Opens the player inventory or a stash menu. |
+| `exports["americasm-oxinventory"].closeInventory` | `()` | `nil` | Closes the menu. |
+| `exports["americasm-oxinventory"].useItem` | `(data: table, cb?: function)` | `nil` | Uses an item by name. |
+| `exports["americasm-oxinventory"].displayMetadata` | `(key: any, label?: string)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].getCurrentWeapon` | `()` | `nil` | Always nil. |
+| `exports["americasm-oxinventory"].setStashTarget` | `(id?: string)` | `nil` | Accepted and ignored. |
+| `exports["americasm-oxinventory"].weaponWheel` | `(state: boolean)` | `nil` | Accepted and ignored. |
+
 ### `americasm-permissions` (`v2.0.0`)
 
 Permission groups (user, mod, admin, owner) with SQLite persistence and the native ACE engine bridge (/setgroup, /mygroup)
@@ -3821,6 +4601,27 @@ Permission groups (user, mod, admin, owner) with SQLite persistence and the nati
 | Export | Signature | Returns | Description |
 |---|---|---|---|
 | `exports["americasm-permissions"].GetMyGroup` | `()` | `string` | Returns the local player's synced permission group. |
+
+### `americasm-playermenu` (`v1.0.0`)
+
+vMenu-style player menu (M key or /menu): online players (go to, bring, message, kick), vehicle spawner, time and weather, heal and teleport. Every action is an ACE permission (menu.<section>.<action>); see shared/config.lua.
+
+#### Server Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-playermenu"].GetAllowed` | `(src: integer)` | `table` | The menu actions the player may use: { ["players.goto"] = true, ... }. |
+| `exports["americasm-playermenu"].Act` | `(src: integer, action: string, args?: table)` | `table` | Runs a menu action for the player after its permission check: { ok, message, data }. |
+
+### `americasm-polyzone` (`v1.0.0`)
+
+Stand-in for PolyZone: PolyZone, BoxZone, CircleZone, EntityZone and ComboZone with isPointInside, onPlayerInOut, onPointInOut, pause and destroy. Converted resources that import '@PolyZone/...' files get these instead.
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-polyzone"].SelfTest` | `()` | `table` | Runs the zone math checks and returns { ok, checks, failures }. |
 
 ### `americasm-queue` (`v2.0.0`)
 
@@ -3902,6 +4703,57 @@ Authoritative Harbor/Westside spawn point & ServerRespawn coordinator with RPC s
 |---|---|---|---|
 | `exports["americasm-spawnmanager"].getLastSpawn` | `()` | `table?` | Returns the most recent ServerRespawn directive received by the client. |
 
+### `americasm-target` (`v1.0.0`)
+
+Stand-in for ox_target and qb-target: zones (sphere, box, poly), entity, model and global ped/vehicle/object/player options with canInteract, onSelect, events, commands, groups and items, on the americasm-lib Alt-key target menu. Scripts reach it as exports.ox_target and exports['qb-target'].
+
+#### Client Exports
+
+| Export | Signature | Returns | Description |
+|---|---|---|---|
+| `exports["americasm-target"].addSphereZone` | `(data: table)` | `integer` | ox_target: a sphere zone { coords, radius, name?, options }. |
+| `exports["americasm-target"].addBoxZone` | `(data: table)` | `integer` | ox_target: a box zone { coords, size, rotation?, name?, options }. |
+| `exports["americasm-target"].addPolyZone` | `(data: table)` | `integer` | ox_target: a polygon zone { points, thickness?, name?, options }. |
+| `exports["americasm-target"].removeZone` | `(id: integer|string)` | `boolean` | ox_target: removes a zone by id or name. |
+| `exports["americasm-target"].zoneExists` | `(id: integer|string)` | `boolean` | ox_target: true while the zone exists. |
+| `exports["americasm-target"].addLocalEntity` | `(entities: any, options: table)` | `nil` | ox_target: options on local entity handles. |
+| `exports["americasm-target"].removeLocalEntity` | `(entities: any, optionNames?: any)` | `nil` | ox_target: removes local entity options (all, or by name). |
+| `exports["americasm-target"].addEntity` | `(netIds: any, options: table)` | `nil` | ox_target: options on networked entities by network id. |
+| `exports["americasm-target"].removeEntity` | `(netIds: any, optionNames?: any)` | `nil` | ox_target: removes network entity options. |
+| `exports["americasm-target"].addModel` | `(models: any, options: table)` | `nil` | ox_target: options on every entity of these models. |
+| `exports["americasm-target"].removeModel` | `(models: any, optionNames?: any)` | `nil` | ox_target: removes model options. |
+| `exports["americasm-target"].addGlobalPed` | `(options: table)` | `nil` | ox_target: options on every non-player ped. |
+| `exports["americasm-target"].addGlobalVehicle` | `(options: table)` | `nil` | ox_target: options on every vehicle. |
+| `exports["americasm-target"].addGlobalObject` | `(options: table)` | `nil` | ox_target: options on every object. |
+| `exports["americasm-target"].addGlobalPlayer` | `(options: table)` | `nil` | ox_target: options on every other player. |
+| `exports["americasm-target"].removeGlobalPed` | `(optionNames: any)` | `nil` | ox_target: removes global ped options. |
+| `exports["americasm-target"].removeGlobalVehicle` | `(optionNames: any)` | `nil` | ox_target: removes global vehicle options. |
+| `exports["americasm-target"].removeGlobalObject` | `(optionNames: any)` | `nil` | ox_target: removes global object options. |
+| `exports["americasm-target"].removeGlobalPlayer` | `(optionNames: any)` | `nil` | ox_target: removes global player options. |
+| `exports["americasm-target"].disableTargeting` | `(state: boolean)` | `nil` | ox_target: turns targeting off (true) or on. |
+| `exports["americasm-target"].isActive` | `()` | `boolean` | ox_target: true while the target menu is open. |
+| `exports["americasm-target"].AddCircleZone` | `(name: string, center: vector3, radius: number, zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a circle zone. |
+| `exports["americasm-target"].AddBoxZone` | `(name: string, center: vector3, length: number, width: number, zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a box zone (heading, minZ, maxZ in zoneOptions). |
+| `exports["americasm-target"].AddPolyZone` | `(name: string, points: vector2[], zoneOptions: table, targetOptions: table)` | `integer` | qb-target: a polygon zone (minZ, maxZ in zoneOptions). |
+| `exports["americasm-target"].AddEntityZone` | `(name: string, entity: integer, zoneOptions: table, targetOptions: table)` | `nil` | qb-target: options on one entity. |
+| `exports["americasm-target"].AddTargetEntity` | `(entities: any, targetOptions: table)` | `nil` | qb-target: options on entities. |
+| `exports["americasm-target"].RemoveTargetEntity` | `(entities: any, labels?: any)` | `nil` | qb-target: removes entity options. |
+| `exports["americasm-target"].AddTargetModel` | `(models: any, targetOptions: table)` | `nil` | qb-target: options on models. |
+| `exports["americasm-target"].RemoveTargetModel` | `(models: any, labels?: any)` | `nil` | qb-target: removes model options. |
+| `exports["americasm-target"].AddTargetBone` | `(bones: any, targetOptions: table)` | `nil` | qb-target: vehicle bone options (here: on every vehicle). |
+| `exports["americasm-target"].AddGlobalPed` | `(targetOptions: table)` | `nil` | qb-target: options on every ped. |
+| `exports["americasm-target"].AddGlobalVehicle` | `(targetOptions: table)` | `nil` | qb-target: options on every vehicle. |
+| `exports["americasm-target"].AddGlobalObject` | `(targetOptions: table)` | `nil` | qb-target: options on every object. |
+| `exports["americasm-target"].AddGlobalPlayer` | `(targetOptions: table)` | `nil` | qb-target: options on every other player. |
+| `exports["americasm-target"].RemoveGlobalPed` | `(labels: any)` | `nil` | qb-target: removes global ped options. |
+| `exports["americasm-target"].RemoveGlobalVehicle` | `(labels: any)` | `nil` | qb-target: removes global vehicle options. |
+| `exports["americasm-target"].RemoveGlobalObject` | `(labels: any)` | `nil` | qb-target: removes global object options. |
+| `exports["americasm-target"].RemoveGlobalPlayer` | `(labels: any)` | `nil` | qb-target: removes global player options. |
+| `exports["americasm-target"].RemoveZone` | `(name: string)` | `boolean` | qb-target: removes a zone by name. |
+| `exports["americasm-target"].AllowTargeting` | `(state: boolean)` | `nil` | qb-target: turns targeting on (true) or off. |
+| `exports["americasm-target"].IsTargetActive` | `()` | `boolean` | qb-target: true while the target menu is open. |
+| `exports["americasm-target"].SelfTest` | `()` | `table` | Runs the zone and option checks and returns { ok, checks, failures }. |
+
 ### `americasm-tuning` (`v1.0.0`)
 
 Driver-only tuning shop with a model-specific parts catalogue and saved builds.
@@ -3921,6 +4773,8 @@ Server-authoritative vehicle spawning, seat locking, headlights/engine state, an
 
 | Export | Signature | Returns | Description |
 |---|---|---|---|
+| `exports["americasm-vehicles"].spawnPlayerVehicle` | `(playerId: integer, model: string)` | `table` | Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }. |
+| `exports["americasm-vehicles"].listModels` | `()` | `table` | The curated vehicle catalog: { model, label, class, seats } sorted by label. |
 | `exports["americasm-vehicles"].getPlayerVehicle` | `(playerId: integer)` | `table?` | Returns the player's currently spawned personal vehicle record. |
 | `exports["americasm-vehicles"].isVehicleLocked` | `(netId: integer)` | `boolean` | Returns true if the specified vehicle is currently locked. |
 | `exports["americasm-vehicles"].getActiveVehicleCount` | `()` | `integer` | Returns total active personal vehicles tracked by this resource. |

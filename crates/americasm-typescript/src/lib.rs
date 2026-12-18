@@ -248,7 +248,7 @@ fn serve(
 struct Engine {
     context: rquickjs::Context,
     _runtime: rquickjs::Runtime,
-    deadline: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
+    deadline: std::sync::Arc<std::sync::Mutex<Option<Instant>>>,
 }
 
 impl Engine {
@@ -263,10 +263,11 @@ impl Engine {
         runtime.set_memory_limit(1 << 30);
         let context = rquickjs::Context::full(&runtime).map_err(|e| fail(&e))?;
         context.with(|c| c.eval::<(), _>(source).map_err(|e| js_error(&c, &e)))?;
-        let deadline = std::rc::Rc::new(std::cell::Cell::new(None::<Instant>));
+        let deadline = std::sync::Arc::new(std::sync::Mutex::new(None::<Instant>));
         let limit = deadline.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || {
-            limit.get().is_some_and(|at| Instant::now() > at)
+            let at = *limit.lock().unwrap_or_else(|e| e.into_inner());
+            at.is_some_and(|at| Instant::now() > at)
         })));
         Ok(Self {
             context,
@@ -275,8 +276,12 @@ impl Engine {
         })
     }
 
+    fn set_deadline(&self, at: Option<Instant>) {
+        *self.deadline.lock().unwrap_or_else(|e| e.into_inner()) = at;
+    }
+
     fn compile(&self, json: String) -> Result<String, String> {
-        self.deadline.set(Some(Instant::now() + COMPILE_TIMEOUT));
+        self.set_deadline(Some(Instant::now() + COMPILE_TIMEOUT));
         let result = self.context.with(|c| {
             let compile: rquickjs::Function =
                 c.globals().get("compile").map_err(|e| js_error(&c, &e))?;
@@ -284,7 +289,7 @@ impl Engine {
                 .call::<_, String>((json,))
                 .map_err(|e| js_error(&c, &e))
         });
-        self.deadline.set(None);
+        self.set_deadline(None);
         result
     }
 }

@@ -18,6 +18,7 @@ mod state_send;
 use americasm_hook::{CallSiteHook, EntryDetour, HookRegs, ffi_guard};
 use americasm_nui::NuiBackendMode;
 use americasm_proto::client::LifeEvent;
+use americasm_proto::spawn_control::{PLAYER_READY_EVENT, SpawnGuard};
 use americasm_proto::combat_sync::{EVENT_REMOTE_SHOT, EVENT_VITALS, RemoteShot, Vitals};
 use americasm_proto::{
     AnimSync, BagTarget, BagValue, CharacterAppearance, CharacterCreateRequest, ClientEvent,
@@ -271,6 +272,11 @@ thread_local! {
     /// The firer of the fire call now running on this thread (set before the call, read after).
     static FIRE_CALL_FIRER: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
+
+/// Server script events that arrive in pieces (`event_fragments`), being put back together.
+static SCRIPT_EVENT_PIECES: std::sync::LazyLock<
+    Mutex<americasm_scripting::event_fragments::Reassembler>,
+> = std::sync::LazyLock::new(Mutex::default);
 
 /// Fast-path gate for the Character Creator front-facing studio camera override in `cam_commit_site`.
 static CREATOR_CAM_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -2801,6 +2807,10 @@ pub struct AsiRuntime {
     health_max_tries: u8,
     /// The local ped the engine may not damage because it has no health above its dead line.
     band_guard_ped: usize,
+    /// `americasm:playerReady` went out for this connection (see [`player_ready_now`]).
+    player_ready_sent: bool,
+    /// The local ped frozen by a server spawn hold (`SetPlayerSpawnHold`), 0 when none.
+    spawn_hold_ped: usize,
     /// Where (and facing which way) the local player went down (freeze fallback only).
     downed_anchor: Option<([f32; 3], f32)>,
     /// Last ragdoll request that keeps a downed local player lying on the floor.
@@ -3637,6 +3647,14 @@ impl AsiRuntime {
         self.resources
             .set_entity_handles(americasm_script_lua::EntityHandles::default());
         crate::voice_listen::clear();
+        set_script_server_endpoint("");
+        crate::overlay_input::set_script_chat_enabled(true);
+        crate::overlay_ui::reset_script_nametag_distance();
+        SCRIPT_VOICE_REQUEST.store(0, Ordering::Relaxed);
+        if SCRIPT_VOICE_OFF.swap(false, Ordering::Relaxed) && !USER_VOICE_OFF.load(Ordering::Relaxed)
+        {
+            apply_voice_enabled(self, true);
+        }
         self.negotiated_lmp3_caps = Lmp3Capabilities::NONE;
         self.lmp3_negotiated = false;
         crate::diag_log::set_active_protocol_version(americasm_proto::PROTOCOL_VERSION);
@@ -3661,6 +3679,8 @@ impl AsiRuntime {
         self.move_keeper.reset();
         self.seat_keeper.reset();
         self.boot_protagonist_reswap_done = false;
+        self.player_ready_sent = false;
+        self.spawn_hold_ped = 0;
         self.world_env_at = None;
         self.local_health = 100.0;
         self.local_downed = false;
@@ -3708,6 +3728,7 @@ impl AsiRuntime {
         // profile. Resolving the host data directory probes the filesystem:
         // do it once here, never on a movement tick.
         self.last_connected_endpoint = normalize_server_endpoint(&self.config.server);
+        set_script_server_endpoint(&self.last_connected_endpoint);
         self.last_connected_server_name.clear();
         self.last_restart_notice_key = None;
         // Drop any cached priority token if switching to a different server endpoint.
@@ -3760,6 +3781,8 @@ impl AsiRuntime {
             .ok()
             .or_else(|| std::env::var("CTA_MP_VOICE").ok());
         let enable_voice = voice_enabled_from_env(voice_env.as_deref());
+        USER_VOICE_OFF.store(!enable_voice, Ordering::Relaxed);
+        VOICE_ON.store(enable_voice, Ordering::Relaxed);
         let mut transport = ClientTransport::new();
         transport.set_bag_notifications(false);
         transport.set_voice_reception(enable_voice);
@@ -3867,6 +3890,8 @@ impl AsiRuntime {
             health_max_ped: 0,
             health_max_tries: 0,
             band_guard_ped: 0,
+            player_ready_sent: false,
+            spawn_hold_ped: 0,
             downed_anchor: None,
             downed_ragdoll_at: None,
             local_shot_seq: 0,
@@ -5029,17 +5054,75 @@ fn finish_connect(
     }
 }
 
-/// Enables or disables 48 kHz Opus voice capture/playback in `AsiRuntime`.
+/// The server this client is connected to (`host:port`), for `GetCurrentServerEndpoint`.
+/// Scripts run under the runtime lock, so they read this copy.
+static SCRIPT_SERVER_ENDPOINT: Mutex<String> = Mutex::new(String::new());
+
+fn set_script_server_endpoint(endpoint: &str) {
+    let mut ep = SCRIPT_SERVER_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    ep.clear();
+    ep.push_str(endpoint);
+}
+
+/// `GetCurrentServerEndpoint()`: the server this client is connected to, or `None`.
+pub fn script_server_endpoint() -> Option<String> {
+    let ep = SCRIPT_SERVER_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    (!ep.is_empty()).then(|| ep.clone())
+}
+
+/// The player turned voice off (settings or launch switch); kept apart from scripts' wish.
+static USER_VOICE_OFF: AtomicBool = AtomicBool::new(false);
+/// A client script turned voice off with `MumbleSetActive(false)` (until it turns it back on
+/// or resources unload).
+static SCRIPT_VOICE_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Enables or disables 48 kHz Opus voice capture/playback in `AsiRuntime` (the player's
+/// choice). Voice stays off while a script holds it off.
 pub fn set_voice_enabled(enabled: bool) -> bool {
     let Ok(mut rt) = runtime_lock().lock() else {
         return false;
     };
-    apply_voice_enabled(&mut rt, enabled);
+    USER_VOICE_OFF.store(!enabled, Ordering::Relaxed);
+    let on = enabled && !SCRIPT_VOICE_OFF.load(Ordering::Relaxed);
+    apply_voice_enabled(&mut rt, on);
     true
+}
+
+/// A script's `MumbleSetActive` waiting for the next runtime tick: 0 none, 1 on, 2 off. Scripts
+/// run under the runtime lock, so they only leave the wish here.
+static SCRIPT_VOICE_REQUEST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Voice is on (mirror of `enable_voice` for scripts, which can't take the runtime lock).
+static VOICE_ON: AtomicBool = AtomicBool::new(false);
+
+/// `MumbleSetActive(active)` from a client script: `false` turns voice capture and playback
+/// off, `true` gives the player's own choice back (it never turns on voice the player turned
+/// off). Applied on the next runtime tick.
+pub fn request_script_voice_active(active: bool) {
+    SCRIPT_VOICE_REQUEST.store(if active { 1 } else { 2 }, Ordering::Relaxed);
+}
+
+/// Applies a waiting [`request_script_voice_active`].
+fn apply_script_voice_request(rt: &mut AsiRuntime) {
+    let req = SCRIPT_VOICE_REQUEST.swap(0, Ordering::Relaxed);
+    if req == 0 {
+        return;
+    }
+    let active = req == 1;
+    SCRIPT_VOICE_OFF.store(!active, Ordering::Relaxed);
+    let on = active && !USER_VOICE_OFF.load(Ordering::Relaxed);
+    if on != rt.enable_voice {
+        apply_voice_enabled(rt, on);
+    }
+}
+
+/// Whether voice is on, for `MumbleIsActive`.
+pub fn voice_active() -> bool {
+    VOICE_ON.load(Ordering::Relaxed)
 }
 
 fn apply_voice_enabled(rt: &mut AsiRuntime, enabled: bool) {
     rt.enable_voice = enabled;
+    VOICE_ON.store(enabled, Ordering::Relaxed);
     rt.transport.set_voice_reception(enabled);
     if !enabled {
         rt.active_speakers.clear();
@@ -6800,8 +6883,8 @@ fn report_script_event_refused(name: &str, size: usize, err: &americasm_proto::T
         }
     }
     let line = format!(
-        "[script] event \"{name}\" to the server was not sent ({size} bytes of arguments): {err}. One event carries at most {} bytes; split larger values into parts",
-        americasm_proto::MAX_EVENT_PAYLOAD_LEN
+        "[script] event \"{name}\" to the server was not sent ({size} bytes of arguments): {err}. One event carries at most {} KiB (over 900 bytes it travels in pieces, which needs a 4.0 server); split larger values into parts",
+        americasm_scripting::MAX_EVENT_PAYLOAD_BYTES / 1024
     );
     crate::diag_log::log("script", &line);
     crate::overlay_d3d12::push_console_log(line);
@@ -6990,8 +7073,34 @@ fn apply_client_script_flush(rt: &mut AsiRuntime, flush: ClientScriptFlush) {
     if !flush.logs.is_empty() {
         show_script_lines(flush.logs);
     }
+    use americasm_scripting::event_fragments::{EVENT_FRAGMENT, needs_split, split};
+    static NEXT_PIECE_ID: AtomicU32 = AtomicU32::new(1);
     for (name, payload) in flush.server_events {
         note_net_event(rt, true, &name, payload.len());
+        // Over 900 bytes the event travels in pieces that the server puts back together
+        // (up to 64 KiB); the paced backlog keeps them inside the server's event budget.
+        if needs_split(payload.len()) {
+            let id = NEXT_PIECE_ID.fetch_add(1, Ordering::Relaxed);
+            let Some(pieces) = split(id, &name, &payload) else {
+                report_script_event_refused(
+                    &name,
+                    payload.len(),
+                    &americasm_proto::CodecError::LengthLimitExceeded {
+                        len: payload.len(),
+                        limit: americasm_scripting::MAX_EVENT_PAYLOAD_BYTES,
+                    }
+                    .into(),
+                );
+                continue;
+            };
+            for piece in pieces {
+                if let Err(err) = rt.transport.send_script_event(EVENT_FRAGMENT, &piece) {
+                    report_script_event_refused(&name, payload.len(), &err);
+                    break;
+                }
+            }
+            continue;
+        }
         if let Err(err) = rt.transport.send_script_event(&name, &payload) {
             report_script_event_refused(&name, payload.len(), &err);
         }
@@ -7387,6 +7496,22 @@ fn handle_client_events(rt: &mut AsiRuntime, events: Vec<ClientEvent>) {
                 payload,
             } => {
                 note_net_event(rt, false, &name, payload.len());
+                // A server script event larger than one network event arrives in pieces: put it
+                // back together, then handle it like any other event.
+                let (name, payload) = if sender_id == PlayerId::SERVER
+                    && name == americasm_scripting::event_fragments::EVENT_FRAGMENT
+                {
+                    let whole = SCRIPT_EVENT_PIECES
+                        .lock()
+                        .ok()
+                        .and_then(|mut r| r.push(&payload, Instant::now()));
+                    match whole {
+                        Some(whole) => whole,
+                        None => continue,
+                    }
+                } else {
+                    (name, payload)
+                };
                 if sender_id == PlayerId::SERVER && name == EVENT_LMP3_ACK {
                     if let Some(neg) = apply_lmp3_ack(client_lmp3_caps(), &payload) {
                         rt.negotiated_lmp3_caps = neg.active_caps;
@@ -8020,8 +8145,14 @@ pub(crate) fn poll_transport_and_events(rt: &mut AsiRuntime) {
             crate::overlay_input::request_nui_attach_on_ui_thread();
         }
         let stage = loading_screen_stage(rt);
-        rt.resources
-            .tick_loading_screen(stage, rt.entered_world_notified, Instant::now());
+        let now = Instant::now();
+        let in_world = loading_page_may_close(
+            rt.entered_world_notified,
+            rt.player_ready_sent,
+            own_spawn_guard(rt).held,
+            rt.world_ready_at.map(|t| now.saturating_duration_since(t)),
+        );
+        rt.resources.tick_loading_screen(stage, in_world, now);
     }
     // Entering the world needs the game thread: remote peds, vehicles and the local player are
     // all driven from the script tick. Distinguish Vodka/AMD cold shader compilation before title
@@ -9014,8 +9145,12 @@ fn run_script_tick_inner(paused: bool) {
         // Nothing can hurt the player in the Creator: a classic body there lost health on the
         // roof and died, and its death respawned it out of the Creator (19:12Z).
         let in_creator = crate::overlay_d3d12::is_creator_open();
-        let guard =
-            (band_zero || no_component || in_creator) && !rt.local_downed && !rt.local_engine_dead;
+        // A server script asked for it (`SetPlayerInvincible`, `SetPlayerSpawnHold`): the ped is
+        // checked on every tick, so a new ped after a model swap gets it too.
+        let script_guard = own_spawn_guard(&rt).takes_no_damage();
+        let guard = (band_zero || no_component || in_creator || script_guard)
+            && !rt.local_downed
+            && !rt.local_engine_dead;
         if guard != (rt.band_guard_ped == local_ped)
             && unsafe {
                 crate::world_sync::engine_set_ped_invincible(
@@ -9030,7 +9165,7 @@ fn run_script_tick_inner(paused: bool) {
             crate::diag_log::log(
                 "health_band_guard",
                 &format!(
-                    "on={guard} max={:?} dead_line={:.1} creator={in_creator}",
+                    "on={guard} max={:?} dead_line={:.1} creator={in_creator} script={script_guard}",
                     pools_max, rt.dead_threshold
                 ),
             );
@@ -10416,6 +10551,7 @@ fn run_script_tick_inner(paused: bool) {
                         saved_model,
                         boot_protag_ready,
                         rt.boot_protagonist_reswap_done,
+                        rt.first_local_swap_done,
                     )
                 {
                     if lp.ped_model == saved_model {
@@ -10511,6 +10647,39 @@ fn run_script_tick_inner(paused: bool) {
                     crate::diag_log::log("death_loop_fix", "ped recreated");
                 }
                 return;
+            }
+
+            // A server spawn hold freezes whatever ped the player has now (a model swap makes a
+            // new one); the Creator and photo mode keep their own freeze.
+            let held = own_spawn_guard(&rt).held;
+            if held != (rt.spawn_hold_ped == local_ped) && !creator_open && rt.photo.is_none() {
+                // SAFETY: main script tick thread, attached title, the live local ped.
+                if unsafe { StandaloneWorldSync::set_local_ped_frozen(title, local_ped, held) } {
+                    rt.spawn_hold_ped = if held { local_ped } else { 0 };
+                    crate::diag_log::log("spawn_hold", &format!("held={held}"));
+                }
+            }
+
+            if !rt.player_ready_sent {
+                let wanted_model = if rt.character_locked {
+                    rt.transport
+                        .character()
+                        .map(|c| c.ped_model)
+                        .filter(|&m| m != 0)
+                } else {
+                    None
+                };
+                if player_ready_now(&PlayerReadyInputs {
+                    world_ready: rt.world_ready,
+                    landing_pending: rt.landing_guard.is_some(),
+                    creator_pending: creator_open || rt.pending_open_creator,
+                    swap_pending: rt.world_sync.has_pending_local_model_swap(),
+                    wanted_model,
+                    ped_model: lp.ped_model,
+                }) {
+                    rt.player_ready_sent = true;
+                    send_player_ready(&mut rt, lp.pos, lp.heading, lp.ped_model);
+                }
             }
 
             if creator_open {
@@ -11997,6 +12166,8 @@ fn run_script_tick_inner(paused: bool) {
             {
                 rt_ref.resources.ensure_screen_effects(addrs);
             }
+            crate::cfx_natives::set_game_base(title.base);
+            crate::cfx_vehicle::set_vehicle_access(title.base, title.combat_veh_sync);
             if let Some(addrs) =
                 crate::vehicle_gearbox::GearboxAddrs::new(title.base, &title.combat_veh_sync)
             {
@@ -12468,6 +12639,7 @@ fn run_script_tick_inner(paused: bool) {
                 }
             }
 
+            apply_script_voice_request(rt_ref);
             // 48 kHz Opus voice TX/RX proximity spatial pump (strictly MP-connected, lazy WASAPI).
             if rt_ref.enable_voice {
                 let local_id = rt_ref.transport.local_player_id();
@@ -13819,18 +13991,104 @@ fn creator_waits(deferred: Option<&BagValue>, active: Option<&BagValue>) -> bool
     matches!(deferred, Some(BagValue::Bool(true))) && !matches!(active, Some(BagValue::Bool(true)))
 }
 
+/// The longest a server loading page waits for `americasm:playerReady` once the world is
+/// ready, unless a spawn hold keeps it up.
+const PLAYER_READY_LONGEST: Duration = Duration::from_secs(90);
+
+/// What a server script asked for the local player (`SetPlayerSpawnHold`,
+/// `SetPlayerInvincible`).
+fn own_spawn_guard(rt: &AsiRuntime) -> SpawnGuard {
+    rt.transport
+        .local_player_id()
+        .map(|me| SpawnGuard::from_bags(rt.transport.state_bags(), me))
+        .unwrap_or_default()
+}
+
+/// What decides whether the player is fully in (see [`player_ready_now`]).
+#[derive(Clone, Copy)]
+struct PlayerReadyInputs {
+    world_ready: bool,
+    /// The landing guard still holds the player on the spawn spot.
+    landing_pending: bool,
+    /// The Creator is open or about to open.
+    creator_pending: bool,
+    /// A character swap is queued or under way.
+    swap_pending: bool,
+    /// The model of the player's saved character, when it has one.
+    wanted_model: Option<u64>,
+    /// The model the player's ped has now.
+    ped_model: u64,
+}
+
+/// The player is fully in: the world is ready, the player stands on the server's spawn, and
+/// the ped is the saved character (no swap left). Resources get `americasm:playerReady` then.
+fn player_ready_now(i: &PlayerReadyInputs) -> bool {
+    i.world_ready
+        && !i.landing_pending
+        && !i.creator_pending
+        && !i.swap_pending
+        && i.wanted_model.is_none_or(|m| m == i.ped_model)
+}
+
+/// Whether the server's loading page may count the player as in the world: once
+/// `americasm:playerReady` went out, so the character swap happens behind it. A spawn hold keeps
+/// it up (to the page's own limit); without one it waits at most [`PLAYER_READY_LONGEST`].
+fn loading_page_may_close(
+    entered_world: bool,
+    player_ready: bool,
+    held: bool,
+    world_ready_for: Option<Duration>,
+) -> bool {
+    if !entered_world || held {
+        return false;
+    }
+    player_ready || world_ready_for.is_some_and(|d| d >= PLAYER_READY_LONGEST)
+}
+
+/// Tells the client resources (`americasm:playerReady(x, y, z, heading)`) and the server
+/// (`americasm:playerReady` with `source`) that the player is fully in.
+fn send_player_ready(rt: &mut AsiRuntime, pos: [f32; 3], heading: f32, model: u64) {
+    crate::diag_log::log(
+        "player_ready",
+        &format!(
+            "pos=[{:.1},{:.1},{:.1}] model=0x{model:016x}",
+            pos[0], pos[1], pos[2]
+        ),
+    );
+    let flush = rt.resources.dispatch_local_event(
+        PLAYER_READY_EVENT,
+        vec![
+            ScriptValue::Float(f64::from(pos[0])),
+            ScriptValue::Float(f64::from(pos[1])),
+            ScriptValue::Float(f64::from(pos[2])),
+            ScriptValue::Float(f64::from(heading)),
+        ],
+    );
+    apply_client_script_flush(rt, flush);
+    if let Ok(payload) = americasm_scripting::encode_script_args(&[])
+        && let Err(err) = rt.transport.send_script_event(PLAYER_READY_EVENT, &payload)
+    {
+        report_script_event_refused(PLAYER_READY_EVENT, payload.len(), &err);
+    }
+}
+
 /// Returns `true` when a returning `character_locked` player needs a local model swap:
 /// either their current ped model differs from `saved_model`, OR Save-Free Boot created the
 /// initial ped before live Story Lucia/Jason `+0x1C0/+0x1D8` protagonist metadata pointers were
 /// ready and we haven't triggered the one-shot protagonist re-swap yet (P1-5).
+/// A ped the client made itself (`first_local_swap_done`) already has those fields, so it never
+/// gets the one-shot re-swap: a second swap in the same model and outfit 1.5 s after the first
+/// showed the boot ped again and landed inside the story's timed start.
 fn needs_returning_player_model_swap(
     lp_ped_model: u64,
     saved_model: u64,
     boot_protagonist_fields_applied: bool,
     reswap_done: bool,
+    first_local_swap_done: bool,
 ) -> bool {
     saved_model != 0
-        && (lp_ped_model != saved_model || (!boot_protagonist_fields_applied && !reswap_done))
+        && (lp_ped_model != saved_model
+            || (!boot_protagonist_fields_applied && !reswap_done && !first_local_swap_done))
 }
 
 #[cfg(test)]
@@ -17707,15 +17965,82 @@ mod f06_production_wiring_tests {
     fn p1_5_returning_mp_base_player_triggers_one_shot_reswap_if_boot_missed_protagonist_ptrs() {
         let model = DEFAULT_RP_PED_MODEL;
         // Boot upgraded model before spawn -> no redundant swap needed for matching saved model.
-        assert!(!needs_returning_player_model_swap(model, model, true, false));
+        assert!(!needs_returning_player_model_swap(model, model, true, false, false));
         // Boot ran before Lucia/Jason ptrs were ready -> triggers one-shot re-swap even when matching!
-        assert!(needs_returning_player_model_swap(model, model, false, false));
+        assert!(needs_returning_player_model_swap(model, model, false, false, false));
         // Once the one-shot re-swap has been queued, it does not loop.
-        assert!(!needs_returning_player_model_swap(model, model, false, true));
+        assert!(!needs_returning_player_model_swap(model, model, false, true, false));
+        // A ped the client already made with `CreatePlayer` gets no re-swap.
+        assert!(!needs_returning_player_model_swap(model, model, false, false, true));
+        // A different saved model still swaps after that.
+        assert!(needs_returning_player_model_swap(model, model ^ 1, false, false, true));
         // Different saved model always swaps.
-        assert!(needs_returning_player_model_swap(model, model ^ 1, true, true));
+        assert!(needs_returning_player_model_swap(model, model ^ 1, true, true, false));
         // Zero saved model never swaps.
-        assert!(!needs_returning_player_model_swap(model, 0, false, false));
+        assert!(!needs_returning_player_model_swap(model, 0, false, false, false));
+    }
+
+    #[test]
+    fn player_ready_waits_for_landing_creator_and_the_saved_character() {
+        let ready = PlayerReadyInputs {
+            world_ready: true,
+            landing_pending: false,
+            creator_pending: false,
+            swap_pending: false,
+            wanted_model: Some(7),
+            ped_model: 7,
+        };
+        assert!(player_ready_now(&ready));
+        assert!(!player_ready_now(&PlayerReadyInputs {
+            world_ready: false,
+            ..ready
+        }));
+        assert!(!player_ready_now(&PlayerReadyInputs {
+            landing_pending: true,
+            ..ready
+        }));
+        assert!(!player_ready_now(&PlayerReadyInputs {
+            creator_pending: true,
+            ..ready
+        }));
+        assert!(!player_ready_now(&PlayerReadyInputs {
+            swap_pending: true,
+            ..ready
+        }));
+        // Still the boot ped: not ready until the swap to the saved character.
+        assert!(!player_ready_now(&PlayerReadyInputs {
+            ped_model: 9,
+            ..ready
+        }));
+        // No saved character (no character system): any model.
+        assert!(player_ready_now(&PlayerReadyInputs {
+            wanted_model: None,
+            ped_model: 9,
+            ..ready
+        }));
+    }
+
+    #[test]
+    fn loading_page_waits_for_player_ready_and_a_spawn_hold() {
+        let early = Some(Duration::from_secs(5));
+        assert!(!loading_page_may_close(false, true, false, early));
+        assert!(!loading_page_may_close(true, false, false, early));
+        assert!(loading_page_may_close(true, true, false, early));
+        // A held player keeps the page up, also after the ready event.
+        assert!(!loading_page_may_close(true, true, true, early));
+        assert!(!loading_page_may_close(
+            true,
+            false,
+            true,
+            Some(Duration::from_secs(600))
+        ));
+        // A ready event that never comes does not keep the page up for long.
+        assert!(loading_page_may_close(
+            true,
+            false,
+            false,
+            Some(PLAYER_READY_LONGEST)
+        ));
     }
 
     #[test]

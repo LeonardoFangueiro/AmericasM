@@ -89,3 +89,14 @@ local allowed = exports["americasm-compat-fivem"].IsAceAllowed(source, "admin.me
 | `Compat.InstallGlobals()` | Shared | Opt-in installer for missing global aliases (`Citizen`, `Player`, `Entity`, `LocalPlayer`, `GetPlayers`, `GetPlayerPed`, `IsAceAllowed`). |
 
 See [`docs/MIGRATING_FROM_FIVEM.md`](../../docs/MIGRATING_FROM_FIVEM.md) for the full migration guide.
+
+## State getters
+
+`shared/api_state.lua` adds 84 FiveM getters that read entity or player state (vehicle, heli,
+train, ped and player getters). Only what the server tracks is answered for real:
+`GetVehicleLightsState`, `GetVehicleType` (models declared in a converted `vehicles.meta`),
+`GetPlayerMaxHealth`, `GetPlayerMaxArmour`, `IsVehicleEngineStarting` (always false: no starting
+phase) and `HasEntityBeenMarkedAsNoLongerNeeded` (always false). Every other name is a documented
+default: it logs once and returns FiveM's "nothing set" value, because clients do not report that
+state to the server yet. `StateGetterKinds` lists which is which. A real game native of the same
+name is never replaced.
