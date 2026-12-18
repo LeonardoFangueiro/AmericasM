@@ -1379,9 +1379,14 @@ mod tests {
         for _ in 0..WS_MAX_CONNECTIONS_PER_RESOURCE {
             m.connect("rp", "wss://backend.example.com/", &[]).unwrap();
         }
-        let err = m.connect("rp", "wss://backend.example.com/", &[]).unwrap_err();
+        let err = m
+            .connect("rp", "wss://backend.example.com/", &[])
+            .unwrap_err();
         assert!(err.contains("this resource"), "{err}");
-        assert!(m.connect("other", "wss://backend.example.com/", &[]).is_ok());
+        assert!(
+            m.connect("other", "wss://backend.example.com/", &[])
+                .is_ok()
+        );
         // Let the resolvers fail so the connection threads end.
         *gate.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
         gate.1.notify_all();

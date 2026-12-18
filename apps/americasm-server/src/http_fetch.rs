@@ -530,10 +530,38 @@ mod tests {
             ..HttpFetcher::new(vec!["api.example.com".to_owned()], Vec::new())
         };
         for _ in 0..HTTP_FETCH_MAX_INFLIGHT_PER_RESOURCE {
-            f.request("rp", "https://api.example.com/", "GET", "", &[], Box::new(|_| {})).unwrap();
+            f.request(
+                "rp",
+                "https://api.example.com/",
+                "GET",
+                "",
+                &[],
+                Box::new(|_| {}),
+            )
+            .unwrap();
         }
-        assert!(f.request("rp", "https://api.example.com/", "GET", "", &[], Box::new(|_| {})).is_err());
-        assert!(f.request("other", "https://api.example.com/", "GET", "", &[], Box::new(|_| {})).is_ok());
+        assert!(
+            f.request(
+                "rp",
+                "https://api.example.com/",
+                "GET",
+                "",
+                &[],
+                Box::new(|_| {})
+            )
+            .is_err()
+        );
+        assert!(
+            f.request(
+                "other",
+                "https://api.example.com/",
+                "GET",
+                "",
+                &[],
+                Box::new(|_| {})
+            )
+            .is_ok()
+        );
         *gate.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
         gate.1.notify_all();
     }

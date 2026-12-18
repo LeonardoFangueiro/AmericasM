@@ -7772,7 +7772,10 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         server.entity_authority().vehicle(vid).unwrap().pos,
         parked_pos
     );
-    assert!(fenced, "the vehicle packet must have been read before the checks");
+    assert!(
+        fenced,
+        "the vehicle packet must have been read before the checks"
+    );
 
     // Bob walks up: the distance migration hands him simulation ownership, but he still
     // cannot teleport the vehicle he is not driving.
@@ -7815,7 +7818,10 @@ fn audit_unchecked_vehicle_adoption_requires_proximity_and_rejects_teleport() {
         parked_pos,
         "a non-driving owner must not teleport the vehicle"
     );
-    assert!(fenced, "the vehicle packet must have been read before the check");
+    assert!(
+        fenced,
+        "the vehicle packet must have been read before the check"
+    );
     bob.disconnect("done");
     server.shutdown();
 }
@@ -7993,7 +7999,10 @@ end, false)
         0,
         "non-owner must not clear the LOCKED flag"
     );
-    assert!(fenced, "the vehicle packet must have been read before the check");
+    assert!(
+        fenced,
+        "the vehicle packet must have been read before the check"
+    );
 
     // 3. The owner identity can still drive it.
     alice
