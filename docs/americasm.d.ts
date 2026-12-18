@@ -2474,6 +2474,24 @@ declare function GetVehicleWheelFlags(vehicle: number | Record<string, any>, whe
 declare function GetVehicleIndicatorLights(vehicle: number | Record<string, any>): number;
 
 /**
+ * [client] The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTopSpeedModifier(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleCheatPowerIncrease(vehicle: number | Record<string, any>): number;
+
+/**
+ * [client] Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+ * @param vehicle Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function IsVehicleAlarmSet(vehicle: number | Record<string, any>): boolean;
+
+/**
  * [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
  * @param doorHash World door hash.
  * @param locked True to lock the door.

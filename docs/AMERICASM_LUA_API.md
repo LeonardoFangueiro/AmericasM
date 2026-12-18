@@ -3543,6 +3543,42 @@ Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards)
 if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end
 ```
 
+### `GetVehicleTopSpeedModifier(vehicle: integer|table) -> number` (`client`)
+
+The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTopSpeedModifier(veh))
+```
+
+### `GetVehicleCheatPowerIncrease(vehicle: integer|table) -> number` (`client`)
+
+The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleCheatPowerIncrease(veh))
+```
+
+### `IsVehicleAlarmSet(vehicle: integer|table) -> boolean` (`client`)
+
+Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if IsVehicleAlarmSet(veh) then print('armed') end
+```
+
 ## Voice
 
 ### `MumbleIsActive() -> boolean` (`client`)

@@ -917,6 +917,24 @@ declare function GetVehicleWheelFlags(this: void, vehicle: number | Record<strin
 declare function GetVehicleIndicatorLights(this: void, vehicle: number | Record<string, any>): number;
 
 /**
+ * The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTopSpeedModifier(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleCheatPowerIncrease(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function IsVehicleAlarmSet(this: void, vehicle: number | Record<string, any>): boolean;
+
+/**
  * Removes a declarative 3D ground marker previously registered by this resource.
  * @param handle - Handle returned by RegisterWorldMarker.
  */

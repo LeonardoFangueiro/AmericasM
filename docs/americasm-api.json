@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 314,
+    "functions": 317,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -6625,6 +6625,87 @@
       "returns": "integer",
       "side": "client",
       "summary": "Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleTopSpeedModifier(veh))",
+      "name": "GetVehicleTopSpeedModifier",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleCheatPowerIncrease(veh))",
+      "name": "GetVehicleCheatPowerIncrease",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "if IsVehicleAlarmSet(veh) then print('armed') end",
+      "name": "IsVehicleAlarmSet",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding."
     },
     {
       "aliases": [],

@@ -117,6 +117,7 @@ GetSeatPedIsUsing
 GetSelectedPedWeapon
 GetTrainSpeed
 GetVehicleBodyHealth
+GetVehicleCheatPowerIncrease
 GetVehicleColours
 GetVehicleCurrentGear
 GetVehicleDashboardCurrentGear
@@ -139,6 +140,7 @@ GetVehicleNumberPlateText
 GetVehicleNumberPlateTextIndex
 GetVehiclePedIsIn
 GetVehiclePetrolTankHealth
+GetVehicleTopSpeedModifier
 GetVehicleTypeRaw
 GetVehicleWheelFlags
 GetVehicleWheelHealth
@@ -170,6 +172,7 @@ IsRawKeyDown
 IsRawKeyPressed
 IsRawKeyReleased
 IsRawKeyUp
+IsVehicleAlarmSet
 IsVehicleExtraTurnedOn
 IsVehicleSirenOn
 IsVehicleTyreBurst

@@ -55,6 +55,18 @@ pub const WHEEL_FLAGS: usize = 0x1198;
 pub const WHEEL_RADIUS: usize = 0x1290;
 pub const WHEEL_STEER: usize = 0x12bc;
 pub const WHEEL_TYRE: usize = 0x12e8;
+/// Slot 1 (`0x4DB7A10`): `+0x460` the top speed modifier `MODIFY_VEHICLE_TOP_SPEED` writes
+/// (`0x310FA10` → `0x3D52930`).
+pub const SLOT_PHYSICAL: usize = 1;
+pub const TOP_SPEED_MODIFIER: usize = 0x460;
+/// Slot 9 (`0x4EC34B0`): a bitset at `+0x18`; `SET_VEHICLE_ALARM` sets bit 0
+/// (`0x1747230` → `0x4EC35B0(veh, 0, on)` → `0x4EC35F0`).
+pub const SLOT_ALARM: usize = 9;
+pub const ALARM_BITS: usize = 0x18;
+/// Slot 12 (`0x4EC2D10`): `SET_VEHICLE_CHEAT_POWER_INCREASE` copies its record to `+120+64`,
+/// the power first (`0x4A9E620` → `0x10488A0`).
+pub const SLOT_CHEAT_POWER: usize = 12;
+pub const CHEAT_POWER: usize = 120 + 64;
 /// More wheels than this is no wheels component.
 pub const MAX_WHEELS: u32 = 16;
 
@@ -321,6 +333,25 @@ mod tests {
         let mut many = car(2);
         many.put(POOL + 2 * 0x200 + WHEELS_COUNT, &40u32.to_le_bytes());
         assert_eq!(wheels(&many, T, VEH), None);
+    }
+
+    #[test]
+    fn components_in_other_slots_come_from_the_same_map() {
+        let mut m = car(0);
+        m.put(MAP + 2 * (3 * 64 + SLOT_ALARM), &5u16.to_le_bytes());
+        m.put(POOLS + SLOT_ALARM * 16, &(0x90_0000u64).to_le_bytes());
+        m.put(POOLS + SLOT_ALARM * 16 + 8, &0x40u64.to_le_bytes());
+        assert_eq!(
+            comp_in_slot(&m, T, VEH, SLOT_ALARM),
+            Some(0x90_0000 + 5 * 0x40)
+        );
+        // No component in a slot (0xFFFF) and a slot past the stride read nothing.
+        m.put(
+            MAP + 2 * (3 * 64 + SLOT_CHEAT_POWER),
+            &0xffffu16.to_le_bytes(),
+        );
+        assert_eq!(comp_in_slot(&m, T, VEH, SLOT_CHEAT_POWER), None);
+        assert_eq!(comp_in_slot(&m, T, VEH, 64), None);
     }
 
     #[test]

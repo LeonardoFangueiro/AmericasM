@@ -1745,6 +1745,21 @@ function GetVehicleWheelFlags(vehicle, wheelIndex) end
 ---@return integer
 function GetVehicleIndicatorLights(vehicle) end
 
+--- [client] The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleTopSpeedModifier(vehicle) end
+
+--- [client] The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleCheatPowerIncrease(vehicle) end
+
+--- [client] Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return boolean
+function IsVehicleAlarmSet(vehicle) end
+
 --- [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
 ---@param doorHash integer|string World door hash.
 ---@param locked boolean True to lock the door.

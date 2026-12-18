@@ -81,6 +81,17 @@ impl CfxHost for GameCfx {
                         .map(|f| ScriptValue::Int(f.into()))
                 })
             }
+            "GetVehicleTopSpeedModifier" => {
+                comp_f32(&arg(0), cv::SLOT_PHYSICAL, cv::TOP_SPEED_MODIFIER)
+            }
+            "GetVehicleCheatPowerIncrease" => {
+                comp_f32(&arg(0), cv::SLOT_CHEAT_POWER, cv::CHEAT_POWER)
+            }
+            "IsVehicleAlarmSet" => vehicle_read(&arg(0), |m, t, _, veh| {
+                let comp = cv::comp_in_slot(m, t, veh, cv::SLOT_ALARM)?;
+                m.u32(comp + cv::ALARM_BITS)
+                    .map(|b| ScriptValue::Bool(b & 1 != 0))
+            }),
             "GetVehicleIndicatorLights" => vehicle_read(&arg(0), |_, _, a, veh| {
                 use americasm_proto::sync::vehicle_flags::{INDICATOR_LEFT, INDICATOR_RIGHT};
                 // SAFETY: the script tick thread, with the live vehicle under the script lock.
@@ -112,6 +123,13 @@ fn vehicle_read(
     f: impl FnOnce(&GameMem, CompTables, &VehicleAccess, usize) -> Option<ScriptValue>,
 ) -> Option<Vec<ScriptValue>> {
     cv::with_vehicle(a.entity()?, f).map(|v| vec![v])
+}
+
+/// A finite `f32` at `off` in the component in `slot` of the vehicle given as argument `a`.
+fn comp_f32(a: &CfxArg, slot: usize, off: usize) -> Option<Vec<ScriptValue>> {
+    vehicle_read(a, |m, t, _, veh| {
+        cv::finite(m.f32(cv::comp_in_slot(m, t, veh, slot)? + off)).map(float)
+    })
 }
 
 /// A finite `f32` at `off` in wheel `index` of the vehicle given as argument `a`.

@@ -149,6 +149,9 @@ pub const CFX_HOST_NATIVES: &[CfxNativeSpec] = &[
     ("GetVehicleWheelTireColliderSize", "v-", CfxDefault::ZeroF),
     ("GetVehicleWheelFlags", "v-", CfxDefault::Zero),
     ("GetVehicleIndicatorLights", "v", CfxDefault::Zero),
+    ("GetVehicleTopSpeedModifier", "v", CfxDefault::ZeroF),
+    ("GetVehicleCheatPowerIncrease", "v", CfxDefault::ZeroF),
+    ("IsVehicleAlarmSet", "v", CfxDefault::False),
 ];
 
 /// The game handle of an entity argument of kind `kind` (`v`, `p` or `e`).

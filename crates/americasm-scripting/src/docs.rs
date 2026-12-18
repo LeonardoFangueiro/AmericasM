@@ -3458,6 +3458,51 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end",
     },
     ApiDocEntry {
+        name: "GetVehicleTopSpeedModifier",
+        category: "Vehicles",
+        side: "client",
+        summary: "The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "number",
+        example: "print(GetVehicleTopSpeedModifier(veh))",
+    },
+    ApiDocEntry {
+        name: "GetVehicleCheatPowerIncrease",
+        category: "Vehicles",
+        side: "client",
+        summary: "The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "number",
+        example: "print(GetVehicleCheatPowerIncrease(veh))",
+    },
+    ApiDocEntry {
+        name: "IsVehicleAlarmSet",
+        category: "Vehicles",
+        side: "client",
+        summary: "Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.",
+        params: &[
+            ApiParamDoc {
+                name: "vehicle",
+                lua_type: "integer|table",
+                description: "Network ID, or the handle from GetVehicleNativeHandle.",
+            },
+        ],
+        returns: "boolean",
+        example: "if IsVehicleAlarmSet(veh) then print('armed') end",
+    },
+    ApiDocEntry {
         name: "SetDoorState",
         category: "World",
         side: "server",
