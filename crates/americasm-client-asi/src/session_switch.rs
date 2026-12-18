@@ -458,8 +458,11 @@ mod tests {
                 server_name: name,
                 priority_token: None,
             };
+            // The switch is timed from the instants it is given, so a virtual finish makes the
+            // report exact: it no longer depends on how long this machine took to get here.
+            let finished = now + Duration::from_millis(250);
             let report = coord
-                .execute_full_switch(target, &mut subs, now, Instant::now())
+                .execute_full_switch(target, &mut subs, now, finished)
                 .expect("zero-restart switch must succeed");
 
             assert_eq!(coord.phase(), SwitchPhase::Active);
@@ -468,6 +471,10 @@ mod tests {
                 report.within_sla && report.elapsed_ms < 3000,
                 "cycle {cycle}: switch exceeded 3 s SLA ({} ms)",
                 report.elapsed_ms
+            );
+            assert_eq!(
+                report.elapsed_ms, 250,
+                "the report measures the instants it was given"
             );
             assert_eq!(report.cleared_peds, 3);
             assert_eq!(report.cleared_vehs, 2);

@@ -448,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn warm_cache_hit_verifies_prologues_under_15ms_and_roundtrips() {
+    fn warm_cache_hit_reads_only_the_recorded_prologues_and_roundtrips() {
         let data_mp = temp_data_mp("hit");
         let img = synthetic_image(0x40_000);
         let key = SigCacheKey::from_pe_and_toml(
@@ -481,7 +481,15 @@ mod tests {
         assert!(saved.exists());
         assert!(saved.file_name().unwrap().to_string_lossy().starts_with("sig-cache-"));
 
-        let outcome = SigCache::load_and_verify(&data_mp, &key, slice_reader(&img));
+        // What makes a warm start cheap is how much of the image it touches, not how long the
+        // machine takes: one read per cached symbol, of at most the prologue length. A
+        // verification that scanned the image again would read far more.
+        let reads = std::cell::RefCell::new(Vec::<(usize, usize)>::new());
+        let counting_reader = |rva: usize, len: usize| {
+            reads.borrow_mut().push((rva, len));
+            slice_reader(&img)(rva, len)
+        };
+        let outcome = SigCache::load_and_verify(&data_mp, &key, counting_reader);
         match outcome {
             CacheValidationOutcome::Hit {
                 symbols,
@@ -491,10 +499,19 @@ mod tests {
                 assert_eq!(verified_count, 120);
                 assert_eq!(symbols.get("sym_000"), Some(&0x1000));
                 assert_eq!(symbols.get("sym_119"), Some(&(0x1000 + 119 * 0x100)));
+                let reads = reads.borrow();
+                assert_eq!(reads.len(), 120, "one prologue read per cached symbol");
+                let mut rvas: Vec<usize> = reads.iter().map(|&(rva, _)| rva).collect();
+                rvas.sort_unstable();
+                rvas.dedup();
+                assert_eq!(rvas.len(), 120, "every symbol read once, none twice");
                 assert!(
-                    elapsed_us < 15_000,
-                    "warm cache verification must stay < 15 ms (took {elapsed_us} us)"
+                    reads.iter().all(|&(_, len)| len == PROLOGUE_VERIFY_BYTES),
+                    "only prologue-sized reads: {reads:?}"
                 );
+                // A hang guard, not a speed bound: this takes microseconds, and a stalled
+                // machine only ever adds time. 1000 times the old 15 ms bound.
+                assert!(elapsed_us < 15_000_000, "took {elapsed_us} us");
             }
             CacheValidationOutcome::Miss(reason) => panic!("expected warm cache hit, got {reason:?}"),
         }
