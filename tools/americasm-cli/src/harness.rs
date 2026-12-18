@@ -1520,7 +1520,10 @@ end)
         let mut rt = LuaScriptRuntime::new(
             ScriptSide::Server,
             LuaSandboxConfig {
-                hard_budget_us: 250_000,
+                // No wall-clock budget: this test is about migration and ready semantics, and a
+                // tick that a busy runner stalls must not fail it (one CI run took 364 ms against
+                // 250 ms). Runaway scripts belong to the watchdog tests.
+                hard_budget_us: 60_000_000,
                 ..LuaSandboxConfig::default()
             },
         );
