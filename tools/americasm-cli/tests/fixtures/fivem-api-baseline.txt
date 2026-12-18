@@ -110,6 +110,8 @@ GetPlayerFromServerId
 GetPlayerFromStateBagName
 GetPlayerIdentifier
 GetPlayerIdentifierByType
+GetPlayerMaxArmour
+GetPlayerMaxHealth
 GetPlayerMaxStamina
 GetPlayerName
 GetPlayerPed
@@ -154,6 +156,7 @@ GetVehicleFuelLevel
 GetVehicleGearRatio
 GetVehicleHighGear
 GetVehicleIndicatorLights
+GetVehicleLightsState
 GetVehicleLivery
 GetVehicleNextGear
 GetVehicleNumberOfWheels
@@ -162,6 +165,7 @@ GetVehicleNumberPlateTextIndex
 GetVehiclePedIsIn
 GetVehiclePetrolTankHealth
 GetVehicleTopSpeedModifier
+GetVehicleType
 GetVehicleTypeRaw
 GetVehicleWheelFlags
 GetVehicleWheelHealth
@@ -170,6 +174,7 @@ GetVehicleWheelTireColliderSize
 GetVehicleWheelType
 GetVehicleWindowTint
 GetWorldCoordFromScreenCoord
+HasEntityBeenMarkedAsNoLongerNeeded
 IsAceAllowed
 IsColshapeCircle
 IsColshapeCuboid
@@ -202,6 +207,7 @@ IsRawKeyPressed
 IsRawKeyReleased
 IsRawKeyUp
 IsVehicleAlarmSet
+IsVehicleEngineStarting
 IsVehicleExtraTurnedOn
 IsVehicleSirenOn
 IsVehicleTyreBurst

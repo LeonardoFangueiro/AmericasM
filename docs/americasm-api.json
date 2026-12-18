@@ -66985,6 +66985,52 @@
           "returns": "integer[]"
         },
         {
+          "description": "Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name.",
+          "name": "CallStateGetter",
+          "parameters": [
+            {
+              "name": "name",
+              "optional": false,
+              "type": "string"
+            },
+            {
+              "name": "...",
+              "optional": false,
+              "type": "any"
+            }
+          ],
+          "params": [
+            "name: string",
+            "...: any"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "any",
+              "variadic": false
+            }
+          ],
+          "returns": "any"
+        },
+        {
+          "description": "Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value).",
+          "name": "StateGetterKinds",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "table",
+              "variadic": false
+            }
+          ],
+          "returns": "table"
+        },
+        {
           "description": "True while the player is connected.",
           "name": "DoesPlayerExist",
           "parameters": [
