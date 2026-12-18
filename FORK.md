@@ -27,7 +27,7 @@ Pull requests are opened inside this fork, never against the upstream project un
 
 ## CI in this fork
 
-- `ci-fork.yml`: Linux and Windows, one job per component. Pull requests run only the
+- `ci-fork.yml`: Linux and Windows, one job per component. It runs on pushes to `fork-dev` and on pull requests inside this fork (a `wip/` branch is checked through its pull request, not twice). Pull requests run only the
   components a change can affect (from `cargo metadata`); an unclaimed path runs everything.
 - `ci-fork-macos.yml`: macOS alone, one job, so a missing GitHub macOS runner never holds up the rest.
 - `repeat-test.yml`: push `measure/<topic>` with `.github/measure.env` to run one test N times on one OS.

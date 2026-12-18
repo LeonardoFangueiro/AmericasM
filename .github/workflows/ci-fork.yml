@@ -4,11 +4,11 @@ name: CI (fork, by component)
 # left untouched. Linux and Windows only; macOS lives in ci-fork-macos.yml so a missing macOS
 # runner never holds up or reddens this one. Pull requests run the components a change can
 # affect (tools/ci/fork-components.py, from cargo metadata; an unclaimed path runs everything);
-# pushes to main, dev, fork-dev and wip/** and manual runs run everything.
+# pushes to fork-dev and manual runs run everything; wip/ branches are checked through their pull request.
 
 on:
   push:
-    branches: [main, dev, fork-dev, "wip/**"]
+    branches: [main, dev, fork-dev]
   pull_request:
   workflow_dispatch:
 
