@@ -43,7 +43,7 @@ EXTRA = {
 GLOBAL = ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo/", "clippy.toml", "rustfmt.toml",
           ".github/workflows/ci-fork.yml", ".github/workflows/ci-fork-macos.yml", "tools/ci/fork-components.py"]
 # Paths that never affect a build or test.
-IGNORED = [".github/workflows/repeat-test.yml", ".github/measure.env", "README.md", "LICENSE", ".gitignore"]
+IGNORED = [".github/workflows/repeat-test.yml", ".github/measure.env", "FORK.md", "README.md", "LICENSE", ".gitignore"]
 KEYS = list(COMPONENTS) + ["lint", "resources"]
 PREFIX = "americasm-"
 
