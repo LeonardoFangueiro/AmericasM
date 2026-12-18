@@ -1,5 +1,10 @@
 //! `SetNetEventRateLimit` with real client transports, the real server and the real Lua and JS
 //! runtimes (encrypted UDP on loopback).
+//!
+//! The limiter counts events per window of the `now` the server is stepped with. The fixture
+//! steps it with a clock of its own that stands still while events are sent and only moves when
+//! a test calls [`Fixture::advance`] (or while a client connects), so a window never splits or
+//! expires because the machine was slow.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -66,6 +71,8 @@ struct Fixture {
     root: PathBuf,
     server: Server,
     clients: Vec<ClientTransport>,
+    /// The `now` every server step uses.
+    now: Instant,
 }
 
 impl Fixture {
@@ -95,7 +102,13 @@ impl Fixture {
             root,
             server,
             clients: Vec::new(),
+            now: Instant::now(),
         }
+    }
+
+    /// Moves the server clock forward without waiting.
+    fn advance(&mut self, by: Duration) {
+        self.now += by;
     }
 
     fn connect(&mut self, name: &str) -> (usize, PlayerId) {
@@ -104,26 +117,23 @@ impl Fixture {
             .unwrap();
         self.clients.push(t);
         let i = self.clients.len() - 1;
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline && self.clients[i].status() != ConnectionStatus::Connected {
-            self.pump(Duration::from_millis(2));
+            self.step();
+            // Connecting is the one thing here that wants server time to pass.
+            self.advance(Duration::from_millis(2));
         }
         assert_eq!(self.clients[i].status(), ConnectionStatus::Connected);
         (i, self.clients[i].local_player_id().unwrap())
     }
 
-    fn pump(&mut self, time: Duration) {
-        let end = Instant::now() + time;
-        loop {
-            self.server.step(Instant::now());
-            for c in &mut self.clients {
-                let _ = c.poll();
-            }
-            std::thread::sleep(Duration::from_millis(1));
-            if Instant::now() >= end {
-                return;
-            }
+    /// One server step at the fixture clock, then every client polls.
+    fn step(&mut self) {
+        self.server.step(self.now);
+        for c in &mut self.clients {
+            let _ = c.poll();
         }
+        std::thread::sleep(Duration::from_millis(1));
     }
 
     /// Sends `name` `n` times at once, then one `shop:free`, and waits until that arrives.
@@ -133,10 +143,10 @@ impl Fixture {
         for name in std::iter::repeat_n(name, n).chain(["shop:free"]) {
             self.clients[client].send_net_event(name, &[]).unwrap();
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while self.ask("shop", "calls", "shop:free", player) == before {
             assert!(Instant::now() < deadline, "events arrive");
-            self.pump(Duration::from_millis(5));
+            self.step();
         }
     }
 
@@ -177,7 +187,6 @@ fn a_limited_event_reaches_handlers_exactly_count_times_per_window() {
     let (b, b_id) = f.connect("Under");
 
     f.send(a, "shop:buy", 8);
-    let full = Instant::now();
     f.send(b, "shop:buy", 2);
     assert_eq!(f.calls("shop:buy", a_id), 3, "the first three of eight");
     assert_eq!(f.reports("shop:buy", a_id), 1, "scripts hear of it once");
@@ -186,10 +195,9 @@ fn a_limited_event_reaches_handlers_exactly_count_times_per_window() {
 
     // Events the server raises itself are neither counted nor dropped.
     f.send(a, "shop:local", 1);
-    f.pump(Duration::from_millis(50));
     assert_eq!(f.calls("shop:buy", PlayerId(0)), 10);
 
-    f.pump((WINDOW + Duration::from_millis(50)).saturating_sub(full.elapsed()));
+    f.advance(WINDOW + Duration::from_millis(50));
     f.send(a, "shop:buy", 1);
     assert_eq!(f.calls("shop:buy", a_id), 4, "works again after the window");
     for c in &f.clients {
@@ -239,12 +247,19 @@ fn limits_end_with_their_resource_and_counts_with_the_player() {
     let limited = |f: &Fixture| {
         f.server
             .resource_manager()
-            .check_net_event_limit(a_id, "shop:buy", Instant::now())
+            .check_net_event_limit(a_id, "shop:buy", f.now)
             != NetEventVerdict::Allow
     };
     assert!(limited(&f));
     f.clients[a].disconnect("bye");
-    f.pump(Duration::from_millis(300));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while f.server.client_count() > 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the server notices the player left"
+        );
+        f.step();
+    }
     assert!(!limited(&f), "a player who left is forgotten");
     assert!(limited(&f));
 
