@@ -41,27 +41,22 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            python3 tools/ci/fork-components.py plan "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" | tee -a "$GITHUB_OUTPUT"
+            out=$(python3 tools/ci/fork-components.py plan "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")
           else
-            python3 tools/ci/fork-components.py all | tee -a "$GITHUB_OUTPUT"
+            out=$(python3 tools/ci/fork-components.py all)
           fi
+          echo "$out" | grep -q "=true" || echo "$out" | grep -q "=false" || { echo "planner printed nothing"; exit 1; }
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
 
-  lint:
-    needs: plan
-    if: needs.plan.outputs.lint == 'true'
-    name: lint
+  commit-text:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: commit and PR text
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: fork-lint
-          save-if: ${{ github.event_name == 'push' }}
       - name: Commit and PR text (no AI attribution, no private names)
         env:
           EVENT: ${{ github.event_name }}
@@ -77,6 +72,24 @@ jobs:
           elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..$SHA"
           else range="$SHA"; fi
           bash tools/ci/check-traces.sh "$range"
+
+  lint:
+    needs: plan
+    if: needs.plan.outputs.lint == 'true'
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-lint
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
       - name: Generated API docs and editor types are up to date
         run: sh tools/gen-api.sh --check
       - name: No gradients in resources/ (Flat Industrial design)
@@ -130,6 +143,7 @@ jobs:
     if: needs.plan.outputs.node == 'true'
     name: node (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy: { fail-fast: false, matrix: { node: ["22", "26"] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,7 +154,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fork-node
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
@@ -154,6 +168,7 @@ jobs:
     if: needs.plan.outputs.resources == 'true'
     name: resources (${{ matrix.os }})
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 90
     strategy: { fail-fast: false, matrix: { os: [linux, windows] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,7 +178,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fork-resources
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
       - name: Validate bundled resources and check conflicts
         shell: bash
         run: |
@@ -172,3 +187,24 @@ jobs:
       - if: matrix.os == 'windows'
         name: Idle performance budget gate (resources/ <= 0.02 ms)
         run: cargo run --locked --release -p americasm-cli -- test resources --profile --budget-ms 0.02
+
+  gate:
+    # The one check to require on fork-dev: green only if the plan ran and nothing that ran failed.
+    if: always() && github.repository == 'LeonardoFangueiro/AmericasM'
+    needs: [plan, commit-text, lint, core, scripting, server, tools, client, installer, node, resources]
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json, sys
+          needs = json.load(sys.stdin)
+          bad = {k: v["result"] for k, v in needs.items() if v["result"] in ("failure", "cancelled")}
+          if needs["plan"]["result"] != "success": bad["plan"] = needs["plan"]["result"]
+          if needs["commit-text"]["result"] != "success": bad["commit-text"] = needs["commit-text"]["result"]
+          print({k: v["result"] for k, v in needs.items()})
+          sys.exit(f"not green: {bad}" if bad else 0)'
