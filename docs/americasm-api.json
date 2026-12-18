@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 317,
+    "functions": 318,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -6412,6 +6412,26 @@
       "returns": "number",
       "side": "client",
       "summary": "How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Screen Effects",
+      "example": "print(GetTimecycleModifierStrength())",
+      "name": "GetTimecycleModifierStrength",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read)."
     },
     {
       "aliases": [],

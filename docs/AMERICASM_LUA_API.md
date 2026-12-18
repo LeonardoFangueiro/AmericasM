@@ -3125,6 +3125,14 @@ Lets the game's own death look (the red low-health filter) play while the player
 SetGameDeathScreenEnabled(true)
 ```
 
+### `GetTimecycleModifierStrength() -> number` (`client`)
+
+The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+
+```lua
+print(GetTimecycleModifierStrength())
+```
+
 ## Settings
 
 ### `AddSettingsTab(id: string, label: string, sections: table[]) -> nil` (`client`)

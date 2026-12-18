@@ -141,6 +141,8 @@ pub const CFX_HOST_NATIVES: &[CfxNativeSpec] = &[
     ("GetRandomVehicleDensityMultiplier", "", CfxDefault::OneF),
     ("GetParkedVehicleDensityMultiplier", "", CfxDefault::OneF),
     ("GetAmbientVehicleRangeMultiplier", "", CfxDefault::OneF),
+    // Timecycle.
+    ("GetTimecycleModifierStrength", "", CfxDefault::ZeroF),
     // A vehicle's parts, read from the game.
     ("GetVehicleTypeRaw", "v", CfxDefault::Zero),
     ("GetVehicleNumberOfWheels", "v", CfxDefault::Zero),

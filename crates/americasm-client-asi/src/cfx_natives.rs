@@ -50,6 +50,7 @@ impl CfxHost for GameCfx {
             "GetRandomVehicleDensityMultiplier" => density(RANDOM_VEHICLE_DENSITY),
             "GetParkedVehicleDensityMultiplier" => density(PARKED_VEHICLE_DENSITY),
             "GetAmbientVehicleRangeMultiplier" => density(AMBIENT_VEHICLE_RANGE),
+            "GetTimecycleModifierStrength" => density(TIMECYCLE_STRENGTH),
             "GetVehicleDensityMultiplier" => {
                 // `SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME` lowers both of these.
                 let random = read_game_f32(RANDOM_VEHICLE_DENSITY)?;
@@ -186,6 +187,14 @@ pub const PARKED_VEHICLE_DENSITY: RipGlobal = RipGlobal {
 /// `SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME` (0xFA3FF61B2CBDA50C).
 pub const AMBIENT_VEHICLE_RANGE: RipGlobal = RipGlobal {
     rva: 0x310_9200,
+    opcode: STORE_XMM0,
+};
+
+/// The timecycle modifier's strength, written by the setter behind
+/// `SET_TIMECYCLE_MODIFIER_STRENGTH` (0x3AB3C0C80248B363); the modifier index is the `i32` just
+/// before it (`GET_TIMECYCLE_MODIFIER_INDEX` reads it).
+pub const TIMECYCLE_STRENGTH: RipGlobal = RipGlobal {
+    rva: 0x3C2_3670,
     opcode: STORE_XMM0,
 };
 
@@ -407,6 +416,10 @@ mod tests {
         assert_eq!(
             at(AMBIENT_VEHICLE_RANGE, store([0x14, 0xeb, 0x39, 0x07])),
             Some(0xA4A_7D1C)
+        );
+        assert_eq!(
+            at(TIMECYCLE_STRENGTH, store([0x90, 0x84, 0xf2, 0x06])),
+            Some(0xAB4_BB08)
         );
         // Other bytes (another build) read nothing.
         assert_eq!(at(PED_DENSITY, load([0x88, 0x83, 0x26, 0x03])), None);

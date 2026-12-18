@@ -115,6 +115,7 @@ GetResourceState
 GetScenarioPedDensityMultiplier
 GetSeatPedIsUsing
 GetSelectedPedWeapon
+GetTimecycleModifierStrength
 GetTrainSpeed
 GetVehicleBodyHealth
 GetVehicleCheatPowerIncrease

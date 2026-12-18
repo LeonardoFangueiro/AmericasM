@@ -3333,6 +3333,15 @@ pub const BUILTIN_API_DOCS: &[ApiDocEntry] = &[
         example: "print(GetAmbientVehicleRangeMultiplier())",
     },
     ApiDocEntry {
+        name: "GetTimecycleModifierStrength",
+        category: "Screen Effects",
+        side: "client",
+        summary: "The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).",
+        params: &[],
+        returns: "number",
+        example: "print(GetTimecycleModifierStrength())",
+    },
+    ApiDocEntry {
         name: "GetVehicleTypeRaw",
         category: "Vehicles",
         side: "client",

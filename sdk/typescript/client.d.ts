@@ -871,6 +871,11 @@ declare function GetParkedVehicleDensityMultiplier(this: void): number;
 declare function GetAmbientVehicleRangeMultiplier(this: void): number;
 
 /**
+ * The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+ */
+declare function GetTimecycleModifierStrength(this: void): number;
+
+/**
  * The game's own vehicle type number for a vehicle (0 when it cannot be read).
  * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
  */
