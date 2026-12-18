@@ -655,10 +655,20 @@ fn f03_controller_navigation_operates_inbox_without_mouse() {
 #[test]
 fn f03_overlay_renders_inbox_and_toasts_across_resolutions_with_hit_rects() {
     let hud = InWorldHudSnapshot::default();
-    for (w, h) in [(1280, 720), (1920, 1080), (3440, 1440), (3840, 2160), (5120, 1440)] {
+    for (w, h) in [
+        (1280, 720),
+        (1920, 1080),
+        (3440, 1440),
+        (3840, 2160),
+        (5120, 1440),
+    ] {
         let mut ui = still_ui();
         ui.enter_world();
-        let mut imp = req("americasm-admin", "Server Restart", "Maintenance in 10 minutes.");
+        let mut imp = req(
+            "americasm-admin",
+            "Server Restart",
+            "Maintenance in 10 minutes.",
+        );
         imp.category = NotificationCategory::Warning;
         imp.priority = NotificationPriority::Important;
         ui.push_notification_at(imp, TOAST_STAYS_UP_MS, 1_700_000_000);

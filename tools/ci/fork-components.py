@@ -38,9 +38,9 @@ SHARED = ["resources/", "docs/", "sdk/", "examples/", "templates/", "assets/", "
 # gen-api reads the engine tables: run it whenever these crates may change.
 GEN_API_FROM = ["scripting", "server", "tools", "core"]
 GLOBAL = ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo/", "clippy.toml", "rustfmt.toml",
-          ".github/workflows/ci-fork.yml", ".github/workflows/fork-component.yml", "tools/ci/fork-components.py"]
+          ".github/workflows/ci-fork.yml", ".github/workflows/fork-component.yml", "tools/ci/fork-components.py", "tools/ci/fmt-changed.py"]
 # Never affects a build or a test.
-IGNORED = [".github/workflows/repeat-test.yml", ".github/workflows/ci-fork-macos.yml", ".github/measure.env",
+IGNORED = [".github/workflows/repeat-test.yml", ".github/workflows/ci-fork-macos.yml", ".github/workflows/nightly-fork.yml", ".github/measure.env",
            "FORK.md", "LICENSE", ".gitignore"]
 LINT_PATHS = ["docs/", "sdk/", "dotnet/AmericasM.Runtime/API.g.cs", "tools/gen-api.sh", "tools/ci/", "resources/"]
 RESOURCES_PATHS = ["resources/"]

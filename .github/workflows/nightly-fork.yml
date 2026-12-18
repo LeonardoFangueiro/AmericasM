@@ -1,0 +1,78 @@
+name: Nightly (fork)
+
+# Fork-only (LeonardoFangueiro/AmericasM). Scheduled runs use the default branch, which in this
+# fork is fork-dev. The soak and load tests in release mode, where their real limits apply, as the
+# upstream nightly tier does. A red night is reported; it does not block merges.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-fork
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: Soak and load (${{ matrix.name }}, release)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86_64, os: ubuntu-latest }
+          - { name: Windows x86_64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-nightly-release
+      - name: Soak and load tests (release build, real limits)
+        run: >-
+          cargo test --locked --release --no-fail-fast -p americasm-server
+          --test v3_wan_soak_128 --test v3_wan_soak_256 --test soak_stability
+          -- --test-threads=1
+
+  soak-macos:
+    # Apart, so a missing macOS runner only affects this job.
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: Soak and load (macOS arm64, release)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-nightly-release-macos
+      - run: >-
+          cargo test --locked --release --no-fail-fast -p americasm-server
+          --test v3_wan_soak_128 --test v3_wan_soak_256 --test soak_stability
+          -- --test-threads=1
+
+  audit:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: dependency advisories (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - run: cargo install --locked cargo-audit
+      - run: cargo audit

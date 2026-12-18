@@ -185,13 +185,113 @@ jobs:
           cargo run --locked -p americasm-cli -- validate resources
           cargo run --locked -p americasm-cli -- conflicts resources
       - if: matrix.os == 'windows'
-        name: Idle performance budget gate (resources/ <= 0.02 ms)
-        run: cargo run --locked --release -p americasm-cli -- test resources --profile --budget-ms 0.02
+        name: Idle performance budget gate (resources/ <= 0.02 ms, best of two runs)
+        # The gate compares a 600-tick mean against 0.02 ms, a 12 ms total margin: one runner stall
+        # fails it (or trips the harness watchdog) with no code change. A real regression in idle
+        # cost fails both runs; a stall does not repeat in the same place.
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            if cargo run --locked --release -p americasm-cli -- test resources --profile --budget-ms 0.02; then exit 0; fi
+            echo "::warning::idle gate attempt $attempt failed"
+          done
+          exit 1
+
+  fmt:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: rustfmt on changed lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: rustfmt on the lines this change touches
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"
+          elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then base="$BEFORE"
+          else base="HEAD~1"; fi
+          python3 tools/ci/fmt-changed.py "$base" HEAD
+
+  msrv:
+    needs: plan
+    if: needs.plan.outputs.core == 'true' || needs.plan.outputs.server == 'true' || needs.plan.outputs.tools == 'true' || needs.plan.outputs.scripting == 'true' || needs.plan.outputs.client == 'true'
+    name: MSRV (rust-version from Cargo.toml)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the declared minimum Rust
+        id: v
+        shell: bash
+        run: |
+          v=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
+          [ -n "$v" ] || { echo "no rust-version in Cargo.toml"; exit 1; }
+          rustup toolchain install "$v" --profile minimal
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-msrv
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
+      - name: cargo check with the minimum Rust (every crate that builds on Linux)
+        shell: bash
+        run: |
+          list="$(for c in core scripting server tools client; do python3 tools/ci/fork-components.py crates $c linux test; done) -p americasm-script-node"
+          cargo +${{ steps.v.outputs.v }} check --locked --all-targets $list
+
+  audit:
+    if: github.repository == 'LeonardoFangueiro/AmericasM'
+    name: dependency advisories (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-audit
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
+      - run: cargo install --locked cargo-audit
+      - run: cargo audit
+
+  release-build:
+    # Release-only breakage (code under cfg(not(debug_assertions)), the release profile) shows up
+    # here. Pushes to fork-dev and manual runs only: too slow for every pull request.
+    if: github.repository == 'LeonardoFangueiro/AmericasM' && github.event_name != 'pull_request'
+    name: release build (Windows binaries)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: fork-release
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fork-dev' }}
+      - name: Build the Windows release binaries (client ASI, proxy, Setup, server, webpanel, cli, diag)
+        run: >-
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          -p americasm-client-asi -p americasm-proxy -p americasm-installer -p americasm-server
+          -p americasm-webpanel -p americasm-cli -p americasm-diag
 
   gate:
     # The one check to require on fork-dev: green only if the plan ran and nothing that ran failed.
     if: always() && github.repository == 'LeonardoFangueiro/AmericasM'
-    needs: [plan, commit-text, lint, core, scripting, server, tools, client, installer, node, resources]
+    needs: [plan, commit-text, fmt, lint, msrv, audit, core, scripting, server, tools, client, installer, node, resources, release-build]
     name: gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -205,6 +305,7 @@ jobs:
           needs = json.load(sys.stdin)
           bad = {k: v["result"] for k, v in needs.items() if v["result"] in ("failure", "cancelled")}
           if needs["plan"]["result"] != "success": bad["plan"] = needs["plan"]["result"]
-          if needs["commit-text"]["result"] != "success": bad["commit-text"] = needs["commit-text"]["result"]
+          for always in ("commit-text", "fmt", "audit"):
+              if needs[always]["result"] != "success": bad[always] = needs[always]["result"]
           print({k: v["result"] for k, v in needs.items()})
           sys.exit(f"not green: {bad}" if bad else 0)'
