@@ -3642,6 +3642,14 @@ impl AsiRuntime {
         self.resources
             .set_entity_handles(americasm_script_lua::EntityHandles::default());
         crate::voice_listen::clear();
+        set_script_server_endpoint("");
+        crate::overlay_input::set_script_chat_enabled(true);
+        crate::overlay_ui::reset_script_nametag_distance();
+        SCRIPT_VOICE_REQUEST.store(0, Ordering::Relaxed);
+        if SCRIPT_VOICE_OFF.swap(false, Ordering::Relaxed) && !USER_VOICE_OFF.load(Ordering::Relaxed)
+        {
+            apply_voice_enabled(self, true);
+        }
         self.negotiated_lmp3_caps = Lmp3Capabilities::NONE;
         self.lmp3_negotiated = false;
         crate::diag_log::set_active_protocol_version(americasm_proto::PROTOCOL_VERSION);
@@ -3713,6 +3721,7 @@ impl AsiRuntime {
         // profile. Resolving the host data directory probes the filesystem:
         // do it once here, never on a movement tick.
         self.last_connected_endpoint = normalize_server_endpoint(&self.config.server);
+        set_script_server_endpoint(&self.last_connected_endpoint);
         self.last_connected_server_name.clear();
         self.last_restart_notice_key = None;
         // Drop any cached priority token if switching to a different server endpoint.
@@ -3765,6 +3774,8 @@ impl AsiRuntime {
             .ok()
             .or_else(|| std::env::var("CTA_MP_VOICE").ok());
         let enable_voice = voice_enabled_from_env(voice_env.as_deref());
+        USER_VOICE_OFF.store(!enable_voice, Ordering::Relaxed);
+        VOICE_ON.store(enable_voice, Ordering::Relaxed);
         let mut transport = ClientTransport::new();
         transport.set_bag_notifications(false);
         transport.set_voice_reception(enable_voice);
@@ -5034,17 +5045,75 @@ fn finish_connect(
     }
 }
 
-/// Enables or disables 48 kHz Opus voice capture/playback in `AsiRuntime`.
+/// The server this client is connected to (`host:port`), for `GetCurrentServerEndpoint`.
+/// Scripts run under the runtime lock, so they read this copy.
+static SCRIPT_SERVER_ENDPOINT: Mutex<String> = Mutex::new(String::new());
+
+fn set_script_server_endpoint(endpoint: &str) {
+    let mut ep = SCRIPT_SERVER_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    ep.clear();
+    ep.push_str(endpoint);
+}
+
+/// `GetCurrentServerEndpoint()`: the server this client is connected to, or `None`.
+pub fn script_server_endpoint() -> Option<String> {
+    let ep = SCRIPT_SERVER_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    (!ep.is_empty()).then(|| ep.clone())
+}
+
+/// The player turned voice off (settings or launch switch); kept apart from scripts' wish.
+static USER_VOICE_OFF: AtomicBool = AtomicBool::new(false);
+/// A client script turned voice off with `MumbleSetActive(false)` (until it turns it back on
+/// or resources unload).
+static SCRIPT_VOICE_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Enables or disables 48 kHz Opus voice capture/playback in `AsiRuntime` (the player's
+/// choice). Voice stays off while a script holds it off.
 pub fn set_voice_enabled(enabled: bool) -> bool {
     let Ok(mut rt) = runtime_lock().lock() else {
         return false;
     };
-    apply_voice_enabled(&mut rt, enabled);
+    USER_VOICE_OFF.store(!enabled, Ordering::Relaxed);
+    let on = enabled && !SCRIPT_VOICE_OFF.load(Ordering::Relaxed);
+    apply_voice_enabled(&mut rt, on);
     true
+}
+
+/// A script's `MumbleSetActive` waiting for the next runtime tick: 0 none, 1 on, 2 off. Scripts
+/// run under the runtime lock, so they only leave the wish here.
+static SCRIPT_VOICE_REQUEST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Voice is on (mirror of `enable_voice` for scripts, which can't take the runtime lock).
+static VOICE_ON: AtomicBool = AtomicBool::new(false);
+
+/// `MumbleSetActive(active)` from a client script: `false` turns voice capture and playback
+/// off, `true` gives the player's own choice back (it never turns on voice the player turned
+/// off). Applied on the next runtime tick.
+pub fn request_script_voice_active(active: bool) {
+    SCRIPT_VOICE_REQUEST.store(if active { 1 } else { 2 }, Ordering::Relaxed);
+}
+
+/// Applies a waiting [`request_script_voice_active`].
+fn apply_script_voice_request(rt: &mut AsiRuntime) {
+    let req = SCRIPT_VOICE_REQUEST.swap(0, Ordering::Relaxed);
+    if req == 0 {
+        return;
+    }
+    let active = req == 1;
+    SCRIPT_VOICE_OFF.store(!active, Ordering::Relaxed);
+    let on = active && !USER_VOICE_OFF.load(Ordering::Relaxed);
+    if on != rt.enable_voice {
+        apply_voice_enabled(rt, on);
+    }
+}
+
+/// Whether voice is on, for `MumbleIsActive`.
+pub fn voice_active() -> bool {
+    VOICE_ON.load(Ordering::Relaxed)
 }
 
 fn apply_voice_enabled(rt: &mut AsiRuntime, enabled: bool) {
     rt.enable_voice = enabled;
+    VOICE_ON.store(enabled, Ordering::Relaxed);
     rt.transport.set_voice_reception(enabled);
     if !enabled {
         rt.active_speakers.clear();
@@ -12044,6 +12113,8 @@ fn run_script_tick_inner(paused: bool) {
             {
                 rt_ref.resources.ensure_screen_effects(addrs);
             }
+            crate::cfx_natives::set_game_base(title.base);
+            crate::cfx_vehicle::set_vehicle_access(title.base, title.combat_veh_sync);
             if let Some(addrs) =
                 crate::vehicle_gearbox::GearboxAddrs::new(title.base, &title.combat_veh_sync)
             {
@@ -12515,6 +12586,7 @@ fn run_script_tick_inner(paused: bool) {
                 }
             }
 
+            apply_script_voice_request(rt_ref);
             // 48 kHz Opus voice TX/RX proximity spatial pump (strictly MP-connected, lazy WASAPI).
             if rt_ref.enable_voice {
                 let local_id = rt_ref.transport.local_player_id();

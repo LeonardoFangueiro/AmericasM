@@ -100,12 +100,23 @@ lib = {}
 ---@field sendSystemMessage fun(target: integer, message: string): boolean Sends a sanitized system chat message to a player or -1 (broadcast).
 
 ---@class AmericasmExports_americasm_compat_fivem
+---@field CallCompat fun(name: string, ...: any): any Calls the client compat function `name` (for tests).
 ---@field CallStateGetter fun(name: string, ...: any): any Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name.
 ---@field ClientAppearanceAllowed fun(src: integer): boolean Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance).
 ---@field DoesPlayerExist fun(src: integer): boolean True while the player is connected.
 ---@field DrawMarker fun(markerType: integer, x: number, y: number, z: number, ...: any): nil FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn.
 ---@field DrawnMarkerCount fun(): integer Number of markers DrawMarker is currently showing for this resource.
+---@field EndFindObject fun(finder: integer): nil Closes an object walk.
+---@field EndFindPed fun(finder: integer): nil Closes a ped walk.
+---@field EndFindVehicle fun(finder: integer): nil Closes a vehicle walk.
 ---@field FindDataVehicle fun(model: string): table? The declared vehicle with this model name, or nil.
+---@field FindFirstObject fun(): integer, integer Starts a walk over known objects; none are known to client scripts yet, so (-1, 0).
+---@field FindFirstPed fun(): integer, integer Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none.
+---@field FindFirstVehicle fun(): integer, integer Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0).
+---@field FindNextPed fun(finder: integer): boolean, integer Next ped of the walk, or (false, 0) at the end.
+---@field FindNextVehicle fun(finder: integer): boolean, integer Next vehicle of the walk, or (false, 0) at the end.
+---@field FindWalk fun(kind: string): table Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests).
+---@field GetCurrentGameName fun(): string Always "gta5".
 ---@field GetDataVehicles fun(): table[] Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model.
 ---@field GetGamePool fun(name: string): integer[] FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.
 ---@field GetPlayerIdentifier fun(src: integer): string? Returns the verified Ed25519 cta:<hex> identity for a connected player.
@@ -119,6 +130,7 @@ lib = {}
 ---@field IsPedDeadOrDying fun(ped: integer, checkMelee?: boolean): boolean Returns true if the specified ped handle is dead or dying.
 ---@field IsPlayerDead fun(playerId?: integer): boolean Returns true if the specified player (-1 or omitted for local player) is dead.
 ---@field OnPlayerConnecting fun(handler: function): boolean Registers a playerConnecting handler with normalized deferrals (defer/update/done).
+---@field OpenFinderCount fun(): integer Number of entity walks still open (for tests).
 ---@field RegisterDataVehicles fun(resource: string, vehicles: table[]): integer Records the vehicles a converted resource's vehicles.meta declares (called by its generated americasm_data_files.lua).
 ---@field SafeExport fun(resourceName: string, exportName: string, ...: any): boolean, any Invokes another resource's export inside pcall and returns (ok, resultOrError).
 ---@field SelfTest fun(): table Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }.
@@ -763,6 +775,20 @@ function GetResourceMetadata(resource, key, index) end
 ---@return integer
 function GetNumResourceMetadata(resource, key) end
 
+--- [shared] Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+---@return table
+function GetRegisteredCommands() end
+
+--- [shared] The command names one resource registered with `RegisterCommand` (empty list when none).
+---@param resource string Resource name.
+---@return string[]
+function GetResourceCommands(resource) end
+
+--- [shared] The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+---@param bagName string State bag name.
+---@return string[]
+function GetStateBagKeys(bagName) end
+
 --- [shared] How many resources are loaded on this side, the calling resource included.
 ---@return integer
 function GetNumResources() end
@@ -1045,6 +1071,30 @@ function SetMapName(name) end
 ---@param key string KVP key (1..=128 bytes, no NUL).
 ---@return string|nil
 function GetResourceKvpString(key) end
+
+--- [shared] Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return string|nil
+function GetExternalKvpString(resource, key) end
+
+--- [shared] Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return integer
+function GetExternalKvpInt(resource, key) end
+
+--- [shared] Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return number
+function GetExternalKvpFloat(resource, key) end
+
+--- [shared] Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param prefix string? Only keys that start with this.
+---@return integer
+function StartFindExternalKvp(resource, prefix) end
 
 --- [shared] Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
 ---@param key string KVP key (1..=128 bytes, no NUL).
@@ -1425,6 +1475,49 @@ function SendLoadingScreenMessage(message) end
 --- [client] Lets a loading screen page with `loadscreen_manual_shutdown = true` close. It closes once the player is in the world; without this call it closes two minutes after that.
 function ShutdownLoadingScreenNui() end
 
+--- [client] Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+---@param manual boolean True to wait for ShutdownLoadingScreenNui.
+function SetManualShutdownLoadingScreenNui(manual) end
+
+--- [client] Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+---@return boolean
+function IsNuiFocusKeepingInput() end
+
+--- [client] Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+---@param zIndex integer Stacking order, 0..899.
+function SetNuiZindex(zIndex) end
+
+--- [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+---@return integer, integer
+function GetNuiCursorPosition() end
+
+--- [client] The server this client is connected to, as `host:port`, or nil when not connected.
+---@return string|nil
+function GetCurrentServerEndpoint() end
+
+--- [client] Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+---@param enabled boolean False to keep the chat closed.
+---@return boolean
+function SetTextChatEnabled(enabled) end
+
+--- [client] How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+---@param distance number Meters.
+function SetMpGamerTagsVisibleDistance(distance) end
+
+--- [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+---@param screenX number 0..1 from the left.
+---@param screenY number 0..1 from the top.
+---@return vector3, vector3
+function GetWorldCoordFromScreenCoord(screenX, screenY) end
+
+--- [client] Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+---@return boolean
+function MumbleIsActive() end
+
+--- [client] `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+---@param active boolean False to turn voice off.
+function MumbleSetActive(active) end
+
 --- [client] Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
 ---@param hasFocus boolean True to route keyboard input to NUI.
 ---@param hasCursor boolean True to display the cursor and route mouse clicks to NUI.
@@ -1582,6 +1675,110 @@ function GetVehicleGearRatio(vehicle, gear) end
 ---@param ratio number The new ratio.
 ---@return boolean
 function SetVehicleGearRatio(vehicle, gear, ratio) end
+
+--- [client] The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer?
+function GetVehicleNextGear(vehicle) end
+
+--- [client] The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number?
+function GetVehicleDashboardCurrentGear(vehicle) end
+
+--- [client] Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleCurrentGear(vehicle, gear) end
+
+--- [client] Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleNextGear(vehicle, gear) end
+
+--- [client] The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+---@return number
+function GetPedDensityMultiplier() end
+
+--- [client] The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+---@return number
+function GetScenarioPedDensityMultiplier() end
+
+--- [client] The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+---@return number
+function GetVehicleDensityMultiplier() end
+
+--- [client] The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetRandomVehicleDensityMultiplier() end
+
+--- [client] The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetParkedVehicleDensityMultiplier() end
+
+--- [client] How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+---@return number
+function GetAmbientVehicleRangeMultiplier() end
+
+--- [client] The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+---@return number
+function GetTimecycleModifierStrength() end
+
+--- [client] The game's own vehicle type number for a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleTypeRaw(vehicle) end
+
+--- [client] How many wheels the game gives a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleNumberOfWheels(vehicle) end
+
+--- [client] A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelHealth(vehicle, wheelIndex) end
+
+--- [client] A wheel's steering angle now, in radians (0 for wheels that do not steer).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelSteeringAngle(vehicle, wheelIndex) end
+
+--- [client] A tyre's radius in meters, as the game's wheel uses it.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelTireColliderSize(vehicle, wheelIndex) end
+
+--- [client] A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return integer
+function GetVehicleWheelFlags(vehicle, wheelIndex) end
+
+--- [client] Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleIndicatorLights(vehicle) end
+
+--- [client] The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleTopSpeedModifier(vehicle) end
+
+--- [client] The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleCheatPowerIncrease(vehicle) end
+
+--- [client] Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return boolean
+function IsVehicleAlarmSet(vehicle) end
 
 --- [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
 ---@param doorHash integer|string World door hash.
@@ -1811,6 +2008,51 @@ function IsDisabledControlJustPressed(group, control) end
 ---@param control integer Control index 0..360.
 ---@return boolean
 function IsDisabledControlJustReleased(group, control) end
+
+--- [client] Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyDown(vk) end
+
+--- [client] Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyUp(vk) end
+
+--- [client] Whether a keyboard key went down since the last script tick (once per press).
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyPressed(vk) end
+
+--- [client] Whether a keyboard key was let go since the last script tick.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyReleased(vk) end
+
+--- [client] Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyDown(vk) end
+
+--- [client] Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyUp(vk) end
+
+--- [client] Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyPressed(vk) end
+
+--- [client] Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyReleased(vk) end
+
+--- [client] Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function DisableRawKeyThisFrame(vk) end
 
 --- [client] Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.
 ---@param group integer Input group (ignored).

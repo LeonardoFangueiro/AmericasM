@@ -152,6 +152,9 @@ pub struct RpUiPolicyState {
     pub active_shop_zone: Option<(String, ShopKind)>,
 }
 
+/// Highest z-index `SetNuiZindex` gives a page: below the loading screen layer (900).
+pub const NUI_MAX_SCRIPT_Z_INDEX: u32 = 899;
+
 /// Metadata for a mounted resource NUI `<iframe>` inside `__host__.html`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MountedNuiFrame {
@@ -664,6 +667,30 @@ impl NuiManager {
             self.activate_frame(resource);
         }
         Ok(frame)
+    }
+
+    /// `SetNuiZindex`: moves `resource`'s page in the stacking order of resource pages (higher
+    /// is in front; capped below the loading screen's layer). The page is not reloaded.
+    /// Returns `false` for a resource without a page.
+    pub fn set_frame_z_index(&mut self, resource: &str, z_index: u32) -> bool {
+        let z = z_index.min(NUI_MAX_SCRIPT_Z_INDEX);
+        let Some(frame) = self.mounted_frames.get_mut(resource) else {
+            return false;
+        };
+        frame.z_index = z;
+        let frame = frame.clone();
+        if self.frame_rt.get(resource).is_some_and(|f| f.activated)
+            && let Some(bridge) = &self.bridge
+        {
+            // The shell updates the z-index of a page it already has in place.
+            bridge.send(NuiHostCmd::MountFrame {
+                resource: frame.resource.clone(),
+                url: frame_origin_url(&frame.url).unwrap_or_else(|_| frame.url.clone()),
+                layer: frame.layer,
+                z_index: z,
+            });
+        }
+        true
     }
 
     /// Creates `resource`'s iframe now (a lazy page on first use; eager pages are created by

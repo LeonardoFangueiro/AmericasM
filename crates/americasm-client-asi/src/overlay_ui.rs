@@ -119,6 +119,42 @@ pub const COL_STATUS_WARN: [u8; 4] = [0xE0, 0xA3, 0x26, 0xFF];
 pub const COL_DANGER: [u8; 4] = [0xD9, 0x44, 0x44, 0xFF];
 /// Maximum distance in meters at which overhead player nametags are rendered.
 pub const NAMETAG_MAX_DIST: f32 = 25.0;
+/// Farthest a script may set the nametag distance to (`SetMpGamerTagsVisibleDistance`).
+pub const NAMETAG_SCRIPT_MAX_DIST: f32 = 250.0;
+/// The nametag distance a client script set (`f32` bits; `u32::MAX` = [`NAMETAG_MAX_DIST`]).
+static SCRIPT_NAMETAG_DIST: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// `SetMpGamerTagsVisibleDistance(meters)`: how far overhead nametags show (0 to 250 m; a
+/// value that is not a number gives the default back).
+pub fn set_script_nametag_distance(meters: f32) {
+    SCRIPT_NAMETAG_DIST.store(
+        script_nametag_distance(meters).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The nametag distance a script's `meters` gives.
+fn script_nametag_distance(meters: f32) -> f32 {
+    if meters.is_finite() {
+        meters.clamp(0.0, NAMETAG_SCRIPT_MAX_DIST)
+    } else {
+        NAMETAG_MAX_DIST
+    }
+}
+
+/// Restores the default nametag distance (the session ended).
+pub fn reset_script_nametag_distance() {
+    SCRIPT_NAMETAG_DIST.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How far overhead nametags show now.
+pub fn nametag_distance() -> f32 {
+    match SCRIPT_NAMETAG_DIST.load(std::sync::atomic::Ordering::Relaxed) {
+        u32::MAX => NAMETAG_MAX_DIST,
+        bits => f32::from_bits(bits),
+    }
+}
 pub const COL_TEXT_PRIMARY: [u8; 4] = [0xF0, 0xF4, 0xF8, 0xFF];
 pub const COL_TEXT_CRISP: [u8; 4] = [0xFF, 0xFF, 0xFF, 0xFF];
 pub const COL_TEXT_SECONDARY: [u8; 4] = [0x9A, 0xB0, 0xC4, 0xFF];
@@ -5845,7 +5881,8 @@ impl StandaloneOverlayUi {
             self.chat_open = false;
             self.chat_layout.scroll = 0;
             self.chat_select_all = false;
-            if !msg.is_empty() {
+            // A script turned the chat off while it was open: nothing is sent.
+            if !msg.is_empty() && crate::overlay_input::script_chat_enabled() {
                 return Some(OverlayCommand::SendChat(msg));
             }
         }
@@ -9631,7 +9668,7 @@ fn world_text_is_visible_in_range(wt: &WorldTextRender, cam: &CameraProjectionSn
 
 fn nametag_is_visible_in_range(tag: &NametagRender, cam: &CameraProjectionSnapshot) -> bool {
     let dist = dist_3d(cam.cam_pos, tag.world_pos);
-    dist.is_finite() && dist <= NAMETAG_MAX_DIST
+    dist.is_finite() && dist <= nametag_distance()
 }
 
 // Geometry is part of the dirty key. Reprojecting it with the last painted camera
@@ -12334,6 +12371,14 @@ mod u08_overlay_invalidation_tests {
             col[0] += 2.0 * px / width * col[3];
         }
         cam
+    }
+
+    #[test]
+    fn script_nametag_distance_is_clamped() {
+        assert_eq!(script_nametag_distance(60.0), 60.0);
+        assert_eq!(script_nametag_distance(-5.0), 0.0);
+        assert_eq!(script_nametag_distance(1e9), NAMETAG_SCRIPT_MAX_DIST);
+        assert_eq!(script_nametag_distance(f32::NAN), NAMETAG_MAX_DIST);
     }
 
     #[test]

@@ -492,6 +492,20 @@ Gives the built text to a blip as its name on the map.
 EndTextCommandSetBlipName(blip)
 ```
 
+## Chat
+
+### `SetTextChatEnabled(enabled: boolean) -> boolean` (`client`)
+
+Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `enabled` | `boolean` | False to keep the chat closed. |
+
+```lua
+SetTextChatEnabled(false)
+```
+
 ## Combat
 
 ### `RevivePlayer(targetId: integer, health?: number) -> boolean` (`server`)
@@ -800,6 +814,114 @@ Same as `IsControlJustReleased`, also for disabled controls.
 
 ```lua
 if IsDisabledControlJustReleased(0, 44) then print('Q let go') end
+```
+
+### `IsRawKeyDown(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyDown(0x12) then print('Alt held') end
+```
+
+### `IsRawKeyUp(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyUp(0x10) then print('Shift not held') end
+```
+
+### `IsRawKeyPressed(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key went down since the last script tick (once per press).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyPressed(0x71) then print('F2') end
+```
+
+### `IsRawKeyReleased(vk: integer) -> boolean` (`client`)
+
+Whether a keyboard key was let go since the last script tick.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsRawKeyReleased(0x71) then print('F2 let go') end
+```
+
+### `IsDisabledRawKeyDown(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+DisableRawKeyThisFrame(0x47) if IsDisabledRawKeyDown(0x47) then print('G (hidden from others)') end
+```
+
+### `IsDisabledRawKeyUp(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyUp(0x47) then print('G not held') end
+```
+
+### `IsDisabledRawKeyPressed(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyPressed(0x47) then print('G') end
+```
+
+### `IsDisabledRawKeyReleased(vk: integer) -> boolean` (`client`)
+
+Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+if IsDisabledRawKeyReleased(0x47) then print('G let go') end
+```
+
+### `DisableRawKeyThisFrame(vk: integer) -> boolean` (`client`)
+
+Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vk` | `integer` | Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1). |
+
+```lua
+CreateThread(function() while true do DisableRawKeyThisFrame(0x47) Wait(0) end end)
 ```
 
 ### `GetControlNormal(group: integer, control: integer) -> number` (`client`)
@@ -1851,6 +1973,18 @@ Shows the text in the game's own hint box for about 3 seconds. Calling it again 
 ShowHelpText('[E] Open Downtown Clothing Boutique')
 ```
 
+### `SetMpGamerTagsVisibleDistance(distance: number) -> nil` (`client`)
+
+How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `distance` | `number` | Meters. |
+
+```lua
+SetMpGamerTagsVisibleDistance(50.0)
+```
+
 ## KVP
 
 ### `GetResourceKvpString(key: string) -> string|nil` (`shared`)
@@ -1863,6 +1997,58 @@ Reads a persistent string KVP value owned strictly by the calling resource, or n
 
 ```lua
 local theme = GetResourceKvpString('ui:theme')
+```
+
+### `GetExternalKvpString(resource: string, key: string) -> string|nil` (`shared`)
+
+Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local theme = GetExternalKvpString('other-res', 'ui:theme')
+```
+
+### `GetExternalKvpInt(resource: string, key: string) -> integer` (`shared`)
+
+Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local n = GetExternalKvpInt('other-res', 'score')
+```
+
+### `GetExternalKvpFloat(resource: string, key: string) -> number` (`shared`)
+
+Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `key` | `string` | KVP key (1..=128 bytes, no NUL). |
+
+```lua
+local r = GetExternalKvpFloat('other-res', 'ratio')
+```
+
+### `StartFindExternalKvp(resource: string, prefix: string?) -> integer` (`shared`)
+
+Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Name of the resource that owns the value. |
+| `prefix` | `string?` | Only keys that start with this. |
+
+```lua
+local h = StartFindExternalKvp('other-res', 'user:')
 ```
 
 ### `GetResourceKvpInt(key: string) -> integer` (`shared`)
@@ -2073,6 +2259,46 @@ Lets a loading screen page with `loadscreen_manual_shutdown = true` close. It cl
 AddEventHandler('cta:client:onPlayerSpawned', function() ShutdownLoadingScreenNui() end)
 ```
 
+### `SetManualShutdownLoadingScreenNui(manual: boolean) -> nil` (`client`)
+
+Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `manual` | `boolean` | True to wait for ShutdownLoadingScreenNui. |
+
+```lua
+SetManualShutdownLoadingScreenNui(true)
+```
+
+### `IsNuiFocusKeepingInput() -> boolean` (`client`)
+
+Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+
+```lua
+if IsNuiFocused() and not IsNuiFocusKeepingInput() then print('menu owns the input') end
+```
+
+### `SetNuiZindex(zIndex: integer) -> nil` (`client`)
+
+Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `zIndex` | `integer` | Stacking order, 0..899. |
+
+```lua
+SetNuiZindex(350)
+```
+
+### `GetNuiCursorPosition() -> integer, integer` (`client`)
+
+The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+
+```lua
+local x, y = GetNuiCursorPosition()
+```
+
 ### `SetNuiFocus(hasFocus: boolean, hasCursor: boolean) -> nil` (`client`)
 
 Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
@@ -2246,6 +2472,16 @@ How many game natives InvokeNative can call (0 until the table is built, a momen
 
 ```lua
 print(GetNativeCount())
+```
+
+## Network
+
+### `GetCurrentServerEndpoint() -> string|nil` (`client`)
+
+The server this client is connected to, as `host:port`, or nil when not connected.
+
+```lua
+print(GetCurrentServerEndpoint())
 ```
 
 ## Permissions
@@ -2597,6 +2833,56 @@ A ped's maximum stamina in the game's own units.
 local max = GetPedMaxStamina(PlayerPedId())
 ```
 
+## Population
+
+### `GetPedDensityMultiplier() -> number` (`client`)
+
+The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+
+```lua
+print(GetPedDensityMultiplier())
+```
+
+### `GetScenarioPedDensityMultiplier() -> number` (`client`)
+
+The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+
+```lua
+print(GetScenarioPedDensityMultiplier())
+```
+
+### `GetVehicleDensityMultiplier() -> number` (`client`)
+
+The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+
+```lua
+print(GetVehicleDensityMultiplier())
+```
+
+### `GetRandomVehicleDensityMultiplier() -> number` (`client`)
+
+The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetRandomVehicleDensityMultiplier())
+```
+
+### `GetParkedVehicleDensityMultiplier() -> number` (`client`)
+
+The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+
+```lua
+print(GetParkedVehicleDensityMultiplier())
+```
+
+### `GetAmbientVehicleRangeMultiplier() -> number` (`client`)
+
+How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+
+```lua
+print(GetAmbientVehicleRangeMultiplier())
+```
+
 ## RPC
 
 ### `RegisterServerCallback(name: string, handler: fun(source: integer, ...: any): any) -> boolean` (`server`)
@@ -2692,6 +2978,26 @@ How many values a resource's manifest has for a metadata key (0 when none).
 
 ```lua
 for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end
+```
+
+### `GetRegisteredCommands() -> table` (`shared`)
+
+Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+
+```lua
+for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end
+```
+
+### `GetResourceCommands(resource: string) -> string[]` (`shared`)
+
+The command names one resource registered with `RegisterCommand` (empty list when none).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name. |
+
+```lua
+print(table.concat(GetResourceCommands('my-res'), ', '))
 ```
 
 ### `GetNumResources() -> integer` (`shared`)
@@ -2821,6 +3127,21 @@ Schedules a one-shot callback to run after delayMs milliseconds inside a watchdo
 SetTimeout(2000, function() print('2s elapsed') end)
 ```
 
+## Screen
+
+### `GetWorldCoordFromScreenCoord(screenX: number, screenY: number) -> vector3, vector3` (`client`)
+
+The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `screenX` | `number` | 0..1 from the left. |
+| `screenY` | `number` | 0..1 from the top. |
+
+```lua
+local from, dir = GetWorldCoordFromScreenCoord(0.5, 0.5)
+```
+
 ## Screen Effects
 
 ### `GetScreenEffects() -> table[]?` (`client`)
@@ -2854,6 +3175,14 @@ Lets the game's own death look (the red low-health filter) play while the player
 
 ```lua
 SetGameDeathScreenEnabled(true)
+```
+
+### `GetTimecycleModifierStrength() -> number` (`client`)
+
+The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+
+```lua
+print(GetTimecycleModifierStrength())
 ```
 
 ## Settings
@@ -2955,6 +3284,18 @@ Makes a key of a player's State Bag private: replicated writes to it reach that 
 ```lua
 SetPlayerStatePrivate(source, 'job:salary')
 SetStateBag('player:' .. source, 'job:salary', 1200, true)
+```
+
+### `GetStateBagKeys(bagName: string) -> string[]` (`shared`)
+
+The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `bagName` | `string` | State bag name. |
+
+```lua
+for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end
 ```
 
 ### `AddStateBagChangeHandler(keyFilter: string?, bagFilter: string?, handler: fun(bagName: string, key: string, value: any, reserved: integer, replicated: boolean)) -> integer` (`shared`)
@@ -3134,6 +3475,202 @@ Sets a gear's ratio: finite, not 0, at most 100 either way, and with the sign th
 
 ```lua
 SetVehicleGearRatio(veh, 1, GetVehicleGearRatio(veh, 1) * 1.2)
+```
+
+### `GetVehicleNextGear(vehicle: integer|table) -> integer?` (`client`)
+
+The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local nextGear = GetVehicleNextGear(veh)
+```
+
+### `GetVehicleDashboardCurrentGear(vehicle: integer|table) -> number?` (`client`)
+
+The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+local shown = GetVehicleDashboardCurrentGear(veh)
+```
+
+### `SetVehicleCurrentGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleCurrentGear(veh, 2)
+```
+
+### `SetVehicleNextGear(vehicle: integer|table, gear: integer) -> boolean` (`client`)
+
+Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `gear` | `integer` | 0 is reverse, 1 the first forward gear. |
+
+```lua
+SetVehicleNextGear(veh, 3)
+```
+
+### `GetVehicleTypeRaw(vehicle: integer|table) -> integer` (`client`)
+
+The game's own vehicle type number for a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTypeRaw(veh))
+```
+
+### `GetVehicleNumberOfWheels(vehicle: integer|table) -> integer` (`client`)
+
+How many wheels the game gives a vehicle (0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+for i = 0, GetVehicleNumberOfWheels(veh) - 1 do print(GetVehicleWheelHealth(veh, i)) end
+```
+
+### `GetVehicleWheelHealth(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+if GetVehicleWheelHealth(veh, 0) < 1000.0 then print('front left is burst') end
+```
+
+### `GetVehicleWheelSteeringAngle(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A wheel's steering angle now, in radians (0 for wheels that do not steer).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(math.deg(GetVehicleWheelSteeringAngle(veh, 0)))
+```
+
+### `GetVehicleWheelTireColliderSize(vehicle: integer|table, wheelIndex: integer) -> number` (`client`)
+
+A tyre's radius in meters, as the game's wheel uses it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+print(GetVehicleWheelTireColliderSize(veh, 0))
+```
+
+### `GetVehicleWheelFlags(vehicle: integer|table, wheelIndex: integer) -> integer` (`client`)
+
+A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+| `wheelIndex` | `integer` | 0-based, in the game's wheel order. |
+
+```lua
+local steers = (GetVehicleWheelFlags(veh, 0) & 8) ~= 0
+```
+
+### `GetVehicleIndicatorLights(vehicle: integer|table) -> integer` (`client`)
+
+Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end
+```
+
+### `GetVehicleTopSpeedModifier(vehicle: integer|table) -> number` (`client`)
+
+The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleTopSpeedModifier(veh))
+```
+
+### `GetVehicleCheatPowerIncrease(vehicle: integer|table) -> number` (`client`)
+
+The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+print(GetVehicleCheatPowerIncrease(veh))
+```
+
+### `IsVehicleAlarmSet(vehicle: integer|table) -> boolean` (`client`)
+
+Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `vehicle` | `integer|table` | Network ID, or the handle from GetVehicleNativeHandle. |
+
+```lua
+if IsVehicleAlarmSet(veh) then print('armed') end
+```
+
+## Voice
+
+### `MumbleIsActive() -> boolean` (`client`)
+
+Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+
+```lua
+if not MumbleIsActive() then print('voice off') end
+```
+
+### `MumbleSetActive(active: boolean) -> nil` (`client`)
+
+`false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `active` | `boolean` | False to turn voice off. |
+
+```lua
+MumbleSetActive(false)
 ```
 
 ## Webhooks
@@ -3662,6 +4199,18 @@ Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citiz
 | `exports["americasm-compat-fivem"].DrawnMarkerCount` | `()` | `integer` | Number of markers DrawMarker is currently showing for this resource. |
 | `exports["americasm-compat-fivem"].SafeExport` | `(resourceName: string, exportName: string, ...: any)` | `boolean, any` | Invokes another resource's client export inside pcall and returns (ok, resultOrError). |
 | `exports["americasm-compat-fivem"].SelfTest` | `()` | `table` | Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }. |
+| `exports["americasm-compat-fivem"].FindFirstPed` | `()` | `integer, integer` | Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none. |
+| `exports["americasm-compat-fivem"].FindNextPed` | `(finder: integer)` | `boolean, integer` | Next ped of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindPed` | `(finder: integer)` | `nil` | Closes a ped walk. |
+| `exports["americasm-compat-fivem"].FindFirstVehicle` | `()` | `integer, integer` | Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0). |
+| `exports["americasm-compat-fivem"].FindNextVehicle` | `(finder: integer)` | `boolean, integer` | Next vehicle of the walk, or (false, 0) at the end. |
+| `exports["americasm-compat-fivem"].EndFindVehicle` | `(finder: integer)` | `nil` | Closes a vehicle walk. |
+| `exports["americasm-compat-fivem"].FindFirstObject` | `()` | `integer, integer` | Starts a walk over known objects; none are known to client scripts yet, so (-1, 0). |
+| `exports["americasm-compat-fivem"].EndFindObject` | `(finder: integer)` | `nil` | Closes an object walk. |
+| `exports["americasm-compat-fivem"].FindWalk` | `(kind: string)` | `table` | Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests). |
+| `exports["americasm-compat-fivem"].OpenFinderCount` | `()` | `integer` | Number of entity walks still open (for tests). |
+| `exports["americasm-compat-fivem"].GetCurrentGameName` | `()` | `string` | Always "gta5". |
+| `exports["americasm-compat-fivem"].CallCompat` | `(name: string, ...: any)` | `any` | Calls the client compat function `name` (for tests). |
 
 ### `americasm-compat-framework` (`v1.0.0`)
 
