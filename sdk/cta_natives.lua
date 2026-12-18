@@ -100,14 +100,29 @@ lib = {}
 ---@field sendSystemMessage fun(target: integer, message: string): boolean Sends a sanitized system chat message to a player or -1 (broadcast).
 
 ---@class AmericasmExports_americasm_compat_fivem
+---@field CallCompat fun(name: string, ...: any): any Calls the client compat function `name` (for tests).
+---@field CallStateGetter fun(name: string, ...: any): any Calls one of the FiveM state getters the compat layer adds (GetVehicleLightsState, GetHeliBodyHealth, ...); nil for an unknown name.
 ---@field ClientAppearanceAllowed fun(src: integer): boolean Returns true if the player may change their own look from client scripts (convar amcompat_client_appearance, ACE americasm.appearance).
+---@field DoesPlayerExist fun(src: integer): boolean True while the player is connected.
 ---@field DrawMarker fun(markerType: integer, x: number, y: number, z: number, ...: any): nil FiveM-style per-frame DrawMarker: shows a world marker while it keeps being drawn.
 ---@field DrawnMarkerCount fun(): integer Number of markers DrawMarker is currently showing for this resource.
+---@field EndFindObject fun(finder: integer): nil Closes an object walk.
+---@field EndFindPed fun(finder: integer): nil Closes a ped walk.
+---@field EndFindVehicle fun(finder: integer): nil Closes a vehicle walk.
 ---@field FindDataVehicle fun(model: string): table? The declared vehicle with this model name, or nil.
+---@field FindFirstObject fun(): integer, integer Starts a walk over known objects; none are known to client scripts yet, so (-1, 0).
+---@field FindFirstPed fun(): integer, integer Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none.
+---@field FindFirstVehicle fun(): integer, integer Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0).
+---@field FindNextPed fun(finder: integer): boolean, integer Next ped of the walk, or (false, 0) at the end.
+---@field FindNextVehicle fun(finder: integer): boolean, integer Next vehicle of the walk, or (false, 0) at the end.
+---@field FindWalk fun(kind: string): table Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests).
+---@field GetCurrentGameName fun(): string Always "gta5".
 ---@field GetDataVehicles fun(): table[] Vehicles converted resources declared in vehicles.meta: { model, name, make, type, class, resource }, sorted by model.
+---@field GetGamePool fun(name: string): integer[] FiveM GetGamePool: CVehicle, CPed or CObject entities the server knows; other pools are empty.
 ---@field GetPlayerIdentifier fun(src: integer): string? Returns the verified Ed25519 cta:<hex> identity for a connected player.
 ---@field GetPlayerIdentifiers fun(src: integer): string[] Returns a list containing the player's verified cta:<hex> identity (empty if offline).
 ---@field GetPlayerPed fun(playerId?: integer): integer Returns a clean-room ped handle for the local player (-1 or omitted) or specified player ID.
+---@field GetPlayerTimeOnline fun(src: integer): integer Seconds since the player joined (0 if this resource started after they joined).
 ---@field GetPlayers fun(): integer[] Returns an ordered list of currently connected player IDs tracked by the compat adapter.
 ---@field GetVehicleNumberPlateText fun(netId: integer): string Plate text in the vehicle's veh:plate state bag, or an empty string.
 ---@field IsAceAllowed fun(src: integer, object: string): boolean Evaluates native AmericasM ACE permission for a player ID and permission object.
@@ -115,6 +130,7 @@ lib = {}
 ---@field IsPedDeadOrDying fun(ped: integer, checkMelee?: boolean): boolean Returns true if the specified ped handle is dead or dying.
 ---@field IsPlayerDead fun(playerId?: integer): boolean Returns true if the specified player (-1 or omitted for local player) is dead.
 ---@field OnPlayerConnecting fun(handler: function): boolean Registers a playerConnecting handler with normalized deferrals (defer/update/done).
+---@field OpenFinderCount fun(): integer Number of entity walks still open (for tests).
 ---@field RegisterDataVehicles fun(resource: string, vehicles: table[]): integer Records the vehicles a converted resource's vehicles.meta declares (called by its generated americasm_data_files.lua).
 ---@field SafeExport fun(resourceName: string, exportName: string, ...: any): boolean, any Invokes another resource's export inside pcall and returns (ok, resultOrError).
 ---@field SelfTest fun(): table Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }.
@@ -123,6 +139,7 @@ lib = {}
 ---@field SetMapName fun(name: string): boolean Sets the server mapname ServerInfo ConVar.
 ---@field SetVehicleDirtLevel fun(netId: integer, level: number): boolean Sets a server vehicle's dirt (0.0-15.0, clamped) and syncs it to all clients, including late joiners.
 ---@field SetVehicleNumberPlateText fun(netId: integer, text: string): boolean Stores a cleaned plate (8 of A-Z, 0-9, space, '-') in the vehicle's replicated veh:plate state bag.
+---@field StateGetterKinds fun(): table Name -> real (answered from tracked state) or default (not tracked: logs once, answers FiveM's nothing-set value).
 
 ---@class AmericasmExports_americasm_compat_framework
 ---@field AddItem fun(src: integer, item: string, count?: integer): boolean Gives items (through americasm-inventory when it runs).
@@ -157,6 +174,14 @@ lib = {}
 ---@field SetEnabled fun(enabled: boolean): boolean Enables or disables the death/respawn add-on.
 ---@field SetRpDownedEnabled fun(enabled: boolean): boolean Toggles RP downed state vs instant hospital respawn.
 
+---@class AmericasmExports_americasm_devtools
+---@field Describe fun(value: any): string One line of text for a value: JSON for tables, quoted strings, tostring otherwise.
+---@field FormatCoords fun(x: number, y: number, z: number, heading?: number): table The pasteable forms of a position: { vector3, vector4, heading, json }.
+---@field IsAllowed fun(src: integer): boolean True when the player has the ACE devtools (or is the server console).
+---@field IsHudOn fun(): boolean True while /devhud is showing.
+---@field SetTime fun(src: integer, hour: integer, minute?: integer): boolean, string Sets the world clock if src has devtools; returns ok and a message.
+---@field SetWeather fun(src: integer, weather: string): boolean, string Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message.
+
 ---@class AmericasmExports_americasm_economy
 ---@field AddMoney fun(src: integer, account: string, amount: integer): table Credits a positive integer amount to a player's account.
 ---@field GetActivePlayerCount fun(): integer Returns count of tracked active economy players.
@@ -171,8 +196,11 @@ lib = {}
 ---@class AmericasmExports_americasm_emotes
 ---@field CloseWheel fun(): boolean Closes the emote wheel.
 ---@field GetEmotes fun(): table[] The emotes on the wheel: { id, label, dict, clip, flags }.
+---@field GetFavourites fun(): string[] The emote ids on the player's wheel, in order (saved on this PC).
 ---@field OpenWheel fun(): boolean Opens the emote wheel.
 ---@field PlayEmoteById fun(id: string): boolean Plays a wheel emote by id (synced to nearby players).
+---@field SearchEmote fun(query: string): string? The emote id a typed name means: id, label, or a unique start of either.
+---@field SetFavourite fun(id: string, on: boolean): boolean Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full).
 
 ---@class AmericasmExports_americasm_freeroam_template
 ---@field getWelcomeMessage fun(): string Returns the configured freeroam welcome message.
@@ -189,10 +217,14 @@ lib = {}
 ---@class AmericasmExports_americasm_inventory
 ---@field AddItem fun(src: integer, itemId: string, qty: integer): table Adds bounded stack/weight-checked items to a player's inventory.
 ---@field DropItem fun(src: integer, itemId: string, qty: integer): table Drops items from inventory and spawns a synced WorldProp pickup.
+---@field GetFreshness fun(src: integer): table Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade).
 ---@field GetInventory fun(src: integer): table? Returns player's inventory items, slot usage, and weight summary.
+---@field GetItemDefs fun(): table Every known item: label, weightGrams, stackable, maxStack, usable, description.
 ---@field GetLocalInventory fun(): table Returns locally mirrored inventory state.
 ---@field HasItem fun(src: integer, itemId: string, minQty?: integer): boolean Returns true if player holds at least minQty of an item.
+---@field OpenMenu fun(): nil Opens the inventory menu.
 ---@field PickupDrop fun(src: integer, dropId: integer): table Picks up a nearby synced WorldProp drop and deletes its prop entity.
+---@field RegisterItems fun(defs: table): table Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed.
 ---@field RemoveItem fun(src: integer, itemId: string, qty: integer): table Removes items from a player's inventory.
 ---@field TransferItem fun(fromSrc: integer, toSrc: integer, itemId: string, qty: integer): table Atomically transfers items between two players.
 
@@ -214,6 +246,7 @@ lib = {}
 ---@field HelpText fun(text: string): boolean Shows a client contextual help prompt.
 ---@field InvokeCallback fun(name: string, src: integer, args: any[]): table Invokes a registered V1 callback synchronously.
 ---@field Notify fun(target: integer, message: string): boolean Sends a client notification to target player or -1 (broadcast).
+---@field OxSelfTest fun(): table Runs the ox_lib-style helper checks (string, class, array, grid, cron, waitFor) and returns { ok, checks, failures }.
 ---@field RegisterCallback fun(name: string, handler: fun(source: integer, ...: any): any): boolean Legacy V1 callback registration (use lib.callback.register in V2).
 ---@field RegisterInteractZone fun(id: string, x: number, y: number, z: number, radius?: number, prompt?: string, eventName?: string): boolean Registers a legacy V1 [E] interact zone.
 ---@field RemoveInteractZone fun(id: string): boolean Removes a legacy V1 interact zone.
@@ -237,6 +270,44 @@ lib = {}
 ---@field SelfTest fun(): boolean Starts a round trip through a scratch table with every call shape; false while one is running. The console command mysqltest does the same.
 ---@field SelfTestResult fun(): table? Result of the last self-test: { ok, checks, failures }.
 
+---@class AmericasmExports_americasm_oxinventory
+---@field AddItem fun(inv: integer|string, item: string, count?: integer, metadata?: table, slot?: integer, cb?: function): boolean, any Adds items to a player (id) or stash (name).
+---@field CanCarryItem fun(inv: integer|string, item: string, count?: integer): boolean Whether the items fit (weight and slots).
+---@field CanCarryWeight fun(inv: integer|string, weight: integer): boolean Whether this much extra weight fits.
+---@field ClearInventory fun(inv: integer|string, keep?: string|string[]): nil Empties an inventory, keeping the named items.
+---@field GetCurrentWeapon fun(src: integer): nil Always nil: weapons are not inventory items here.
+---@field GetEmptySlot fun(inv: integer|string): integer? First free slot id.
+---@field GetInventory fun(inv: integer|string): table? Inventory summary: id, label, type, slots, weight, maxWeight, items.
+---@field GetInventoryItems fun(inv: integer|string): table? Slot list of the inventory.
+---@field GetItem fun(inv: integer|string, item: string, metadata?: any, returnsCount?: boolean): any Item definition with count, or the count alone.
+---@field GetItemCount fun(inv: integer|string, item: string): integer How many of an item the inventory holds.
+---@field GetPlayerItems fun(): table Slot list of the local player's items.
+---@field GetPlayerMaxWeight fun(): integer Weight limit in grams.
+---@field GetPlayerWeight fun(): integer Carried weight in grams.
+---@field GetSlot fun(inv: integer|string, slot: integer): table? One slot.
+---@field GetSlotIdWithItem fun(inv: integer|string, item: string): integer? First slot id holding an item.
+---@field GetSlotIdsWithItem fun(inv: integer|string, item: string): integer[] Slot ids holding an item.
+---@field GetSlotWithItem fun(inv: integer|string, item: string): table? First slot holding an item.
+---@field GetSlotsWithItem fun(inv: integer|string, item: string): table Slots holding an item.
+---@field Items fun(name?: string): table? All item definitions, or one item by name.
+---@field RegisterItems fun(items: table): table Adds ox-format item definitions at runtime.
+---@field RegisterStash fun(id: string, label: string, slots?: integer, maxWeight?: integer, owner?: boolean|string, groups?: table): nil Registers a stash; contents are kept in resource KVP.
+---@field RemoveItem fun(inv: integer|string, item: string, count?: integer): boolean, any Removes items from a player or stash.
+---@field Search fun(inv: integer|string, search: string, items: string|string[]): any 'count' or 'slots' search, like ox_inventory.
+---@field SelfTest fun(src: integer): table Checks the stand-in against a connected player; returns { ok, checks, failures }.
+---@field SetDurability fun(inv: integer|string, slot: integer, durability: number): nil Accepted and ignored.
+---@field SetMetadata fun(inv: integer|string, slot: integer, metadata: table): nil Accepted and ignored: item metadata is not stored.
+---@field closeInventory fun(): nil Closes the menu.
+---@field displayMetadata fun(key: any, label?: string): nil Accepted and ignored.
+---@field forceOpenInventory fun(src: integer, type: string, data: any): nil Opens the player's inventory or a stash on their screen.
+---@field getCurrentWeapon fun(): nil Always nil.
+---@field openInventory fun(type?: string, data?: any): nil Opens the player inventory or a stash menu.
+---@field registerHook fun(event: string, fn: function, options?: table): integer Hooks 'usingItem' (return false to cancel); other events are accepted and never fire.
+---@field removeHooks fun(id?: integer): nil Removes one hook or all of this caller's hooks.
+---@field setStashTarget fun(id?: string): nil Accepted and ignored.
+---@field useItem fun(data: table, cb?: function): nil Uses an item by name.
+---@field weaponWheel fun(state: boolean): nil Accepted and ignored.
+
 ---@class AmericasmExports_americasm_permissions
 ---@field AddPrincipal fun(src: integer, principal: string): boolean Adds an extra permission principal to a player.
 ---@field DenyPermission fun(principal: string, perm: string): boolean Explicitly denies an ACE permission for a principal (overrides allow).
@@ -246,6 +317,13 @@ lib = {}
 ---@field IsAllowed fun(src: integer, perm: string): boolean Evaluates whether player has an ACE permission via group hierarchy or native AceEngine.
 ---@field RemovePrincipal fun(src: integer, principal: string): boolean Removes an extra permission principal from a player.
 ---@field SetGroup fun(src: integer, groupName: string): boolean Assigns player to an RP permission group, syncing native ACE principals and SQLite.
+
+---@class AmericasmExports_americasm_playermenu
+---@field Act fun(src: integer, action: string, args?: table): table Runs a menu action for the player after its permission check: { ok, message, data }.
+---@field GetAllowed fun(src: integer): table The menu actions the player may use: { ["players.goto"] = true, ... }.
+
+---@class AmericasmExports_americasm_polyzone
+---@field SelfTest fun(): table Runs the zone math checks and returns { ok, checks, failures }.
 
 ---@class AmericasmExports_americasm_queue
 ---@field Dequeue fun(identifier: string): boolean Removes a player identifier from the priority queue.
@@ -279,6 +357,50 @@ lib = {}
 ---@field pickSpawnPoint fun(requestedId?: string): table Selects a requested or round-robin spawn point.
 ---@field requestRespawn fun(playerId: integer, requestedSpawnId?: string): table? Authoritatively respawns a player at the chosen spawn point.
 
+---@class AmericasmExports_americasm_target
+---@field AddBoxZone fun(name: string, center: vector3, length: number, width: number, zoneOptions: table, targetOptions: table): integer qb-target: a box zone (heading, minZ, maxZ in zoneOptions).
+---@field AddCircleZone fun(name: string, center: vector3, radius: number, zoneOptions: table, targetOptions: table): integer qb-target: a circle zone.
+---@field AddEntityZone fun(name: string, entity: integer, zoneOptions: table, targetOptions: table): nil qb-target: options on one entity.
+---@field AddGlobalObject fun(targetOptions: table): nil qb-target: options on every object.
+---@field AddGlobalPed fun(targetOptions: table): nil qb-target: options on every ped.
+---@field AddGlobalPlayer fun(targetOptions: table): nil qb-target: options on every other player.
+---@field AddGlobalVehicle fun(targetOptions: table): nil qb-target: options on every vehicle.
+---@field AddPolyZone fun(name: string, points: vector2[], zoneOptions: table, targetOptions: table): integer qb-target: a polygon zone (minZ, maxZ in zoneOptions).
+---@field AddTargetBone fun(bones: any, targetOptions: table): nil qb-target: vehicle bone options (here: on every vehicle).
+---@field AddTargetEntity fun(entities: any, targetOptions: table): nil qb-target: options on entities.
+---@field AddTargetModel fun(models: any, targetOptions: table): nil qb-target: options on models.
+---@field AllowTargeting fun(state: boolean): nil qb-target: turns targeting on (true) or off.
+---@field IsTargetActive fun(): boolean qb-target: true while the target menu is open.
+---@field RemoveGlobalObject fun(labels: any): nil qb-target: removes global object options.
+---@field RemoveGlobalPed fun(labels: any): nil qb-target: removes global ped options.
+---@field RemoveGlobalPlayer fun(labels: any): nil qb-target: removes global player options.
+---@field RemoveGlobalVehicle fun(labels: any): nil qb-target: removes global vehicle options.
+---@field RemoveTargetEntity fun(entities: any, labels?: any): nil qb-target: removes entity options.
+---@field RemoveTargetModel fun(models: any, labels?: any): nil qb-target: removes model options.
+---@field RemoveZone fun(name: string): boolean qb-target: removes a zone by name.
+---@field SelfTest fun(): table Runs the zone and option checks and returns { ok, checks, failures }.
+---@field addBoxZone fun(data: table): integer ox_target: a box zone { coords, size, rotation?, name?, options }.
+---@field addEntity fun(netIds: any, options: table): nil ox_target: options on networked entities by network id.
+---@field addGlobalObject fun(options: table): nil ox_target: options on every object.
+---@field addGlobalPed fun(options: table): nil ox_target: options on every non-player ped.
+---@field addGlobalPlayer fun(options: table): nil ox_target: options on every other player.
+---@field addGlobalVehicle fun(options: table): nil ox_target: options on every vehicle.
+---@field addLocalEntity fun(entities: any, options: table): nil ox_target: options on local entity handles.
+---@field addModel fun(models: any, options: table): nil ox_target: options on every entity of these models.
+---@field addPolyZone fun(data: table): integer ox_target: a polygon zone { points, thickness?, name?, options }.
+---@field addSphereZone fun(data: table): integer ox_target: a sphere zone { coords, radius, name?, options }.
+---@field disableTargeting fun(state: boolean): nil ox_target: turns targeting off (true) or on.
+---@field isActive fun(): boolean ox_target: true while the target menu is open.
+---@field removeEntity fun(netIds: any, optionNames?: any): nil ox_target: removes network entity options.
+---@field removeGlobalObject fun(optionNames: any): nil ox_target: removes global object options.
+---@field removeGlobalPed fun(optionNames: any): nil ox_target: removes global ped options.
+---@field removeGlobalPlayer fun(optionNames: any): nil ox_target: removes global player options.
+---@field removeGlobalVehicle fun(optionNames: any): nil ox_target: removes global vehicle options.
+---@field removeLocalEntity fun(entities: any, optionNames?: any): nil ox_target: removes local entity options (all, or by name).
+---@field removeModel fun(models: any, optionNames?: any): nil ox_target: removes model options.
+---@field removeZone fun(id: integer|string): boolean ox_target: removes a zone by id or name.
+---@field zoneExists fun(id: integer|string): boolean ox_target: true while the zone exists.
+
 ---@class AmericasmExports_americasm_tuning
 ---@field PlanTune fun(model: string, fitted: string, choices: table, previous?: string): table Validates choices and returns removals and additions for a packed hex item list.
 ---@field RegisterTuningPart fun(model: string, category: string, hash: string, label: string): boolean Registers a tested model-specific item using hexadecimal model and item hashes.
@@ -289,6 +411,8 @@ lib = {}
 ---@field getKnownVehicleCount fun(): integer Returns number of tracked vehicles known to the client.
 ---@field getPlayerVehicle fun(playerId: integer): table? Returns the player's currently spawned personal vehicle record.
 ---@field isVehicleLocked fun(netId: integer): boolean Returns true if the specified vehicle is currently locked.
+---@field listModels fun(): table The curated vehicle catalog: { model, label, class, seats } sorted by label.
+---@field spawnPlayerVehicle fun(playerId: integer, model: string): table Spawns the player's personal vehicle as /veh does: { ok, id, label } or { ok = false, error }.
 
 ---@class AmericasmExports_americasm_voice_ui
 ---@field AcceptCall fun(src: integer): table Answers the call ringing for src; both parties then hear each other at any distance.
@@ -457,6 +581,7 @@ lib = {}
 ---@field ["americasm-compat-fivem"] AmericasmExports_americasm_compat_fivem
 ---@field ["americasm-compat-framework"] AmericasmExports_americasm_compat_framework
 ---@field ["americasm-death-respawn"] AmericasmExports_americasm_death_respawn
+---@field ["americasm-devtools"] AmericasmExports_americasm_devtools
 ---@field ["americasm-economy"] AmericasmExports_americasm_economy
 ---@field ["americasm-emotes"] AmericasmExports_americasm_emotes
 ---@field ["americasm-freeroam-template"] AmericasmExports_americasm_freeroam_template
@@ -466,11 +591,15 @@ lib = {}
 ---@field ["americasm-lib"] AmericasmExports_americasm_lib
 ---@field ["americasm-map-markers"] AmericasmExports_americasm_map_markers
 ---@field ["americasm-mysql"] AmericasmExports_americasm_mysql
+---@field ["americasm-oxinventory"] AmericasmExports_americasm_oxinventory
 ---@field ["americasm-permissions"] AmericasmExports_americasm_permissions
+---@field ["americasm-playermenu"] AmericasmExports_americasm_playermenu
+---@field ["americasm-polyzone"] AmericasmExports_americasm_polyzone
 ---@field ["americasm-queue"] AmericasmExports_americasm_queue
 ---@field ["americasm-resmon"] AmericasmExports_americasm_resmon
 ---@field ["americasm-shops"] AmericasmExports_americasm_shops
 ---@field ["americasm-spawnmanager"] AmericasmExports_americasm_spawnmanager
+---@field ["americasm-target"] AmericasmExports_americasm_target
 ---@field ["americasm-tuning"] AmericasmExports_americasm_tuning
 ---@field ["americasm-vehicles"] AmericasmExports_americasm_vehicles
 ---@field ["americasm-voice-ui"] AmericasmExports_americasm_voice_ui
@@ -506,15 +635,17 @@ function RegisterNetEvent(eventName, handler) end
 ---@param windowMs integer Window length in milliseconds, 1 to 3600000 (one hour).
 function SetNetEventRateLimit(eventName, count, windowMs) end
 
---- [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+--- [shared] Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
 ---@param eventName string Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
 ---@param handler fun(...: any) Callback receiving event arguments.
 ---@overload fun(eventName: "onResourceStart", handler: fun(resourceName: string))
 ---@overload fun(eventName: "onResourceStop", handler: fun(resourceName: string))
 ---@overload fun(eventName: "onClientResourceStart", handler: fun(resourceName: string))
+---@overload fun(eventName: "americasm:playerReady", handler: fun(x: number, y: number, z: number, heading: number))
 ---@overload fun(eventName: "onClientResourceStop", handler: fun(resourceName: string))
 ---@overload fun(eventName: "playerConnecting", handler: fun(name: string, setKickReason: fun(reason: string), deferrals: table))
 ---@overload fun(eventName: "playerJoining", handler: fun(source: integer, name: string))
+---@overload fun(eventName: "americasm:playerReady", handler: fun(source: integer))
 ---@overload fun(eventName: "playerDropped", handler: fun(source: integer, reason: string))
 ---@overload fun(eventName: "onNetEventRateLimited", handler: fun(player: integer, eventName: string))
 ---@overload fun(eventName: "playerDied", handler: fun(victimId: integer, killerId: integer, weaponHash: integer, x: number, y: number, z: number))
@@ -545,13 +676,13 @@ function TriggerEvent(eventName, ...) end
 
 --- [client] Sends a bounded reliable NetEvent from the client to the server.
 ---@param eventName string Server event identifier.
----@param ... any Bounded serializable arguments (<= 64 KiB).
+---@param ... any Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in paced pieces (about 10 KiB a second) and need a 4.0 server.
 function TriggerServerEvent(eventName, ...) end
 
 --- [server] Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).
 ---@param eventName string Client event identifier.
 ---@param target integer Target PlayerId (> 0) or -1 to broadcast to all connected clients.
----@param ... any Bounded serializable arguments (<= 64 KiB).
+---@param ... any Serializable arguments (<= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).
 function TriggerClientEvent(eventName, target, ...) end
 
 --- [shared] Registers a chat or console command with an optional restricted admin flag.
@@ -585,6 +716,26 @@ function SetStateBag(bagName, key, value, replicated) end
 ---@param key string State Bag key name (1 to 128 bytes).
 ---@param isPrivate boolean? Defaults to true; false sends the key to every client again.
 function SetPlayerStatePrivate(playerId, key, isPrivate) end
+
+--- [server] Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.
+---@param playerId integer The player's server id.
+---@param held boolean true holds the player, false lets them go.
+function SetPlayerSpawnHold(playerId, held) end
+
+--- [server] Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.
+---@param playerId integer The player's server id.
+---@param invincible boolean true for no damage.
+function SetPlayerInvincible(playerId, invincible) end
+
+--- [shared] Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+---@param playerId integer? The player's server id (client: defaults to the local player).
+---@return boolean
+function IsPlayerSpawnHeld(playerId) end
+
+--- [shared] Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+---@param playerId integer? The player's server id (client: defaults to the local player).
+---@return boolean
+function IsPlayerInvincible(playerId) end
 
 --- [shared] Returns the number of currently connected players in the session.
 ---@return integer
@@ -626,6 +777,48 @@ function SetGameDeathScreenEnabled(enabled) end
 ---@param resourceName string Resource folder name.
 ---@return string
 function GetResourceState(resourceName) end
+
+--- [shared] Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+---@param path string Path inside the resource, such as "modules/utils.lua".
+---@param resource string? Must be this resource's name when given.
+---@return any
+function LoadResourceModule(path, resource) end
+
+--- [shared] Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+---@param resource string Resource name (a name another resource provides works too).
+---@param key string Metadata key, such as "version".
+---@param index integer? Which value, from 0, for keys with several values (dependency). Default 0.
+---@return string?
+function GetResourceMetadata(resource, key, index) end
+
+--- [shared] How many values a resource's manifest has for a metadata key (0 when none).
+---@param resource string Resource name.
+---@param key string Metadata key, such as "dependency".
+---@return integer
+function GetNumResourceMetadata(resource, key) end
+
+--- [shared] Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+---@return table
+function GetRegisteredCommands() end
+
+--- [shared] The command names one resource registered with `RegisterCommand` (empty list when none).
+---@param resource string Resource name.
+---@return string[]
+function GetResourceCommands(resource) end
+
+--- [shared] The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+---@param bagName string State bag name.
+---@return string[]
+function GetStateBagKeys(bagName) end
+
+--- [shared] How many resources are loaded on this side, the calling resource included.
+---@return integer
+function GetNumResources() end
+
+--- [shared] The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+---@param index integer Position from 0 to `GetNumResources() - 1`.
+---@return string|nil
+function GetResourceByFindIndex(index) end
 
 --- [server] Returns one identifier of a connected player, or nil. Without `index` it is the verified persistent Ed25519 `cta:<hex>` identity; with it, entry `index` (from 0) of `GetPlayerIdentifiers`.
 ---@param playerId integer Connected player ID (`1..=65535`); a numeric string is accepted.
@@ -900,6 +1093,30 @@ function SetMapName(name) end
 ---@param key string KVP key (1..=128 bytes, no NUL).
 ---@return string|nil
 function GetResourceKvpString(key) end
+
+--- [shared] Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return string|nil
+function GetExternalKvpString(resource, key) end
+
+--- [shared] Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return integer
+function GetExternalKvpInt(resource, key) end
+
+--- [shared] Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param key string KVP key (1..=128 bytes, no NUL).
+---@return number
+function GetExternalKvpFloat(resource, key) end
+
+--- [shared] Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+---@param resource string Name of the resource that owns the value.
+---@param prefix string? Only keys that start with this.
+---@return integer
+function StartFindExternalKvp(resource, prefix) end
 
 --- [shared] Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
 ---@param key string KVP key (1..=128 bytes, no NUL).
@@ -1280,6 +1497,49 @@ function SendLoadingScreenMessage(message) end
 --- [client] Lets a loading screen page with `loadscreen_manual_shutdown = true` close. It closes once the player is in the world; without this call it closes two minutes after that.
 function ShutdownLoadingScreenNui() end
 
+--- [client] Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+---@param manual boolean True to wait for ShutdownLoadingScreenNui.
+function SetManualShutdownLoadingScreenNui(manual) end
+
+--- [client] Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+---@return boolean
+function IsNuiFocusKeepingInput() end
+
+--- [client] Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+---@param zIndex integer Stacking order, 0..899.
+function SetNuiZindex(zIndex) end
+
+--- [client] The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+---@return integer, integer
+function GetNuiCursorPosition() end
+
+--- [client] The server this client is connected to, as `host:port`, or nil when not connected.
+---@return string|nil
+function GetCurrentServerEndpoint() end
+
+--- [client] Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+---@param enabled boolean False to keep the chat closed.
+---@return boolean
+function SetTextChatEnabled(enabled) end
+
+--- [client] How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+---@param distance number Meters.
+function SetMpGamerTagsVisibleDistance(distance) end
+
+--- [client] The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+---@param screenX number 0..1 from the left.
+---@param screenY number 0..1 from the top.
+---@return vector3, vector3
+function GetWorldCoordFromScreenCoord(screenX, screenY) end
+
+--- [client] Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+---@return boolean
+function MumbleIsActive() end
+
+--- [client] `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+---@param active boolean False to turn voice off.
+function MumbleSetActive(active) end
+
 --- [client] Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
 ---@param hasFocus boolean True to route keyboard input to NUI.
 ---@param hasCursor boolean True to display the cursor and route mouse clicks to NUI.
@@ -1437,6 +1697,110 @@ function GetVehicleGearRatio(vehicle, gear) end
 ---@param ratio number The new ratio.
 ---@return boolean
 function SetVehicleGearRatio(vehicle, gear, ratio) end
+
+--- [client] The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer?
+function GetVehicleNextGear(vehicle) end
+
+--- [client] The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number?
+function GetVehicleDashboardCurrentGear(vehicle) end
+
+--- [client] Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleCurrentGear(vehicle, gear) end
+
+--- [client] Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param gear integer 0 is reverse, 1 the first forward gear.
+---@return boolean
+function SetVehicleNextGear(vehicle, gear) end
+
+--- [client] The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+---@return number
+function GetPedDensityMultiplier() end
+
+--- [client] The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+---@return number
+function GetScenarioPedDensityMultiplier() end
+
+--- [client] The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+---@return number
+function GetVehicleDensityMultiplier() end
+
+--- [client] The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetRandomVehicleDensityMultiplier() end
+
+--- [client] The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+---@return number
+function GetParkedVehicleDensityMultiplier() end
+
+--- [client] How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+---@return number
+function GetAmbientVehicleRangeMultiplier() end
+
+--- [client] The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+---@return number
+function GetTimecycleModifierStrength() end
+
+--- [client] The game's own vehicle type number for a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleTypeRaw(vehicle) end
+
+--- [client] How many wheels the game gives a vehicle (0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleNumberOfWheels(vehicle) end
+
+--- [client] A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelHealth(vehicle, wheelIndex) end
+
+--- [client] A wheel's steering angle now, in radians (0 for wheels that do not steer).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelSteeringAngle(vehicle, wheelIndex) end
+
+--- [client] A tyre's radius in meters, as the game's wheel uses it.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return number
+function GetVehicleWheelTireColliderSize(vehicle, wheelIndex) end
+
+--- [client] A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@param wheelIndex integer 0-based, in the game's wheel order.
+---@return integer
+function GetVehicleWheelFlags(vehicle, wheelIndex) end
+
+--- [client] Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return integer
+function GetVehicleIndicatorLights(vehicle) end
+
+--- [client] The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleTopSpeedModifier(vehicle) end
+
+--- [client] The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return number
+function GetVehicleCheatPowerIncrease(vehicle) end
+
+--- [client] Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+---@param vehicle integer|table Network ID, or the handle from GetVehicleNativeHandle.
+---@return boolean
+function IsVehicleAlarmSet(vehicle) end
 
 --- [server] Sets a world door's authoritative lock state and open ratio (0..=1) and broadcasts it to all clients.
 ---@param doorHash integer|string World door hash.
@@ -1667,6 +2031,51 @@ function IsDisabledControlJustPressed(group, control) end
 ---@return boolean
 function IsDisabledControlJustReleased(group, control) end
 
+--- [client] Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyDown(vk) end
+
+--- [client] Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyUp(vk) end
+
+--- [client] Whether a keyboard key went down since the last script tick (once per press).
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyPressed(vk) end
+
+--- [client] Whether a keyboard key was let go since the last script tick.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsRawKeyReleased(vk) end
+
+--- [client] Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyDown(vk) end
+
+--- [client] Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyUp(vk) end
+
+--- [client] Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyPressed(vk) end
+
+--- [client] Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function IsDisabledRawKeyReleased(vk) end
+
+--- [client] Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+---@param vk integer Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+---@return boolean
+function DisableRawKeyThisFrame(vk) end
+
 --- [client] Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.
 ---@param group integer Input group (ignored).
 ---@param control integer Control index 0..360.
@@ -1705,7 +2114,18 @@ function IsUsingKeyboard(padIndex) end
 ---@return boolean
 function IsInputDisabled(padIndex) end
 
---- [client] Seconds between the last two script ticks (scripts run at 20 Hz, so about 0.05): scale per-iteration movement by it.
+--- [shared] Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+---@param name string What the span measures, shown in the saved trace.
+function ProfilerEnterScope(name) end
+
+--- [shared] Ends the span the last ProfilerEnterScope started.
+function ProfilerExitScope() end
+
+--- [shared] True while `profiler record` runs, so a script can add detail only then.
+---@return boolean
+function ProfilerIsRecording() end
+
+--- [client] Seconds between the last two script ticks (client scripts run every frame, so about 0.016 at 60 fps): scale per-iteration movement by it.
 ---@return number
 function GetFrameTime() end
 
@@ -2047,9 +2467,11 @@ function GetNativeCount() end
 ---| "onResourceStart" # [shared] A resource started (this one included).
 ---| "onResourceStop" # [shared] A resource is stopping. Clean up here.
 ---| "onClientResourceStart" # [client] A resource started on this client.
+---| "americasm:playerReady" # [client] The local player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection.
 ---| "onClientResourceStop" # [client] A resource stopped on this client.
 ---| "playerConnecting" # [server] A player is connecting. Use deferrals (defer, update, done) to hold or refuse them; `source` is their id. Cancellable.
 ---| "playerJoining" # [server] A player has fully joined.
+---| "americasm:playerReady" # [server] The player is in the world, on the server's spawn, as their saved character with no swap left. Once per connection; release a SetPlayerSpawnHold here.
 ---| "playerDropped" # [server] A player left or was kicked.
 ---| "onNetEventRateLimited" # [server] A player went over a SetNetEventRateLimit limit; the extra events were dropped. Raised at most once per window (and once a second) for each player and event.
 ---| "playerDied" # [server] The server confirmed a player death.

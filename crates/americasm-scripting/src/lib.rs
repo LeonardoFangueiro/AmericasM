@@ -15,6 +15,7 @@ pub mod db;
 pub mod docs;
 pub mod draw;
 pub mod error_hint;
+pub mod event_fragments;
 pub mod host;
 pub mod instance_world_api;
 pub mod kvp;
@@ -25,6 +26,7 @@ pub mod ownership;
 pub mod persistent_scheduler;
 pub mod player_blocks_api;
 pub mod presentation_api;
+pub mod profiler;
 pub mod settings_tabs;
 pub mod shot_events;
 pub mod ts_types;
@@ -1382,6 +1384,12 @@ pub trait ScriptHostApi: Send + Sync {
         _resource: &str,
         _keep_input: bool,
     ) -> Result<(), ScriptError> {
+        Ok(())
+    }
+
+    /// `SetNuiZindex(z)`: the stacking order of `resource`'s page among the resource pages
+    /// (gated by `ResourceCapability::Nui`).
+    fn set_nui_zindex(&self, _resource: &str, _z_index: u32) -> Result<(), ScriptError> {
         Ok(())
     }
 

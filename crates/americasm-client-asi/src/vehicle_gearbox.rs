@@ -243,6 +243,7 @@ impl americasm_script_lua::VehicleGearboxHost for GameGearbox {
             with_gearbox(self.0, vehicle, |_, gb| {
                 Some(americasm_script_lua::GearboxState {
                     gear: gb.gear,
+                    next_gear: gb.next_gear,
                     high_gear: gb.high_gear,
                     ratios: gb.ratios.clone(),
                 })
@@ -258,6 +259,26 @@ impl americasm_script_lua::VehicleGearboxHost for GameGearbox {
                     && write_u32(at + GB_GEAR, gear)
                     && write_u32(at + GB_NEXT_GEAR, gear))
                 .then_some(())
+            })
+        }
+        .is_some()
+    }
+
+    fn set_current_gear(&self, vehicle: [u64; 2], gear: u32) -> bool {
+        // SAFETY: called by the VM on the main script tick thread.
+        unsafe {
+            with_gearbox(self.0, vehicle, |at, gb| {
+                (gear_allowed(gb, gear) && write_u32(at + GB_GEAR, gear)).then_some(())
+            })
+        }
+        .is_some()
+    }
+
+    fn set_next_gear(&self, vehicle: [u64; 2], gear: u32) -> bool {
+        // SAFETY: called by the VM on the main script tick thread.
+        unsafe {
+            with_gearbox(self.0, vehicle, |at, gb| {
+                (gear_allowed(gb, gear) && write_u32(at + GB_NEXT_GEAR, gear)).then_some(())
             })
         }
         .is_some()

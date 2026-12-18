@@ -2739,7 +2739,7 @@ GlobalState.client_gated = (
 }
 
 #[test]
-fn exports_rejects_lua_function_explicitly_and_enforces_recursion_depth() {
+fn exports_carry_functions_reject_coroutines_and_enforce_recursion_depth() {
     let (dir_a, bundle_a) = make_resource(
         "v2_exp_a",
         "exp-a",
@@ -2755,10 +2755,11 @@ end)
         "v2_exp_b",
         "exp-b",
         r#"
-local ok_fn, err_fn = pcall(function()
-    exports["exp-a"]:Accept(function() return 1 end)
+-- Functions cross resources as references (FiveM behaviour) and come back callable.
+local ok_fn, back = pcall(function()
+    return exports["exp-a"]:Accept(function() return 1 end)
 end)
-GlobalState.fn_rejected = (not ok_fn) and (string.find(tostring(err_fn), "cannot pass Lua function", 1, true) ~= nil)
+GlobalState.fn_rejected = ok_fn and type(back) == "function" and back() == 1
 
 local ok_thr, err_thr = pcall(function()
     local co = coroutine.create(function() end)
@@ -5023,6 +5024,56 @@ fn watchdog_meters_every_thread_after_coroutines_are_created() {
 }
 
 #[test]
+fn lua_external_kvp_reads_only_from_resources_that_opted_in() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    let src = r#"
+SetResourceKvp("k", "v")
+SetResourceKvpInt("n", 7)
+SetResourceKvpFloat("f", 1.5)
+"#;
+    let (d_open, mut open_b) = make_resource("xkvp_open", "kvp-open", src);
+    open_b.manifest.capabilities.kvp_shared = true;
+    let (d_priv, priv_b) = make_resource("xkvp_priv", "kvp-priv", src);
+    let (d_r, reader) = make_resource(
+        "xkvp_reader",
+        "kvp-reader",
+        r#"
+GlobalState.x_open = GetExternalKvpString("kvp-open", "k")
+GlobalState.x_open_int = GetExternalKvpInt("kvp-open", "n")
+GlobalState.x_open_float = GetExternalKvpFloat("kvp-open", "f")
+GlobalState.x_priv_nil = (GetExternalKvpString("kvp-priv", "k") == nil)
+GlobalState.x_priv_int = GetExternalKvpInt("kvp-priv", "n")
+local h = StartFindExternalKvp("kvp-open", "")
+local keys = {}
+while true do local k = FindKvp(h); if k == nil then break end; keys[#keys + 1] = k end
+EndFindKvp(h)
+GlobalState.x_open_keys = #keys
+local hp = StartFindExternalKvp("kvp-priv", "")
+GlobalState.x_priv_keys = (FindKvp(hp) == nil)
+EndFindKvp(hp)
+SetResourceKvp("mine", "1")
+GlobalState.x_still_isolated = (GetResourceKvpString("k") == nil)
+"#,
+    );
+    rt.load_resource(&open_b, &host).unwrap();
+    rt.load_resource(&priv_b, &host).unwrap();
+    rt.load_resource(&reader, &host).unwrap();
+    let g = |k: &str| host.get_state_bag(BagTarget::Global, k);
+    assert_eq!(g("x_open"), Some(BagValue::Str("v".to_owned())));
+    assert_eq!(g("x_open_int"), Some(BagValue::Int(7)));
+    assert_eq!(g("x_open_float"), Some(BagValue::Float(1.5)));
+    assert_eq!(g("x_priv_nil"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_priv_int"), Some(BagValue::Int(0)));
+    assert_eq!(g("x_open_keys"), Some(BagValue::Int(3)));
+    assert_eq!(g("x_priv_keys"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_still_isolated"), Some(BagValue::Bool(true)));
+    for d in [d_open, d_priv, d_r] {
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
 fn lua_v3_kvp_isolation_find_handle_cap_and_server_info_convar() {
     let host = InMemoryHostApi::new();
     let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
@@ -6484,6 +6535,59 @@ print("hashes ok")
         host.drain_logs(),
         vec![("hash-literals".to_owned(), "hashes ok".to_owned())]
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cfxlua_syntax_runs_on_both_sides_and_keeps_error_lines() {
+    for side in [ScriptSide::Server, ScriptSide::Client] {
+        let (dir, bundle) = make_resource(
+            "lua_cfx_syntax",
+            "cfx-syntax",
+            r#"
+local t = { n = 1, inner = { v = 2 } } /* a C comment */
+t.n += 4
+local missing = nil
+assert(missing?.a?.b == nil, "safe navigation on nil")
+assert(t?.inner?.v == 2, "safe navigation on a table")
+local n, inner in t
+assert(n == 5 and inner.v == 2, "in unpacking")
+local set = { .a, .b }
+assert(set.a and set.b, "set constructor")
+print("cfx ok")
+"#,
+        );
+        let bundle = if side == ScriptSide::Client {
+            let toml = fs::read_to_string(dir.join("resource.toml")).unwrap();
+            fs::write(
+                dir.join("resource.toml"),
+                toml.replace("server = [", "client = ["),
+            )
+            .unwrap();
+            ResourceBundle::load_from_dir(&dir).unwrap()
+        } else {
+            bundle
+        };
+        let host = InMemoryHostApi::new();
+        let mut rt = LuaScriptRuntime::new(side, roomy_config());
+        rt.load_resource(&bundle, &host)
+            .expect("a script with CfxLua syntax loads");
+        assert_eq!(
+            host.drain_logs(),
+            vec![("cfx-syntax".to_owned(), "cfx ok".to_owned())]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    let (dir, bundle) = make_resource(
+        "lua_cfx_syntax_err",
+        "cfx-syntax-err",
+        "local x = 1\nx += 1\nlocal t = {}\n\nerror('boom on five')\n",
+    );
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    let err = rt.load_resource(&bundle, &host).unwrap_err().to_string();
+    assert!(err.contains(":5:"), "the error keeps its line number: {err}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -8366,12 +8470,21 @@ fn client_gearbox_functions_take_net_ids_and_handles_and_check_values() {
         fn read(&self, v: [u64; 2]) -> Option<GearboxState> {
             (v == CAR).then(|| GearboxState {
                 gear: 2,
+                next_gear: 3,
                 high_gear: 5,
                 ratios: vec![-3.5, 3.3, 2.1, 1.4, 1.0, 0.8],
             })
         }
         fn set_gear(&self, v: [u64; 2], gear: u32) -> bool {
             self.0.lock().unwrap().push(format!("gear {gear}"));
+            v == CAR
+        }
+        fn set_current_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("current {gear}"));
+            v == CAR
+        }
+        fn set_next_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("next {gear}"));
             v == CAR
         }
         fn set_high_gear(&self, v: [u64; 2], gear: u32) -> bool {
@@ -8412,6 +8525,9 @@ exports("probe", function()
         negative = SetVehicleGear(88, -1), setHigh = SetVehicleHighGear(h, 4),
         setRatio = SetVehicleGearRatio(88, 1, 4), zero = SetVehicleGearRatio(88, 1, 0),
         huge = SetVehicleGearRatio(88, 1, 1000), other = SetVehicleGear(99, 1),
+        nextGear = GetVehicleNextGear(88), dash = GetVehicleDashboardCurrentGear(h),
+        setCurrent = SetVehicleCurrentGear(88, 4), setNext = SetVehicleNextGear(h, 5),
+        nextFraction = SetVehicleNextGear(88, 0.5), noNext = GetVehicleNextGear(99) == nil,
     }
 end)
 "#,
@@ -8446,9 +8562,11 @@ end)
     assert!(flag("setGear") && flag("setHigh") && flag("setRatio"));
     assert!(!flag("fraction") && !flag("negative") && !flag("zero") && !flag("huge"));
     assert!(!flag("other"), "a car the client does not know");
+    assert_eq!((num("nextGear"), num("dash")), (3.0, 2.0));
+    assert!(flag("setCurrent") && flag("setNext") && !flag("nextFraction") && flag("noNext"));
     assert_eq!(
         *fake.0.lock().unwrap(),
-        ["gear 3", "high 4", "ratio 1 4"],
+        ["gear 3", "high 4", "ratio 1 4", "current 4", "next 5"],
         "only checked values reach the game"
     );
     let _ = fs::remove_dir_all(dir);

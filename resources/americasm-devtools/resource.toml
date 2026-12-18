@@ -1,0 +1,26 @@
+[resource]
+api_version = 2
+name = "americasm-devtools"
+version = "1.0.0"
+author = "AmericasM Core"
+description = "Developer tools for script writers (ACE devtools): /coords prints vector3, vector4 and heading ready to paste, /devhud shows live position, heading, speed and the car you sit in (net id, model, plate, gear, engine, lights), /devtime and /devweather set the world clock and weather, /devbag reads a state bag, /devtools opens a menu with all of it."
+dependencies = ["americasm-lib"]
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
+
+[scripts]
+server = ["server/main.lua"]
+client = ["client/main.lua"]
+
+[exports]
+server = [
+    { name = "IsAllowed", params = ["src: integer"], returns = "boolean", description = "True when the player has the ACE devtools (or is the server console)." },
+    { name = "SetTime", params = ["src: integer", "hour: integer", "minute?: integer"], returns = "boolean, string", description = "Sets the world clock if src has devtools; returns ok and a message." },
+    { name = "SetWeather", params = ["src: integer", "weather: string"], returns = "boolean, string", description = "Sets the weather (CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, SMOG, CLEARING) if src has devtools; returns ok and a message." },
+]
+client = [
+    { name = "FormatCoords", params = ["x: number", "y: number", "z: number", "heading?: number"], returns = "table", description = "The pasteable forms of a position: { vector3, vector4, heading, json }." },
+    { name = "IsHudOn", params = [], returns = "boolean", description = "True while /devhud is showing." },
+    { name = "Describe", params = ["value: any"], returns = "string", description = "One line of text for a value: JSON for tables, quoted strings, tostring otherwise." },
+]

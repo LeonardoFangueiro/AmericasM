@@ -14,6 +14,22 @@ what the gate checks, which tests run where, and the rules every change follows.
 
 Every test step uses `--no-fail-fast`, so one red test binary no longer hides the others.
 
+## Getting a change into dev
+
+`dev` and `main` only take a commit whose CI checks are green on that exact commit (branch
+protection with required checks, no bypass). For work on a branch:
+
+1. Merge the latest `dev` into the branch and push the branch.
+2. Start CI on the branch: Actions > CI > Run workflow, or
+   `gh api -X POST repos/Vonsek/AmericasM/actions/workflows/ci.yml/dispatches -f ref=<branch>`.
+3. When all CI jobs are green, fast-forward `dev` to that commit:
+   `git push origin <sha>:dev`. If `dev` moved in the meantime, go back to step 1.
+
+Pull requests get the same checks automatically. A merge commit made locally is a new commit
+without checks, so merge `dev` into the branch first and push `dev` as a fast-forward.
+Releases move `main` the same way: fast-forward to a `dev` commit that is already green; patch
+notes go through `dev` first.
+
 ## Release gate
 
 `tools/release-gate.ps1 -Version <version> -LiveReport <file>` checks one commit before it is
@@ -74,8 +90,8 @@ all of them agree.
 - **R9 Clean commit text.** The owner's commits (message, author, committer) and the owner's
   pull request titles and bodies carry no AI attribution (co-author lines, "generated with"
   lines, tool links, session links) and no private names. The CI job "Commit and PR text"
-  checks them with `tools/ci/check-traces.sh`, plus any commit made under an AI tool's own
-  identity. Contributors' own commits and pull requests are not checked. Extra words to refuse live in the repository secret
+  checks them with `tools/ci/check-traces.sh`. Only commits authored or committed by the owner
+  are checked; contributors' own commits and pull requests are never checked. Extra words to refuse live in the repository secret
   `FORBIDDEN_WORDS` (comma separated), never in the repository. Commits already in the history
   are not rewritten.
 
@@ -109,8 +125,9 @@ when the fix lands.
 | `f07_tests_every_core_screen_launcher_and_proton_fallback_renderer_with_instant_restore` | Windows | 4 | pixel compare after Streamer Mode; caret fix 2026-12-17, watch | gate |
 | `prefetch_stores_every_missing_file_in_parallel` | Windows | 1 | wall-clock limit on prefetch | gate |
 | `hover_scroll_and_typing_immediately_invalidate_fingerprint` | Windows | 1 | render fingerprint timing | gate |
-| `sqlite_wal_persistence_legacy_import_off_tick_latency_and_lua_isolation` | Linux | 1 | resource `mod_b` not running yet when checked | gate |
 
-Fixed on `dev` already: the TypeScript error path test (Windows short temp path), the installer
+Fixed: `sqlite_wal_persistence_legacy_import_off_tick_latency_and_lua_isolation` (the 2 ms
+watchdog stopped `mod_b` during slow first SQLite writes; the test now uses a runaway-size
+budget, as it tests isolation, not speed). Fixed on `dev` already: the TypeScript error path test (Windows short temp path), the installer
 version test (one version source), and the NUI workbench HTTP 400 (accepted sockets inherited
 non-blocking mode on macOS).

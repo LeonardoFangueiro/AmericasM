@@ -572,6 +572,31 @@ end)
 
 exports("getPlayerVehicle", personalVehicle)
 
+-- Spawns the player's personal vehicle as /veh does (one per player, the old one goes).
+exports("spawnPlayerVehicle", function(playerId, model)
+    local pid = parsePlayerId(playerId)
+    if pid == nil then
+        return { ok = false, error = "invalid player id" }
+    end
+    local veh, err = spawnVehicleForPlayer(pid, model)
+    if not veh then
+        return { ok = false, error = tostring(err) }
+    end
+    return { ok = true, id = veh.id, label = veh.label }
+end)
+
+-- The curated catalog: { model, label, class, seats } sorted by label.
+exports("listModels", function()
+    local list = {}
+    for key, spec in pairs(VehicleCatalog.models) do
+        list[#list + 1] = { model = key, label = spec.label, class = spec.class, seats = spec.seats }
+    end
+    table.sort(list, function(a, b)
+        return a.label < b.label
+    end)
+    return list
+end)
+
 exports("isVehicleLocked", function(netId)
     local veh = vehiclesById[math.floor(tonumber(netId) or 0)]
     return veh ~= nil and isLocked(veh)

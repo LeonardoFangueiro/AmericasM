@@ -91,6 +91,7 @@ dependencies = [
  "clap",
  "mlua",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]
@@ -104,6 +105,7 @@ dependencies = [
  "americasm-proto",
  "americasm-resources",
  "americasm-script-lua",
+ "americasm-script-qjs",
  "americasm-scripting",
  "americasm-vfs",
  "americasm-voice",
@@ -240,6 +242,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "americasm-script-qjs"
+version = "3.6.0"
+dependencies = [
+ "americasm-resources",
+ "americasm-script-lua",
+ "americasm-scripting",
+ "mlua",
+ "rquickjs",
+]
+
+[[package]]
 name = "americasm-script-wasm"
 version = "3.6.0"
 dependencies = [
@@ -254,6 +267,7 @@ version = "3.6.0"
 dependencies = [
  "americasm-proto",
  "americasm-resources",
+ "serde_json",
  "thiserror",
 ]
 

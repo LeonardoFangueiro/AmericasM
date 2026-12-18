@@ -594,6 +594,18 @@ impl StandaloneOverlayUi {
                 self.run_resmon(rest);
                 None
             }
+            "profiler" => {
+                let args: Vec<&str> = rest.split_whitespace().collect();
+                let out = americasm_scripting::profiler::console_command(
+                    &args,
+                    "client scripts",
+                    &save_client_profile,
+                );
+                for line in out.lines() {
+                    self.push_console_log(line.to_owned());
+                }
+                None
+            }
             _ if builtin_var(&lower).is_some() => {
                 self.run_var_command(verb, rest);
                 None
@@ -638,6 +650,26 @@ impl StandaloneOverlayUi {
         }
         true
     }
+}
+
+/// Writes a `profiler save` trace to `%LOCALAPPDATA%\AmericasM\profiles` (or the
+/// `AMERICASM_APPDATA_DIR` override) and returns its path.
+fn save_client_profile(json: &str) -> Result<String, String> {
+    let root = std::env::var_os("AMERICASM_APPDATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("AmericasM"))
+        })
+        .ok_or_else(|| "no local app data folder".to_owned())?;
+    let dir = root.join("profiles");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let path = dir.join(format!("client-profile-{stamp}.json"));
+    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
 }
 
 #[cfg(test)]
@@ -1033,3 +1065,4 @@ mod tests {
         }
     }
 }
+

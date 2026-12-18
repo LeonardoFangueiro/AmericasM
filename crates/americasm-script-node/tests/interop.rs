@@ -270,12 +270,9 @@ fn lua_and_node_resources_call_each_other() {
     assert!(caught.contains("export 'bank:fail' failed"), "{caught}");
     assert!(caught.contains("lua says no"), "{caught}");
 
-    // Functions do not cross between resources, in either direction.
-    let e = err(call("shop", "passCb", vec![]));
-    assert!(e.contains("cannot pass Lua function across VM"), "{e}");
-    let e = err(call("bank", "callJsCb", vec![]));
-    assert!(e.contains("cannot pass Lua function across VM"), "{e}");
-    drop(call);
+    // Functions cross between resources in both directions, as FiveM function references.
+    assert_eq!(call("shop", "passCb", vec![]).unwrap(), ScriptValue::Int(41));
+    assert_eq!(call("bank", "callJsCb", vec![]).unwrap(), ScriptValue::Int(7));
 
     // Events carry nested values both ways.
     rt.call_export("shop", "emitToLua", vec![], &host).unwrap();

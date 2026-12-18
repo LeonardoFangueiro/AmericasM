@@ -71,6 +71,21 @@ public static class ServerNatives
     /// <summary>Returns the canonical name of the currently executing resource VM.</summary>
     public static string? GetCurrentResourceName() => Natives.Call<string>("GetCurrentResourceName");
 
+    /// <summary>Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static double GetExternalKvpFloat(string resource, string key) => Natives.Call<double>("GetExternalKvpFloat", resource, key)!;
+
+    /// <summary>Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static long GetExternalKvpInt(string resource, string key) => Natives.Call<long>("GetExternalKvpInt", resource, key)!;
+
+    /// <summary>Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static string? GetExternalKvpString(string resource, string key) => Natives.Call<string>("GetExternalKvpString", resource, key);
+
     /// <summary>Monotonic milliseconds (integer) since the scripting layer started; use differences for timeouts.</summary>
     public static long GetGameTimer() => Natives.Call<long>("GetGameTimer")!;
 
@@ -88,6 +103,14 @@ public static class ServerNatives
     /// <summary>Returns how many identifiers `GetPlayerIdentifiers` lists for a connected player (0 when unknown).</summary>
     /// <param name="playerId">Connected player ID (`1..=65535`); a numeric string is accepted.</param>
     public static long GetNumPlayerIdentifiers(long playerId) => Natives.Call<long>("GetNumPlayerIdentifiers", playerId)!;
+
+    /// <summary>How many values a resource's manifest has for a metadata key (0 when none).</summary>
+    /// <param name="resource">Resource name.</param>
+    /// <param name="key">Metadata key, such as "dependency".</param>
+    public static long GetNumResourceMetadata(string resource, string key) => Natives.Call<long>("GetNumResourceMetadata", resource, key)!;
+
+    /// <summary>How many resources are loaded on this side, the calling resource included.</summary>
+    public static long GetNumResources() => Natives.Call<long>("GetNumResources")!;
 
     /// <summary>Returns the health of a ped this resource spawned with SpawnServerPed, or nil for any other ped (`ped_damage` capability required on `api_version &gt;= 2`).</summary>
     /// <param name="netId">ServerPed NetEntityId returned by SpawnServerPed.</param>
@@ -137,6 +160,17 @@ public static class ServerNatives
     /// <summary>Returns the number of currently connected players in the session.</summary>
     public static long GetPlayersCount() => Natives.Call<long>("GetPlayersCount")!;
 
+    /// <summary>Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.</summary>
+    public static object? GetRegisteredCommands() => Natives.Call<object>("GetRegisteredCommands");
+
+    /// <summary>The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.</summary>
+    /// <param name="index">Position from 0 to `GetNumResources() - 1`.</param>
+    public static string? GetResourceByFindIndex(long index) => Natives.Call<string>("GetResourceByFindIndex", index);
+
+    /// <summary>The command names one resource registered with `RegisterCommand` (empty list when none).</summary>
+    /// <param name="resource">Resource name.</param>
+    public static object? GetResourceCommands(string resource) => Natives.Call<object>("GetResourceCommands", resource);
+
     /// <summary>Reads a persistent floating-point KVP value owned strictly by the calling resource (returns 0.0 if unset).</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
     public static double GetResourceKvpFloat(string key) => Natives.Call<double>("GetResourceKvpFloat", key)!;
@@ -149,6 +183,12 @@ public static class ServerNatives
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
     public static string? GetResourceKvpString(string key) => Natives.Call<string>("GetResourceKvpString", key);
 
+    /// <summary>Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.</summary>
+    /// <param name="resource">Resource name (a name another resource provides works too).</param>
+    /// <param name="key">Metadata key, such as "version".</param>
+    /// <param name="index">Which value, from 0, for keys with several values (dependency). Default 0.</param>
+    public static string? GetResourceMetadata(string resource, string key, long? index = null) => Natives.Call<string>("GetResourceMetadata", resource, key, index);
+
     /// <summary>Returns "started" when the named resource is loaded on this side, otherwise "missing".</summary>
     /// <param name="resourceName">Resource folder name.</param>
     public static string? GetResourceState(string resourceName) => Natives.Call<string>("GetResourceState", resourceName);
@@ -160,6 +200,10 @@ public static class ServerNatives
     /// <param name="bagName">Target bag ('global', 'player:1', or 'entity:42').</param>
     /// <param name="key">State Bag key name.</param>
     public static object? GetStateBag(string bagName, string key) => Natives.Call<object>("GetStateBag", bagName, key);
+
+    /// <summary>The keys a state bag holds right now, sorted. `bagName` is `global`, `player:&lt;id&gt;` or `entity:&lt;netId&gt;`, as `GetStateBag` takes it.</summary>
+    /// <param name="bagName">State bag name.</param>
+    public static object? GetStateBagKeys(string bagName) => Natives.Call<object>("GetStateBagKeys", bagName);
 
     /// <summary>Reads one of the server's [story] switches by name, or nil for an unknown name.</summary>
     /// <param name="name">Switch name, for example 'disable_native_weapon_wheel'.</param>
@@ -194,10 +238,23 @@ public static class ServerNatives
     /// <param name="source">Player server id.</param>
     public static bool IsPlayerAudioMuted(long source) => Natives.Call<bool>("IsPlayerAudioMuted", source)!;
 
+    /// <summary>Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.</summary>
+    /// <param name="playerId">The player's server id (client: defaults to the local player).</param>
+    public static bool IsPlayerInvincible(long? playerId = null) => Natives.Call<bool>("IsPlayerInvincible", playerId)!;
+
+    /// <summary>Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.</summary>
+    /// <param name="playerId">The player's server id (client: defaults to the local player).</param>
+    public static bool IsPlayerSpawnHeld(long? playerId = null) => Natives.Call<bool>("IsPlayerSpawnHeld", playerId)!;
+
     /// <summary>True when an ACE principal (such as `group.admin` or `identifier.cta:abc`) is allowed an ace, following inherited principals.</summary>
     /// <param name="principal">Principal name.</param>
     /// <param name="ace">Ace to check, such as `command.kick`.</param>
     public static bool IsPrincipalAceAllowed(string principal, string ace) => Natives.Call<bool>("IsPrincipalAceAllowed", principal, ace)!;
+
+    /// <summary>Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.</summary>
+    /// <param name="path">Path inside the resource, such as "modules/utils.lua".</param>
+    /// <param name="resource">Must be this resource's name when given.</param>
+    public static object? LoadResourceModule(string path, string? resource = null) => Natives.Call<object>("LoadResourceModule", path, resource);
 
     /// <summary>Runs a list of MySQL-dialect statements as one transaction on the server database: every statement commits or, at the first failure, none does. Used by `MySQL.transaction` in `@americasm-mysql/lib/MySQL.lua`. Needs the `db` capability; counts as one DB call.</summary>
     /// <param name="list">Up to 64 entries, each `{ sql, params }` with params as for `MySqlExecute`.</param>
@@ -211,6 +268,16 @@ public static class ServerNatives
     /// <param name="playerId">Connected player ID, or -1 for every player.</param>
     /// <param name="notice">As `Notify` takes it.</param>
     public static bool NotifyPlayer(long playerId, object? notice) => Natives.Call<bool>("NotifyPlayer", playerId, notice)!;
+
+    /// <summary>Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.</summary>
+    /// <param name="name">What the span measures, shown in the saved trace.</param>
+    public static void ProfilerEnterScope(string name) => Natives.Call("ProfilerEnterScope", name);
+
+    /// <summary>Ends the span the last ProfilerEnterScope started.</summary>
+    public static void ProfilerExitScope() => Natives.Call("ProfilerExitScope");
+
+    /// <summary>True while `profiler record` runs, so a script can add detail only then.</summary>
+    public static bool ProfilerIsRecording() => Natives.Call<bool>("ProfilerIsRecording")!;
 
     /// <summary>Removes an ephemeral ACE rule previously added by this resource; requires `ace_mutate = true` capability on `api_version = 2`.</summary>
     /// <param name="principal">Principal name.</param>
@@ -317,6 +384,11 @@ public static class ServerNatives
     /// <param name="health">Target health in [0, 200].</param>
     public static bool SetPlayerHealth(long targetId, double health) => Natives.Call<bool>("SetPlayerHealth", targetId, health)!;
 
+    /// <summary>Makes a player take no damage (from other players and from the game), or take damage again. It stays on the player's character after a model swap. Writes the server-only player State Bag `player:invincible`; a reconnect starts with it off.</summary>
+    /// <param name="playerId">The player's server id.</param>
+    /// <param name="invincible">true for no damage.</param>
+    public static void SetPlayerInvincible(long playerId, bool invincible) => Natives.Call("SetPlayerInvincible", playerId, invincible);
+
     /// <summary>Sets a player's balance for `'cash'`, `'bank'`, or a custom account to a non-negative integer and persists off-tick in SQLite WAL.</summary>
     /// <param name="src">Connected player ID (`1..=65535`).</param>
     /// <param name="account">Account name (`'cash'`, `'bank'`, or custom `^[a-z0-9_]{1,24}$`).</param>
@@ -327,6 +399,11 @@ public static class ServerNatives
     /// <param name="playerId">Target PlayerId.</param>
     /// <param name="bucket">Routing bucket / dimension ID (0 = default shared world).</param>
     public static void SetPlayerRoutingBucket(long playerId, long bucket) => Natives.Call("SetPlayerRoutingBucket", playerId, bucket);
+
+    /// <summary>Holds a player at the spawn until you release them: their character stays frozen, takes and deals no damage (also after a character model swap), and the server's loading page stays up. Use it from `playerJoining` to keep a player out of the world while your scripts load their character, then release them after `americasm:playerReady`. Writes the server-only player State Bag `player:spawnHold`; a reconnect starts unheld.</summary>
+    /// <param name="playerId">The player's server id.</param>
+    /// <param name="held">true holds the player, false lets them go.</param>
+    public static void SetPlayerSpawnHold(long playerId, bool held) => Natives.Call("SetPlayerSpawnHold", playerId, held);
 
     /// <summary>Makes a key of a player's State Bag private: replicated writes to it reach that player only, other clients lose the value they had, and server scripts still read it. Lasts until it is turned off or the player leaves. Call it before the first write of the key (the same tick is enough).</summary>
     /// <param name="playerId">The player who owns the State Bag.</param>
@@ -363,6 +440,11 @@ public static class ServerNatives
     /// <param name="weather">Weather preset name (any case).</param>
     public static bool SetWorldWeather(string weather) => Natives.Call<bool>("SetWorldWeather", weather)!;
 
+    /// <summary>Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="prefix">Only keys that start with this.</param>
+    public static long StartFindExternalKvp(string resource, string? prefix = null) => Natives.Call<long>("StartFindExternalKvp", resource, prefix)!;
+
     /// <summary>Starts a per-resource KVP prefix scan and returns a handle (&gt;= 1). Capped at 32 active handles per resource.</summary>
     /// <param name="prefix">Key prefix filter (empty string matches all keys in the calling resource).</param>
     public static long StartFindKvp(string prefix) => Natives.Call<long>("StartFindKvp", prefix)!;
@@ -386,7 +468,7 @@ public static class ServerNatives
     /// <summary>Sends a bounded reliable NetEvent from the server to one player ID or -1 (broadcast).</summary>
     /// <param name="eventName">Client event identifier.</param>
     /// <param name="target">Target PlayerId (&gt; 0) or -1 to broadcast to all connected clients.</param>
-    /// <param name="rest">Bounded serializable arguments (&lt;= 64 KiB).</param>
+    /// <param name="rest">Serializable arguments (&lt;= 64 KiB encoded). Events over 900 bytes travel in pieces and arrive whole (4.0 clients).</param>
     public static void TriggerClientEvent(string eventName, long target, params object?[] rest) => Natives.Call("TriggerClientEvent", [eventName, target, ..rest]);
 
     /// <summary>Triggers a local event across all loaded resources on the current side.</summary>

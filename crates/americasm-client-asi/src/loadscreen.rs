@@ -115,6 +115,12 @@ impl LoadScreen {
         self.shut = true;
     }
 
+    /// `SetManualShutdownLoadingScreenNui`: whether the page waits for a script's
+    /// [`Self::shutdown`] once the player is in the world (still at most `MANUAL_LONGEST`).
+    pub(crate) fn set_manual(&mut self, manual: bool) {
+        self.manual = manual;
+    }
+
     /// The messages to send now (`None` when nothing changed and the last send is recent).
     pub(crate) fn messages(&mut self, stage: Stage, now: Instant) -> Option<[String; 2]> {
         let name = stage.name();
@@ -209,6 +215,17 @@ mod tests {
         assert!(!never.should_close(true, t0 + Duration::from_secs(10)));
         assert!(!never.should_close(true, t0 + Duration::from_secs(60)));
         assert!(never.should_close(true, t0 + Duration::from_secs(10) + MANUAL_LONGEST));
+    }
+
+    #[test]
+    fn a_script_can_switch_manual_shutdown_on_and_off() {
+        let t0 = Instant::now();
+        let mut ls = LoadScreen::new("load", false, None, t0);
+        ls.set_manual(true);
+        assert!(!ls.should_close(true, t0 + Duration::from_secs(1)));
+        assert!(!ls.should_close(true, t0 + Duration::from_secs(1) + LINGER));
+        ls.set_manual(false);
+        assert!(ls.should_close(true, t0 + Duration::from_secs(1) + LINGER));
     }
 
     #[test]

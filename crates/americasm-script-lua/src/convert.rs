@@ -18,13 +18,28 @@ pub const MAX_LUA_CONVERT_NODES: usize = 4_096;
 /// `LightUserData`, `Error`) instead of silently coercing them to `Null`.
 pub fn lua_to_script_value(val: Value, depth: usize) -> Result<ScriptValue, mlua::Error> {
     let mut nodes = 0usize;
-    lua_to_script_value_budgeted(val, depth, &mut nodes)
+    lua_to_script_value_budgeted(val, depth, &mut nodes, None)
+}
+
+/// Turns a Lua function into a value that can cross resources (a function reference).
+pub(crate) type FunctionToValue<'a> =
+    &'a dyn Fn(mlua::Function) -> Result<ScriptValue, mlua::Error>;
+
+/// Like [`lua_to_script_value`], but functions (also inside tables) go through `func`
+/// instead of failing. Only for values that stay inside this process.
+pub(crate) fn lua_to_script_value_with(
+    val: Value,
+    func: FunctionToValue<'_>,
+) -> Result<ScriptValue, mlua::Error> {
+    let mut nodes = 0usize;
+    lua_to_script_value_budgeted(val, 0, &mut nodes, Some(func))
 }
 
 fn lua_to_script_value_budgeted(
     val: Value,
     depth: usize,
     nodes: &mut usize,
+    func: Option<FunctionToValue<'_>>,
 ) -> Result<ScriptValue, mlua::Error> {
     if depth > MAX_VALUE_DEPTH {
         return Err(mlua::Error::RuntimeError(format!(
@@ -77,7 +92,7 @@ fn lua_to_script_value_budgeted(
             if is_array && count > 0 {
                 let mut arr = Vec::with_capacity(count);
                 for v in t.sequence_values::<Value>() {
-                    arr.push(lua_to_script_value_budgeted(v?, depth + 1, nodes)?);
+                    arr.push(lua_to_script_value_budgeted(v?, depth + 1, nodes, func)?);
                 }
                 Ok(ScriptValue::Array(arr))
             } else {
@@ -91,11 +106,15 @@ fn lua_to_script_value_budgeted(
                         Value::Boolean(b) => b.to_string(),
                         _ => continue,
                     };
-                    map.insert(key_str, lua_to_script_value_budgeted(v, depth + 1, nodes)?);
+                    map.insert(
+                        key_str,
+                        lua_to_script_value_budgeted(v, depth + 1, nodes, func)?,
+                    );
                 }
                 Ok(ScriptValue::Map(map))
             }
         }
+        Value::Function(f) if func.is_some() => func.map_or(Ok(ScriptValue::Null), |g| g(f)),
         Value::Function(_) => Err(mlua::Error::RuntimeError(
             "cannot pass Lua function across VM or network boundary; use RegisterServerCallback or resource.toml [imports]"
                 .to_owned(),
@@ -120,6 +139,27 @@ fn lua_to_script_value_budgeted(
 
 /// Converts a [`ScriptValue`] into an `mlua::Value` inside `lua`.
 pub fn script_to_lua_value(lua: &Lua, val: &ScriptValue) -> Result<Value, mlua::Error> {
+    script_to_lua_value_inner(lua, val, None)
+}
+
+/// Turns a map into a Lua value of its own (`Some`), or leaves it to the plain conversion.
+pub(crate) type MapToLua<'a> =
+    &'a dyn Fn(&Lua, &BTreeMap<String, ScriptValue>) -> Result<Option<Value>, mlua::Error>;
+
+/// Like [`script_to_lua_value`], but every map (also nested) is offered to `map` first.
+pub(crate) fn script_to_lua_value_with(
+    lua: &Lua,
+    val: &ScriptValue,
+    map: MapToLua<'_>,
+) -> Result<Value, mlua::Error> {
+    script_to_lua_value_inner(lua, val, Some(map))
+}
+
+fn script_to_lua_value_inner(
+    lua: &Lua,
+    val: &ScriptValue,
+    hook: Option<MapToLua<'_>>,
+) -> Result<Value, mlua::Error> {
     match val {
         ScriptValue::Null => Ok(Value::Nil),
         ScriptValue::Bool(b) => Ok(Value::Boolean(*b)),
@@ -130,14 +170,19 @@ pub fn script_to_lua_value(lua: &Lua, val: &ScriptValue) -> Result<Value, mlua::
         ScriptValue::Array(items) => {
             let tbl = lua.create_table_with_capacity(items.len(), 0)?;
             for (i, item) in items.iter().enumerate() {
-                tbl.set(i + 1, script_to_lua_value(lua, item)?)?;
+                tbl.set(i + 1, script_to_lua_value_inner(lua, item, hook)?)?;
             }
             Ok(Value::Table(tbl))
         }
         ScriptValue::Map(map) => {
+            if let Some(h) = hook
+                && let Some(v) = h(lua, map)?
+            {
+                return Ok(v);
+            }
             let tbl = lua.create_table_with_capacity(0, map.len())?;
             for (k, v) in map {
-                tbl.set(k.as_str(), script_to_lua_value(lua, v)?)?;
+                tbl.set(k.as_str(), script_to_lua_value_inner(lua, v, hook)?)?;
             }
             Ok(Value::Table(tbl))
         }

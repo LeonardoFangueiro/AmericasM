@@ -892,7 +892,7 @@ end
 lib._handleRadialReply = handleRadialReply
 
 if isClientSide and type(AddEventHandler) == "function" then
-    AddEventHandler("americasm:lib:nui:reply", function(kind, payload)
+    local function handleLibNuiReply(kind, payload)
         if type(payload) ~= "table" or payload.caller ~= lib.resource then
             return
         end
@@ -977,7 +977,9 @@ if isClientSide and type(AddEventHandler) == "function" then
                 lib.target._handleNuiClose(payload)
             end
         end
-    end)
+    end
+    lib._handleNuiReply = handleLibNuiReply
+    AddEventHandler("americasm:lib:nui:reply", handleLibNuiReply)
 end
 
 -- ============================================================================
@@ -1820,6 +1822,11 @@ function lib.target.getZones()
     return targetZones
 end
 
+--- True while the Alt target menu is open.
+function lib.target.isOpen()
+    return targetEyeOpen
+end
+
 function lib.target.clear()
     for id in pairs(targetZones) do
         lib.target.removeZone(id)
@@ -2254,5 +2261,1308 @@ function lib.getKeybind(name)
 end
 
 
+
+-- ============================================================================
+-- ox_lib parity: cache global, string, array, class, waitFor, require, request*,
+-- getClosest*/getNearby*, grid, raycast, playAnim, disableControls, addCommand,
+-- triggerClientEvent, logger, cron, getRelativeCoords, checkDependency, menus,
+-- vehicle properties. Names and arguments follow ox_lib's documentation.
+-- ============================================================================
+-- SendNUIMessage exists on both sides, so the server is told apart by a server-only global.
+local isServerSide = type(rawget(_G, "SetNetEventRateLimit")) == "function"
+    or (type(Compat) == "table" and Compat.IS_SERVER == true)
+local isClientVm = not isServerSide
+local createThread = rawget(_G, "CreateThread") or (type(Citizen) == "table" and Citizen.CreateThread)
+local wait = rawget(_G, "Wait") or (type(Citizen) == "table" and Citizen.Wait)
+
+local function call(name, ...)
+    local fn = rawget(_G, name)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, a, b, c, d, e = pcall(fn, ...)
+    if ok then
+        return a, b, c, d, e
+    end
+    return nil
+end
+
+local function gameTimer()
+    return call("GetGameTimer") or floor(os.clock() * 1000)
+end
+
+local function toVec(v)
+    if type(v) == "table" or type(v) == "userdata" then
+        return { x = tonumber(v.x or v[1]) or 0.0, y = tonumber(v.y or v[2]) or 0.0, z = tonumber(v.z or v[3]) or 0.0 }
+    end
+    return nil
+end
+
+local function mkVec(x, y, z)
+    local v3 = rawget(_G, "vector3")
+    if type(v3) == "function" then
+        return v3(x, y, z)
+    end
+    return { x = x, y = y, z = z }
+end
+
+local function dist(a, b)
+    local dx, dy, dz = a.x - b.x, a.y - b.y, (a.z or 0) - (b.z or 0)
+    return sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- `cache` (ox_lib global): cache.resource, cache.game and, on the client, cache.ped,
+-- cache.playerId, cache.serverId, cache.vehicle, cache.seat, cache.coords, cache.weapon.
+-- lib.onCache(key, cb) runs cb(value, oldValue) when a value changes.
+if type(rawget(_G, "cache")) ~= "table" or rawget(rawget(_G, "cache"), "__americasm") == nil then
+    cache = setmetatable({ __americasm = true }, {
+        __index = function(_, key)
+            return lib.cache.get(key)
+        end,
+        __newindex = function(_, key, value)
+            lib.cache.set(key, value)
+        end,
+    })
+    lib.cache.set("resource", lib.resource)
+    lib.cache.set("game", "americasm")
+end
+
+function lib.onCache(key, cb)
+    return lib.cache.onChange(key, cb)
+end
+
+local function refreshClientCache()
+    local ped = call("PlayerPedId")
+    if ped ~= nil then
+        lib.cache.set("ped", ped)
+    end
+    local pid = call("PlayerId")
+    if pid ~= nil then
+        lib.cache.set("playerId", pid)
+        lib.cache.set("serverId", call("GetPlayerServerId", pid) or pid)
+    end
+    if ped ~= nil then
+        local veh = call("GetVehiclePedIsIn", ped, false)
+        if veh == 0 then
+            veh = false
+        end
+        lib.cache.set("vehicle", veh or false)
+        local seat = false
+        if veh then
+            for s = -1, 6 do
+                if call("GetPedInVehicleSeat", veh, s) == ped then
+                    seat = s
+                    break
+                end
+            end
+        end
+        lib.cache.set("seat", seat)
+        local weapon = call("GetSelectedPedWeapon", ped)
+        lib.cache.set("weapon", (weapon and weapon ~= 0 and weapon ~= call("GetHashKey", "WEAPON_UNARMED")) and weapon or false)
+        local cx, cy, cz = call("GetEntityCoords", ped)
+        if type(cx) == "table" or type(cx) == "userdata" then
+            lib.cache.set("coords", cx)
+        elseif cx ~= nil then
+            lib.cache.set("coords", mkVec(cx, cy, cz))
+        end
+    end
+end
+lib._refreshClientCache = refreshClientCache
+
+if isClientVm and createThread and wait then
+    refreshClientCache()
+    createThread(function()
+        while true do
+            refreshClientCache()
+            wait(100)
+        end
+    end)
+end
+
+-- lib.string
+lib.string = {}
+local CHARSETS = {
+    ["1"] = "0123456789",
+    ["A"] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    ["a"] = "abcdefghijklmnopqrstuvwxyz",
+    ["."] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+}
+
+--- `lib.string.random("1AA.a")`: 1 digit, A upper case, a lower case, . any letter or digit,
+--- ^ keeps the next character as it is. `length` pads the pattern with `.`.
+function lib.string.random(pattern, length)
+    pattern = tostring(pattern or ".")
+    length = tonumber(length)
+    if length then
+        local produced = #pattern - select(2, pattern:gsub("%^.", ""))
+        if produced < length then
+            pattern = pattern .. ("."):rep(length - produced)
+        end
+    end
+    local out, i = {}, 1
+    while i <= #pattern do
+        local c = pattern:sub(i, i)
+        if c == "^" and i < #pattern then
+            i = i + 1
+            out[#out + 1] = pattern:sub(i, i)
+        else
+            local set = CHARSETS[c]
+            if set then
+                local n = math.random(1, #set)
+                out[#out + 1] = set:sub(n, n)
+            else
+                out[#out + 1] = c
+            end
+        end
+        i = i + 1
+    end
+    return table.concat(out)
+end
+
+-- lib.class(name, super): `Cls:new(...)` runs `constructor`, `self:super(...)` runs the
+-- parent's constructor, `self.private` holds fields kept off the public table.
+function lib.class(name, super)
+    local cls = {}
+    cls.__name = tostring(name or "class")
+    cls.__index = cls
+    cls.__parent = super
+    if super then
+        setmetatable(cls, { __index = super })
+    end
+    function cls.new(selfCls, ...)
+        local obj = setmetatable({ private = {} }, selfCls)
+        if type(obj.constructor) == "function" then
+            obj:constructor(...)
+        end
+        return obj
+    end
+    function cls.super(obj, ...)
+        local level = rawget(obj, "__level") or getmetatable(obj)
+        local parent = level and level.__parent
+        if not parent then
+            return
+        end
+        rawset(obj, "__level", parent)
+        local ok, err = pcall(function(...)
+            if type(parent.constructor) == "function" then
+                parent.constructor(obj, ...)
+            end
+        end, ...)
+        rawset(obj, "__level", level ~= getmetatable(obj) and level or nil)
+        if not ok then
+            error(err, 2)
+        end
+    end
+    function cls.isClass(obj, other)
+        local mt = getmetatable(obj)
+        while mt do
+            if mt == other then
+                return true
+            end
+            mt = mt.__parent
+        end
+        return false
+    end
+    return cls
+end
+
+-- lib.array: `lib.array:new(...)` with map/filter/find/reduce... (1-based).
+local Array = lib.class("Array")
+lib.array = Array
+
+function Array:constructor(...)
+    local n = select("#", ...)
+    for i = 1, n do
+        self[i] = select(i, ...)
+    end
+end
+
+function Array.isArray(tbl)
+    if type(tbl) ~= "table" then
+        return false
+    end
+    local n = 0
+    for k in pairs(tbl) do
+        if k ~= "private" then
+            n = n + 1
+            if math.type(k) ~= "integer" or k < 1 then
+                return false
+            end
+        end
+    end
+    return n == #tbl
+end
+
+local function wrap(t)
+    return setmetatable(t, Array)
+end
+
+function Array:map(fn)
+    local out = {}
+    for i = 1, #self do
+        out[i] = fn(self[i], i)
+    end
+    return wrap(out)
+end
+
+function Array:filter(fn)
+    local out = {}
+    for i = 1, #self do
+        if fn(self[i], i) then
+            out[#out + 1] = self[i]
+        end
+    end
+    return wrap(out)
+end
+
+function Array:forEach(fn)
+    for i = 1, #self do
+        fn(self[i], i)
+    end
+end
+
+function Array:find(fn, last)
+    local a, b, s = 1, #self, 1
+    if last then
+        a, b, s = #self, 1, -1
+    end
+    for i = a, b, s do
+        if fn(self[i], i) then
+            return self[i]
+        end
+    end
+end
+
+function Array:findIndex(fn, last)
+    local a, b, s = 1, #self, 1
+    if last then
+        a, b, s = #self, 1, -1
+    end
+    for i = a, b, s do
+        if fn(self[i], i) then
+            return i
+        end
+    end
+end
+
+function Array:indexOf(value, last)
+    return self:findIndex(function(v)
+        return v == value
+    end, last)
+end
+
+function Array:includes(value)
+    return self:indexOf(value) ~= nil
+end
+
+function Array:every(fn)
+    for i = 1, #self do
+        if not fn(self[i], i) then
+            return false
+        end
+    end
+    return true
+end
+
+function Array:some(fn)
+    for i = 1, #self do
+        if fn(self[i], i) then
+            return true
+        end
+    end
+    return false
+end
+
+function Array:reduce(fn, initial, reverse)
+    local acc = initial
+    local a, b, s = 1, #self, 1
+    if reverse then
+        a, b, s = #self, 1, -1
+    end
+    if acc == nil then
+        acc = self[a]
+        a = a + s
+    end
+    for i = a, b, s do
+        acc = fn(acc, self[i], i)
+    end
+    return acc
+end
+
+function Array:push(...)
+    for i = 1, select("#", ...) do
+        self[#self + 1] = select(i, ...)
+    end
+    return #self
+end
+
+function Array:pop()
+    return table.remove(self)
+end
+
+function Array:shift()
+    return table.remove(self, 1)
+end
+
+function Array:unshift(...)
+    for i = select("#", ...), 1, -1 do
+        table.insert(self, 1, (select(i, ...)))
+    end
+    return #self
+end
+
+function Array:merge(...)
+    local out = wrap({ table.unpack(self) })
+    for i = 1, select("#", ...) do
+        local other = select(i, ...)
+        for j = 1, #other do
+            out[#out + 1] = other[j]
+        end
+    end
+    return out
+end
+
+function Array:slice(first, last)
+    local n = #self
+    first = tonumber(first) or 1
+    last = tonumber(last) or n
+    if first < 0 then
+        first = n + first + 1
+    end
+    if last < 0 then
+        last = n + last + 1
+    end
+    local out = {}
+    for i = math.max(first, 1), math.min(last, n) do
+        out[#out + 1] = self[i]
+    end
+    return wrap(out)
+end
+
+function Array:reverse()
+    local n = #self
+    for i = 1, floor(n / 2) do
+        self[i], self[n - i + 1] = self[n - i + 1], self[i]
+    end
+    return self
+end
+
+function Array:join(sep)
+    local parts = {}
+    for i = 1, #self do
+        parts[i] = tostring(self[i])
+    end
+    return table.concat(parts, sep or ",")
+end
+
+function Array:fill(value, first, last)
+    for i = first or 1, last or #self do
+        self[i] = value
+    end
+    return self
+end
+
+-- lib.waitFor(cb, errMessage, timeout): waits until cb() returns a value (timeout in ms,
+-- default 1000; false or nil timeout with no default waits forever).
+function lib.waitFor(cb, errMessage, timeout)
+    local value = cb()
+    if value ~= nil then
+        return value
+    end
+    if timeout == nil then
+        timeout = 1000
+    end
+    if not wait then
+        error(errMessage or "lib.waitFor needs Wait()", 2)
+    end
+    local start = gameTimer()
+    while value == nil do
+        wait(0)
+        value = cb()
+        if timeout and timeout ~= false and value == nil and gameTimer() - start > timeout then
+            error(string.format("%s (waited %.1f s)", errMessage or "failed to resolve callback", (gameTimer() - start) / 1000), 2)
+        end
+    end
+    return value
+end
+
+-- lib.require("modules.name"): runs a Lua file of this resource once and returns its result
+-- (files listed in the manifest's files or scripts).
+local modules = {}
+function lib.require(name)
+    name = tostring(name)
+    local m = modules[name]
+    if m ~= nil then
+        return m
+    end
+    local loader = rawget(_G, "LoadResourceModule")
+    if type(loader) ~= "function" then
+        error(("lib.require('%s'): modules can't be loaded here"):format(name), 2)
+    end
+    local resource, path = name:match("^@([^%.]+)%.(.+)$")
+    resource = resource or lib.resource
+    path = (path or name):gsub("%.", "/") .. ".lua"
+    modules[name] = false
+    local ok, result = pcall(loader, path, resource)
+    if not ok then
+        modules[name] = nil
+        error(result, 2)
+    end
+    if result == nil then
+        result = true
+    end
+    modules[name] = result
+    return result
+end
+
+-- ox_lib replaces the global `require` (the sandbox has none) with lib.require.
+if rawget(_G, "require") == nil then
+    require = lib.require
+end
+
+-- lib.load(path): runs a Lua file of this resource each time (no cache), e.g. lib.load("config.client").
+function lib.load(name)
+    local loader = rawget(_G, "LoadResourceModule")
+    if type(loader) ~= "function" then
+        error(("lib.load('%s'): files can't be loaded here"):format(tostring(name)), 2)
+    end
+    return loader((tostring(name):gsub("%.", "/")) .. ".lua")
+end
+
+-- Streaming requests: the game loads on demand, so these wait (up to timeout) for the
+-- matching Has*Loaded native when it exists and return the asset name or hash.
+local function streamingRequest(request, hasLoaded, kind, asset, timeout)
+    if call(hasLoaded, asset) then
+        return asset
+    end
+    if type(rawget(_G, request)) == "function" then
+        call(request, asset)
+    end
+    if type(rawget(_G, hasLoaded)) ~= "function" or not wait then
+        return asset
+    end
+    return lib.waitFor(function()
+        if call(hasLoaded, asset) then
+            return asset
+        end
+    end, ("failed to load %s '%s'"):format(kind, tostring(asset)), timeout or 10000)
+end
+lib.streamingRequest = function(request, hasLoaded, kind, asset, timeout)
+    return streamingRequest(request, hasLoaded, kind, asset, timeout)
+end
+
+function lib.requestModel(model, timeout)
+    if type(model) ~= "number" then
+        model = call("GetHashKey", model) or model
+    end
+    if call("IsModelValid", model) == false then
+        error(("attempted to load invalid model '%s'"):format(tostring(model)), 2)
+    end
+    return streamingRequest("RequestModel", "HasModelLoaded", "model", model, timeout)
+end
+
+function lib.requestAnimDict(dict, timeout)
+    return streamingRequest("RequestAnimDict", "HasAnimDictLoaded", "animDict", dict, timeout)
+end
+
+function lib.requestAnimSet(set, timeout)
+    return streamingRequest("RequestAnimSet", "HasAnimSetLoaded", "animSet", set, timeout)
+end
+
+function lib.requestNamedPtfxAsset(asset, timeout)
+    return streamingRequest("RequestNamedPtfxAsset", "HasNamedPtfxAssetLoaded", "ptfxAsset", asset, timeout)
+end
+
+function lib.requestStreamedTextureDict(dict, timeout)
+    return streamingRequest("RequestStreamedTextureDict", "HasStreamedTextureDictLoaded", "textureDict", dict, timeout)
+end
+
+function lib.requestScaleformMovie(name, timeout)
+    local handle = call("RequestScaleformMovie", name)
+    if handle == nil then
+        return nil
+    end
+    if type(rawget(_G, "HasScaleformMovieLoaded")) ~= "function" or not wait then
+        return handle
+    end
+    return lib.waitFor(function()
+        if call("HasScaleformMovieLoaded", handle) then
+            return handle
+        end
+    end, ("failed to load scaleform '%s'"):format(tostring(name)), timeout or 1000)
+end
+
+function lib.requestWeaponAsset(weapon, timeout)
+    if type(weapon) ~= "number" then
+        weapon = call("GetHashKey", weapon) or weapon
+    end
+    return streamingRequest("RequestWeaponAsset", "HasWeaponAssetLoaded", "weaponAsset", weapon, timeout)
+end
+
+function lib.requestAudioBank(bank, timeout)
+    if type(rawget(_G, "RequestScriptAudioBank")) ~= "function" then
+        return bank
+    end
+    return lib.waitFor(function()
+        if call("RequestScriptAudioBank", bank, false) then
+            return bank
+        end
+    end, ("failed to load audiobank '%s'"):format(tostring(bank)), timeout or 30000)
+end
+
+-- Closest and nearby things. Players and vehicles come from the compat layer's lists;
+-- objects and peds from GetGamePool when the game offers them.
+local function poolOf(name)
+    local pool = call("GetGamePool", name)
+    return type(pool) == "table" and pool or {}
+end
+
+local function entityCoords(entity)
+    local x, y, z = call("GetEntityCoords", entity)
+    if type(x) == "table" or type(x) == "userdata" then
+        return toVec(x), x
+    end
+    if x == nil then
+        return nil
+    end
+    local v = mkVec(x, y, z)
+    return toVec(v), v
+end
+
+function lib.getNearbyPlayers(coords, maxDistance, includePlayer)
+    local origin = toVec(coords)
+    local out = {}
+    if not origin then
+        return out
+    end
+    maxDistance = tonumber(maxDistance) or 2.0
+    local me = call("PlayerId")
+    for _, player in ipairs(call("GetActivePlayers") or {}) do
+        if includePlayer or player ~= me then
+            local ped = call("GetPlayerPed", player)
+            local c, raw = entityCoords(ped)
+            if c and dist(origin, c) <= maxDistance then
+                out[#out + 1] = { id = player, ped = ped, coords = raw }
+            end
+        end
+    end
+    return out
+end
+
+function lib.getClosestPlayer(coords, maxDistance, includePlayer)
+    local best, bestDist = nil, math.huge
+    for _, p in ipairs(lib.getNearbyPlayers(coords, maxDistance, includePlayer)) do
+        local d = dist(toVec(coords), toVec(p.coords))
+        if d < bestDist then
+            best, bestDist = p, d
+        end
+    end
+    if best then
+        return best.id, best.ped, best.coords
+    end
+end
+
+local function nearbyFromPool(pool, field, coords, maxDistance, skip)
+    local origin = toVec(coords)
+    local out = {}
+    if not origin then
+        return out
+    end
+    maxDistance = tonumber(maxDistance) or 2.0
+    for _, entity in ipairs(poolOf(pool)) do
+        if not (skip and skip(entity)) then
+            local c, raw = entityCoords(entity)
+            if c and dist(origin, c) <= maxDistance then
+                out[#out + 1] = { [field] = entity, coords = raw }
+            end
+        end
+    end
+    return out
+end
+
+local function closestOf(list, field, coords)
+    local best, bestDist = nil, math.huge
+    local origin = toVec(coords)
+    for _, e in ipairs(list) do
+        local d = dist(origin, toVec(e.coords))
+        if d < bestDist then
+            best, bestDist = e, d
+        end
+    end
+    if best then
+        return best[field], best.coords
+    end
+end
+
+function lib.getNearbyVehicles(coords, maxDistance, includePlayerVehicle)
+    local own = not includePlayerVehicle and lib.cache.get("vehicle") or nil
+    return nearbyFromPool("CVehicle", "vehicle", coords, maxDistance, function(v)
+        return own and v == own
+    end)
+end
+
+function lib.getClosestVehicle(coords, maxDistance, includePlayerVehicle)
+    return closestOf(lib.getNearbyVehicles(coords, maxDistance or 2.0, includePlayerVehicle), "vehicle", coords)
+end
+
+function lib.getNearbyPeds(coords, maxDistance)
+    local me = call("PlayerPedId")
+    return nearbyFromPool("CPed", "ped", coords, maxDistance, function(p)
+        return p == me or call("IsPedAPlayer", p) == true
+    end)
+end
+
+function lib.getClosestPed(coords, maxDistance)
+    return closestOf(lib.getNearbyPeds(coords, maxDistance or 2.0), "ped", coords)
+end
+
+function lib.getNearbyObjects(coords, maxDistance)
+    return nearbyFromPool("CObject", "object", coords, maxDistance)
+end
+
+function lib.getClosestObject(coords, maxDistance)
+    return closestOf(lib.getNearbyObjects(coords, maxDistance or 2.0), "object", coords)
+end
+
+-- lib.getRelativeCoords(coords, rotation, offset): `offset` turned by the heading (a number,
+-- degrees) or by a rotation vector's z, added to coords. Keeps a vector4's heading.
+function lib.getRelativeCoords(coords, rotation, offset)
+    local c = toVec(coords)
+    local o = toVec(offset) or { x = 0, y = 0, z = 0 }
+    local heading = type(rotation) == "number" and rotation or (toVec(rotation) or { z = 0 }).z
+    local h = rad(heading)
+    local x = c.x + o.x * cos(h) - o.y * sin(h)
+    local y = c.y + o.x * sin(h) + o.y * cos(h)
+    local z = c.z + o.z
+    if type(coords) ~= "number" and coords.w ~= nil and rawget(_G, "vector4") then
+        return vector4(x, y, z, coords.w)
+    end
+    return mkVec(x, y, z)
+end
+
+-- lib.grid: entries with coords (and length/width or radius) kept in 512 m cells.
+do
+    local CELL = 512.0
+    local cells = {}
+    local function cellOf(x, y)
+        return floor(x / CELL), floor(y / CELL)
+    end
+    local function cellsFor(entry)
+        local c = toVec(entry.coords)
+        local hx = (tonumber(entry.length) or (tonumber(entry.radius) or 0) * 2) / 2
+        local hy = (tonumber(entry.width) or (tonumber(entry.radius) or 0) * 2) / 2
+        local x0, y0 = cellOf(c.x - hx, c.y - hy)
+        local x1, y1 = cellOf(c.x + hx, c.y + hy)
+        return x0, y0, x1, y1
+    end
+    lib.grid = {}
+    function lib.grid.getCellPosition(coords)
+        local c = toVec(coords)
+        return cellOf(c.x, c.y)
+    end
+    function lib.grid.getCell(coords)
+        local x, y = lib.grid.getCellPosition(coords)
+        local row = cells[y]
+        return row and row[x] or {}
+    end
+    function lib.grid.getNearbyEntries(coords, filter)
+        local x, y = lib.grid.getCellPosition(coords)
+        local seen, out = {}, {}
+        for dy = -1, 1 do
+            local row = cells[y + dy]
+            if row then
+                for dx = -1, 1 do
+                    for _, e in ipairs(row[x + dx] or {}) do
+                        if not seen[e] and (not filter or filter(e)) then
+                            seen[e] = true
+                            out[#out + 1] = e
+                        end
+                    end
+                end
+            end
+        end
+        return out
+    end
+    function lib.grid.addEntry(entry)
+        local x0, y0, x1, y1 = cellsFor(entry)
+        for y = y0, y1 do
+            cells[y] = cells[y] or {}
+            for x = x0, x1 do
+                local cell = cells[y][x] or {}
+                cells[y][x] = cell
+                cell[#cell + 1] = entry
+            end
+        end
+    end
+    function lib.grid.removeEntry(entry)
+        local found = false
+        for _, row in pairs(cells) do
+            for _, cell in pairs(row) do
+                for i = #cell, 1, -1 do
+                    if cell[i] == entry then
+                        table.remove(cell, i)
+                        found = true
+                    end
+                end
+            end
+        end
+        return found
+    end
+end
+
+-- lib.raycast: fromCoords(from, to, flags, ignore) and cam(flags, ignore, distance) return
+-- hit, entityHit, endCoords, surfaceNormal, materialHash (false when the game can't cast).
+lib.raycast = {}
+function lib.raycast.fromCoords(from, to, flags, ignore)
+    local probe = rawget(_G, "StartShapeTestLosProbe") or rawget(_G, "StartShapeTestRay")
+    local result = rawget(_G, "GetShapeTestResultIncludingMaterial") or rawget(_G, "GetShapeTestResult")
+    if type(probe) ~= "function" or type(result) ~= "function" then
+        return false, 0, to, mkVec(0, 0, 0), 0
+    end
+    local f, t = toVec(from), toVec(to)
+    local handle = probe(f.x, f.y, f.z, t.x, t.y, t.z, flags or 511, call("PlayerPedId") or 0, ignore or 4)
+    local status, hit, endCoords, normal, a, b
+    for _ = 1, 100 do
+        status, hit, endCoords, normal, a, b = result(handle)
+        if status ~= 1 or not wait then
+            break
+        end
+        wait(0)
+    end
+    local material, entity = 0, b
+    if b == nil then
+        entity = a
+    else
+        material = a
+    end
+    return hit == true or hit == 1, entity or 0, endCoords or to, normal or mkVec(0, 0, 0), material or 0
+end
+
+function lib.raycast.cam(flags, ignore, distance)
+    local camCoords = call("GetFinalRenderedCamCoord") or call("GetGameplayCamCoord")
+    local camRot = call("GetFinalRenderedCamRot", 2) or call("GetGameplayCamRot", 2)
+    local c, r = toVec(camCoords), toVec(camRot)
+    if not c or not r then
+        return false, 0, nil, mkVec(0, 0, 0), 0
+    end
+    distance = tonumber(distance) or 10.0
+    local pitch, yaw = rad(r.x), rad(r.z)
+    local dir = { x = -sin(yaw) * cos(pitch), y = cos(yaw) * cos(pitch), z = sin(pitch) }
+    local dest = mkVec(c.x + dir.x * distance, c.y + dir.y * distance, c.z + dir.z * distance)
+    return lib.raycast.fromCoords(c, dest, flags, ignore)
+end
+
+-- lib.playAnim(ped, dict, clip, blendIn, blendOut, duration, flag, playbackRate, ...)
+function lib.playAnim(ped, dict, clip, blendIn, blendOut, duration, flag, playbackRate, lockX, lockY, lockZ)
+    lib.requestAnimDict(dict)
+    call("TaskPlayAnim", ped, dict, clip, blendIn or 8.0, blendOut or -8.0, duration or -1, flag or 0,
+        playbackRate or 0.0, lockX or false, lockY or false, lockZ or false)
+    call("RemoveAnimDict", dict)
+end
+
+-- lib.disableControls: `lib.disableControls:Add(24, 25)`, then call lib.disableControls()
+-- every frame; Remove/Clear take them off.
+do
+    local controls = {}
+    local dc = {}
+    function dc.Add(_, ...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            if type(v) == "table" then
+                for _, c in ipairs(v) do
+                    controls[c] = (controls[c] or 0) + 1
+                end
+            else
+                controls[v] = (controls[v] or 0) + 1
+            end
+        end
+    end
+    function dc.Remove(_, ...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            local list = type(v) == "table" and v or { v }
+            for _, c in ipairs(list) do
+                if controls[c] then
+                    controls[c] = controls[c] > 1 and controls[c] - 1 or nil
+                end
+            end
+        end
+    end
+    function dc.Clear(_, ...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            local list = type(v) == "table" and v or { v }
+            for _, c in ipairs(list) do
+                controls[c] = nil
+            end
+        end
+    end
+    function dc.isDisabled(_, control)
+        return controls[control] ~= nil
+    end
+    lib.disableControls = setmetatable(dc, {
+        __call = function()
+            for c in pairs(controls) do
+                call("DisableControlAction", 0, c, true)
+            end
+        end,
+    })
+end
+
+-- lib.checkDependency(resource, minimumVersion, printMessage)
+local function versionParts(v)
+    local out = {}
+    for n in tostring(v or ""):gmatch("%d+") do
+        out[#out + 1] = tonumber(n)
+    end
+    return out
+end
+
+function lib.checkDependency(resource, minimumVersion, printMessage)
+    local state = call("GetResourceState", resource)
+    local current = call("GetResourceMetadata", resource, "version", 0)
+    local ok = state == nil or state == "started" or state == "starting"
+    if ok and minimumVersion and current then
+        local have, need = versionParts(current), versionParts(minimumVersion)
+        for i = 1, math.max(#have, #need) do
+            local a, b = have[i] or 0, need[i] or 0
+            if a ~= b then
+                ok = a > b
+                break
+            end
+        end
+    end
+    if not ok then
+        local msg = ("%s requires version '%s' of '%s' (current: %s)"):format(lib.resource, tostring(minimumVersion), resource, tostring(current))
+        if printMessage then
+            print("^1" .. msg .. "^0")
+        end
+        return false, msg
+    end
+    return true
+end
+
+--- No update server here: a resource's version check does nothing.
+function lib.versionCheck(_repository)
+    return nil
+end
+
+-- Server helpers.
+if isServerSide then
+    -- lib.addCommand(name or names, { help, params = { { name, type, help, optional } },
+    -- restricted = "group.admin" or true }, cb(source, args, raw)).
+    function lib.addCommand(commandName, properties, cb)
+        if type(properties) == "function" then
+            cb, properties = properties, {}
+        end
+        properties = properties or {}
+        local names = type(commandName) == "table" and commandName or { commandName }
+        local params = properties.params or {}
+        local restricted = properties.restricted
+        for _, name in ipairs(names) do
+            local handler = function(source, args, raw)
+                source = tonumber(source) or 0
+                if restricted and source > 0 then
+                    local allowed = false
+                    local groups = type(restricted) == "table" and restricted or { restricted == true and ("command." .. name) or restricted }
+                    for _, g in ipairs(groups) do
+                        if call("IsPlayerAceAllowed", source, g) or call("IsPlayerAceAllowed", tostring(source), g) then
+                            allowed = true
+                            break
+                        end
+                    end
+                    if not allowed then
+                        return
+                    end
+                end
+                local parsed = {}
+                for i, p in ipairs(params) do
+                    local v = args[i]
+                    if p.type == "longString" then
+                        v = table.concat(args, " ", i)
+                    elseif p.type == "number" then
+                        v = tonumber(v)
+                    elseif p.type == "playerId" then
+                        v = v == "me" and source or tonumber(v)
+                        if v and call("GetPlayerName", v) == nil then
+                            v = nil
+                        end
+                    end
+                    if v == nil and not p.optional then
+                        local msg = ("Invalid argument %d (%s): %s"):format(i, p.name or "?", p.help or p.type or "")
+                        if source > 0 and type(lib.notify) == "function" then
+                            pcall(lib.notify, { type = "error", description = msg }, source)
+                        else
+                            print(msg)
+                        end
+                        return
+                    end
+                    parsed[p.name or i] = v
+                end
+                cb(source, parsed, raw)
+            end
+            call("RegisterCommand", name, handler, false)
+        end
+    end
+
+    -- lib.triggerClientEvent(eventName, targetIds, ...): one id, -1 or a list of ids.
+    function lib.triggerClientEvent(eventName, targetIds, ...)
+        if type(targetIds) == "table" then
+            for _, id in ipairs(targetIds) do
+                TriggerClientEvent(eventName, id, ...)
+            end
+        else
+            TriggerClientEvent(eventName, targetIds, ...)
+        end
+    end
+
+    -- lib.logger(source, event, message, ...): one line in the server log.
+    function lib.logger(source, event, message, ...)
+        local tags = {}
+        for i = 1, select("#", ...) do
+            tags[#tags + 1] = tostring((select(i, ...)))
+        end
+        print(("[%s] %s (%s): %s%s"):format(lib.resource, tostring(event), tostring(source), tostring(message),
+            #tags > 0 and (" [" .. table.concat(tags, ", ") .. "]") or ""))
+    end
+
+    -- lib.cron.new(expression, cb, { debug }): "min hour day month weekday" with *, lists,
+    -- ranges and steps, or @hourly, @daily, @weekly, @monthly, @yearly. cb(task, date).
+    lib.cron = {}
+    local MACROS = { ["@yearly"] = "0 0 1 1 *", ["@annually"] = "0 0 1 1 *", ["@monthly"] = "0 0 1 * *",
+        ["@weekly"] = "0 0 * * 0", ["@daily"] = "0 0 * * *", ["@midnight"] = "0 0 * * *", ["@hourly"] = "0 * * * *" }
+    local RANGES = { { 0, 59 }, { 0, 23 }, { 1, 31 }, { 1, 12 }, { 0, 7 } }
+    local function parseField(field, lo, hi)
+        local set = {}
+        for part in tostring(field):gmatch("[^,]+") do
+            local range, step = part:match("^([^/]+)/(%d+)$")
+            range = range or part
+            step = tonumber(step) or 1
+            local a, b
+            if range == "*" or range == "?" then
+                a, b = lo, hi
+            else
+                a, b = range:match("^(%d+)%-(%d+)$")
+                a, b = tonumber(a), tonumber(b)
+                if not a then
+                    a = tonumber(range)
+                    b = (step > 1 and part:find("/")) and hi or a
+                end
+            end
+            if not a or a < lo or b > hi or a > b then
+                return nil
+            end
+            for v = a, b, step do
+                set[v] = true
+            end
+        end
+        return set
+    end
+    function lib.cron.parse(expression)
+        expression = MACROS[expression] or expression
+        local fields = {}
+        for f in tostring(expression):gmatch("%S+") do
+            fields[#fields + 1] = f
+        end
+        if #fields ~= 5 then
+            return nil
+        end
+        local out = {}
+        for i = 1, 5 do
+            out[i] = parseField(fields[i], RANGES[i][1], RANGES[i][2])
+            if not out[i] then
+                return nil
+            end
+        end
+        if out[5][7] then
+            out[5][0] = true
+        end
+        out.dayAny = fields[3] == "*"
+        out.weekAny = fields[5] == "*"
+        return out
+    end
+    local function dayMatches(spec, t)
+        local dom, dow = spec[3][t.day], spec[5][t.wday - 1]
+        if spec.dayAny or spec.weekAny then
+            return dom and dow
+        end
+        return dom or dow
+    end
+    --- The next minute (timestamp) after `from` the expression matches (nil within 5 years).
+    function lib.cron.getNextTime(spec, from)
+        local t = (floor((from or os.time()) / 60) + 1) * 60
+        for _ = 1, 5 * 366 * 2 do
+            local d = os.date("*t", t)
+            if not (spec[4][d.month] and dayMatches(spec, d)) then
+                t = t + ((23 - d.hour) * 60 + (60 - d.min)) * 60
+            elseif not spec[2][d.hour] then
+                t = t + (60 - d.min) * 60
+            else
+                for m = d.min, 59 do
+                    if spec[1][m] then
+                        return t + (m - d.min) * 60
+                    end
+                end
+                t = t + (60 - d.min) * 60
+            end
+        end
+    end
+    local Task = {}
+    Task.__index = Task
+    function Task:stop()
+        self.isActive = false
+    end
+    function Task:run()
+        self.isActive = true
+        local task = self
+        createThread(function()
+            while task.isActive do
+                local nextTime = lib.cron.getNextTime(task.spec)
+                if not nextTime then
+                    task.isActive = false
+                    return
+                end
+                task.nextTime = nextTime
+                while task.isActive and os.time() < nextTime do
+                    wait(math.min(60000, math.max(500, (nextTime - os.time()) * 1000)))
+                end
+                if task.isActive then
+                    local ok, err = pcall(task.cb, task, os.date("*t", nextTime))
+                    if not ok then
+                        print(("^1cron task %d failed: %s^0"):format(task.id, tostring(err)))
+                    end
+                end
+            end
+        end)
+    end
+    function Task:getNextTime()
+        return self.nextTime or lib.cron.getNextTime(self.spec)
+    end
+    local nextTaskId = 0
+    function lib.cron.new(expression, cb, options)
+        local spec = lib.cron.parse(expression)
+        if not spec then
+            error(("invalid cron expression '%s'"):format(tostring(expression)), 2)
+        end
+        nextTaskId = nextTaskId + 1
+        local task = setmetatable({ id = nextTaskId, expression = expression, spec = spec, cb = cb,
+            debug = options and options.debug }, Task)
+        if createThread and wait then
+            task:run()
+        end
+        return task
+    end
+end
+
+-- Menus (ox_lib lib.registerMenu / showMenu / hideMenu) drawn as an americasm-lib list.
+if isClientVm then
+    local menus, openMenuId = {}, nil
+    function lib.registerMenu(data, cb)
+        if type(data) ~= "table" or type(data.id) ~= "string" then
+            error("lib.registerMenu requires a table with a string 'id'", 2)
+        end
+        data.cb = cb
+        menus[data.id] = data
+        return true
+    end
+    function lib.setMenuOptions(id, options, index)
+        local m = menus[id]
+        if not m then
+            return false
+        end
+        if index then
+            m.options[index] = options
+        else
+            m.options = options
+        end
+        return true
+    end
+    function lib.getOpenMenu()
+        return openMenuId
+    end
+    function lib.showMenu(id, startIndex)
+        local m = menus[id]
+        if not m then
+            return false
+        end
+        local opts = {}
+        for i, o in ipairs(m.options or {}) do
+            local label = tostring(o.label or ("Option " .. i))
+            if type(o.values) == "table" then
+                local v = o.values[o.defaultIndex or 1]
+                label = label .. ": " .. tostring(type(v) == "table" and (v.label or v[1]) or v)
+            elseif o.checked ~= nil then
+                label = label .. (o.checked and " [x]" or " [ ]")
+            end
+            opts[i] = {
+                title = label,
+                description = o.description,
+                disabled = o.disabled,
+                onSelect = function()
+                    openMenuId = nil
+                    if o.checked ~= nil then
+                        o.checked = not o.checked
+                        if type(m.onCheck) == "function" then
+                            pcall(m.onCheck, i, o.checked, o.args)
+                        end
+                    end
+                    if type(m.onSelected) == "function" then
+                        pcall(m.onSelected, i, o.defaultIndex, o.args)
+                    end
+                    if type(m.cb) == "function" then
+                        pcall(m.cb, i, o.defaultIndex, o.args)
+                    end
+                    if o.close == false then
+                        lib.showMenu(id, i)
+                    end
+                end,
+            }
+        end
+        lib.registerContext({
+            id = "__menu:" .. id,
+            title = m.title or id,
+            options = opts,
+            onExit = function()
+                openMenuId = nil
+                if type(m.onClose) == "function" then
+                    pcall(m.onClose, "Escape")
+                end
+            end,
+        })
+        openMenuId = id
+        return lib.showContext("__menu:" .. id)
+    end
+    function lib.hideMenu(onExit)
+        local id = openMenuId
+        openMenuId = nil
+        lib.hideContext(false)
+        if onExit and id and menus[id] and type(menus[id].onClose) == "function" then
+            pcall(menus[id].onClose)
+        end
+        return true
+    end
+
+    -- Vehicle properties: model, plate, colours, mods, extras, livery, neon and condition
+    -- through whatever vehicle natives exist; unknown fields are skipped.
+    function lib.getVehicleProperties(vehicle)
+        if not vehicle or vehicle == 0 or call("DoesEntityExist", vehicle) == false then
+            return nil
+        end
+        local props = { model = call("GetEntityModel", vehicle), plate = call("GetVehicleNumberPlateText", vehicle) }
+        local primary, secondary = call("GetVehicleColours", vehicle)
+        props.color1, props.color2 = primary, secondary
+        local pearl, wheels = call("GetVehicleExtraColours", vehicle)
+        props.pearlescentColor, props.wheelColor = pearl, wheels
+        props.plateIndex = call("GetVehicleNumberPlateTextIndex", vehicle)
+        props.bodyHealth = call("GetVehicleBodyHealth", vehicle)
+        props.engineHealth = call("GetVehicleEngineHealth", vehicle)
+        props.tankHealth = call("GetVehiclePetrolTankHealth", vehicle)
+        props.fuelLevel = call("GetVehicleFuelLevel", vehicle)
+        props.dirtLevel = call("GetVehicleDirtLevel", vehicle)
+        props.windowTint = call("GetVehicleWindowTint", vehicle)
+        props.livery = call("GetVehicleLivery", vehicle)
+        props.wheels = call("GetVehicleWheelType", vehicle)
+        local modNames = { [0] = "modSpoilers", "modFrontBumper", "modRearBumper", "modSideSkirt", "modExhaust",
+            "modFrame", "modGrille", "modHood", "modFender", "modRightFender", "modRoof", "modEngine", "modBrakes",
+            "modTransmission", "modHorns", "modSuspension", "modArmor", [23] = "modFrontWheels", [24] = "modBackWheels" }
+        for index, name in pairs(modNames) do
+            props[name] = call("GetVehicleMod", vehicle, index)
+        end
+        props.modTurbo = call("IsToggleModOn", vehicle, 18)
+        props.modXenon = call("IsToggleModOn", vehicle, 22)
+        props.extras = {}
+        for id = 0, 20 do
+            if call("DoesExtraExist", vehicle, id) then
+                props.extras[tostring(id)] = call("IsVehicleExtraTurnedOn", vehicle, id) and 0 or 1
+            end
+        end
+        props.neonEnabled = {}
+        for i = 0, 3 do
+            props.neonEnabled[i + 1] = call("IsVehicleNeonLightEnabled", vehicle, i) or false
+        end
+        props.neonColor = { call("GetVehicleNeonLightsColour", vehicle) }
+        return props
+    end
+
+    function lib.setVehicleProperties(vehicle, props, fixVehicle)
+        if not vehicle or vehicle == 0 or type(props) ~= "table" then
+            return false
+        end
+        if props.plate then
+            call("SetVehicleNumberPlateText", vehicle, props.plate)
+        end
+        if props.plateIndex then
+            call("SetVehicleNumberPlateTextIndex", vehicle, props.plateIndex)
+        end
+        if props.color1 or props.color2 then
+            local p, s = call("GetVehicleColours", vehicle)
+            call("SetVehicleColours", vehicle, type(props.color1) == "number" and props.color1 or p or 0,
+                type(props.color2) == "number" and props.color2 or s or 0)
+        end
+        if props.pearlescentColor or props.wheelColor then
+            local p, w = call("GetVehicleExtraColours", vehicle)
+            call("SetVehicleExtraColours", vehicle, props.pearlescentColor or p or 0, props.wheelColor or w or 0)
+        end
+        if props.bodyHealth then
+            call("SetVehicleBodyHealth", vehicle, props.bodyHealth + 0.0)
+        end
+        if props.engineHealth then
+            call("SetVehicleEngineHealth", vehicle, props.engineHealth + 0.0)
+        end
+        if props.tankHealth then
+            call("SetVehiclePetrolTankHealth", vehicle, props.tankHealth + 0.0)
+        end
+        if props.fuelLevel then
+            call("SetVehicleFuelLevel", vehicle, props.fuelLevel + 0.0)
+        end
+        if props.dirtLevel then
+            call("SetVehicleDirtLevel", vehicle, props.dirtLevel + 0.0)
+        end
+        if props.windowTint then
+            call("SetVehicleWindowTint", vehicle, props.windowTint)
+        end
+        if props.wheels then
+            call("SetVehicleWheelType", vehicle, props.wheels)
+        end
+        if props.livery then
+            call("SetVehicleLivery", vehicle, props.livery)
+        end
+        call("SetVehicleModKit", vehicle, 0)
+        local modIdx = { modSpoilers = 0, modFrontBumper = 1, modRearBumper = 2, modSideSkirt = 3, modExhaust = 4,
+            modFrame = 5, modGrille = 6, modHood = 7, modFender = 8, modRightFender = 9, modRoof = 10, modEngine = 11,
+            modBrakes = 12, modTransmission = 13, modHorns = 14, modSuspension = 15, modArmor = 16,
+            modFrontWheels = 23, modBackWheels = 24 }
+        for name, index in pairs(modIdx) do
+            if props[name] then
+                call("SetVehicleMod", vehicle, index, props[name], false)
+            end
+        end
+        if props.modTurbo ~= nil then
+            call("ToggleVehicleMod", vehicle, 18, props.modTurbo)
+        end
+        if props.modXenon ~= nil then
+            call("ToggleVehicleMod", vehicle, 22, props.modXenon)
+        end
+        if type(props.extras) == "table" then
+            for id, off in pairs(props.extras) do
+                call("SetVehicleExtra", vehicle, tonumber(id), off == 1)
+            end
+        end
+        if type(props.neonEnabled) == "table" then
+            for i = 1, 4 do
+                if props.neonEnabled[i] ~= nil then
+                    call("SetVehicleNeonLightEnabled", vehicle, i - 1, props.neonEnabled[i])
+                end
+            end
+        end
+        if type(props.neonColor) == "table" and #props.neonColor == 3 then
+            call("SetVehicleNeonLightsColour", vehicle, props.neonColor[1], props.neonColor[2], props.neonColor[3])
+        end
+        if fixVehicle then
+            call("SetVehicleFixed", vehicle)
+        end
+        return true
+    end
+end
 
 return lib

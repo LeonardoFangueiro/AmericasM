@@ -11,6 +11,7 @@ members = [
     "crates/americasm-script-lua",
     "crates/americasm-script-cs",
     "crates/americasm-script-node",
+    "crates/americasm-script-qjs",
     "crates/americasm-script-js",
     "crates/americasm-script-wasm",
     "crates/americasm-typescript",
@@ -49,6 +50,7 @@ americasm-scripting = { path = "crates/americasm-scripting" }
 americasm-script-lua = { path = "crates/americasm-script-lua" }
 americasm-script-cs = { path = "crates/americasm-script-cs" }
 americasm-script-node = { path = "crates/americasm-script-node" }
+americasm-script-qjs = { path = "crates/americasm-script-qjs" }
 americasm-script-js = { path = "crates/americasm-script-js" }
 americasm-script-wasm = { path = "crates/americasm-script-wasm" }
 americasm-typescript = { path = "crates/americasm-typescript" }

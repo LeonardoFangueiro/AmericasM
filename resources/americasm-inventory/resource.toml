@@ -26,8 +26,13 @@ server = [
     { name = "HasItem", params = ["src: integer", "itemId: string", "minQty?: integer"], returns = "boolean", description = "Returns true if player holds at least minQty of an item." },
     { name = "TransferItem", params = ["fromSrc: integer", "toSrc: integer", "itemId: string", "qty: integer"], returns = "table", description = "Atomically transfers items between two players." },
     { name = "DropItem", params = ["src: integer", "itemId: string", "qty: integer"], returns = "table", description = "Drops items from inventory and spawns a synced WorldProp pickup." },
+    { name = "RegisterItems", params = ["defs: table"], returns = "table", description = "Adds items at runtime: { [id] = { label, weight (grams), stack, maxStack, usable, description } }. Built-in items are kept; using a usable one raises cta:inventory:itemUsed." },
+    { name = "GetItemDefs", params = [], returns = "table", description = "Every known item: label, weightGrams, stackable, maxStack, usable, description." },
+    { name = "GetFreshness", params = ["src: integer"], returns = "table", description = "Food that goes bad: { [itemId] = { seconds left per unit, oldest first } }. Items get a shelf life with shelfLifeMinutes (or ox_inventory's degrade)." },
     { name = "PickupDrop", params = ["src: integer", "dropId: integer"], returns = "table", description = "Picks up a nearby synced WorldProp drop and deletes its prop entity." },
 ]
 client = [
+    { name = "OpenMenu", params = [], returns = "nil", description = "Opens the inventory menu." },
+    { name = "GetFreshness", params = [], returns = "table", description = "Food that goes bad: { [itemId] = text such as \"goes bad in 12 min\" }." },
     { name = "GetLocalInventory", params = [], returns = "table", description = "Returns locally mirrored inventory state." },
 ]

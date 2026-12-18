@@ -3,11 +3,14 @@ api_version = 2
 name = "americasm-emotes"
 version = "1.0.0"
 author = "AmericasM Core"
-description = "Emote wheel for any game mode: press F5 (or /emotes), pick an emote with the mouse, everyone nearby sees it. Centre button stops the emote."
-dependencies = []
+description = "Emotes for any game mode: F5 opens a wheel of your favourites, /emotes the full list by category with search, where you can also change the wheel. Everyone nearby sees it."
+dependencies = ["americasm-lib"]
 
 [capabilities]
 nui = true
+
+[imports]
+shared = ["@americasm-lib/init.lua"]
 
 [scripts]
 shared = ["shared/config.lua"]
@@ -29,5 +32,8 @@ client = [
     { name = "OpenWheel", params = [], returns = "boolean", description = "Opens the emote wheel." },
     { name = "CloseWheel", params = [], returns = "boolean", description = "Closes the emote wheel." },
     { name = "GetEmotes", params = [], returns = "table[]", description = "The emotes on the wheel: { id, label, dict, clip, flags }." },
+    { name = "GetFavourites", params = [], returns = "string[]", description = "The emote ids on the player's wheel, in order (saved on this PC)." },
+    { name = "SetFavourite", params = ["id: string", "on: boolean"], returns = "boolean", description = "Adds an emote to the wheel or removes it; false when nothing changed (unknown id, already there, wheel full)." },
+    { name = "SearchEmote", params = ["query: string"], returns = "string?", description = "The emote id a typed name means: id, label, or a unique start of either." },
     { name = "PlayEmoteById", params = ["id: string"], returns = "boolean", description = "Plays a wheel emote by id (synced to nearby players)." },
 ]

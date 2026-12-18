@@ -102,7 +102,7 @@ type AmericasmEventHandler<Name extends string> = Name extends keyof AmericasmBu
   : (this: void, ...args: any[]) => void;
 
 /**
- * Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
+ * Registers a handler function for a local, engine-originated, or registered network event. Built-in server events include `playerConnecting`, `playerJoining`, `playerDropped`, `playerDied`, `OnWeaponDamage`, `americasm:playerReady` (once per connection, with `source`, when the player is in the world on the server's spawn as their saved character; clients get it too, with `x, y, z, heading`), `onNetEventRateLimited(player, eventName)` (see `SetNetEventRateLimit`), and `americasm:shotFired(source, data)` where `data` is `{ source, weaponHash, x, y, z, hit, victimId, count }` (coalesced to <= ~10 events/s per player via `count`).
  * @param eventName - Name of the event to listen for (e.g. `onResourceStart`, `americasm:shotFired`).
  * @param handler - Callback receiving event arguments.
  */
@@ -156,6 +156,18 @@ declare function GetStateBag(this: void, bagName: string, key: string): any;
 declare function SetStateBag(this: void, bagName: string, key: string, value: any, replicated?: boolean): void;
 
 /**
+ * Returns true while a server script holds the player at the spawn (SetPlayerSpawnHold). On a client, no id means the local player.
+ * @param playerId - The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerSpawnHeld(this: void, playerId?: number): boolean;
+
+/**
+ * Returns true while a server script made the player invincible (SetPlayerInvincible). On a client, no id means the local player.
+ * @param playerId - The player's server id (client: defaults to the local player).
+ */
+declare function IsPlayerInvincible(this: void, playerId?: number): boolean;
+
+/**
  * Returns the number of currently connected players in the session.
  */
 declare function GetPlayersCount(this: void): number;
@@ -170,6 +182,56 @@ declare function GetPlayers(this: void): string[];
  * @param resourceName - Resource folder name.
  */
 declare function GetResourceState(this: void, resourceName: string): string;
+
+/**
+ * Runs a .lua file of this resource (listed in its scripts or files) and returns what the file returns. What `lib.require` and `require` use.
+ * @param path - Path inside the resource, such as "modules/utils.lua".
+ * @param resource - Must be this resource's name when given.
+ */
+declare function LoadResourceModule(this: void, path: string, resource?: string): any;
+
+/**
+ * Reads a value from a resource's manifest, as in FiveM: name, version, author, description, dependency, provide, fx_version and lua54. Returns nil when the resource or value is unknown.
+ * @param resource - Resource name (a name another resource provides works too).
+ * @param key - Metadata key, such as "version".
+ * @param index - Which value, from 0, for keys with several values (dependency). Default 0.
+ */
+declare function GetResourceMetadata(this: void, resource: string, key: string, index?: number): string | undefined;
+
+/**
+ * How many values a resource's manifest has for a metadata key (0 when none).
+ * @param resource - Resource name.
+ * @param key - Metadata key, such as "dependency".
+ */
+declare function GetNumResourceMetadata(this: void, resource: string, key: string): number;
+
+/**
+ * Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+ */
+declare function GetRegisteredCommands(this: void): Record<string, any>;
+
+/**
+ * The command names one resource registered with `RegisterCommand` (empty list when none).
+ * @param resource - Resource name.
+ */
+declare function GetResourceCommands(this: void, resource: string): string[];
+
+/**
+ * The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+ * @param bagName - State bag name.
+ */
+declare function GetStateBagKeys(this: void, bagName: string): string[];
+
+/**
+ * How many resources are loaded on this side, the calling resource included.
+ */
+declare function GetNumResources(this: void): number;
+
+/**
+ * The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.
+ * @param index - Position from 0 to `GetNumResources() - 1`.
+ */
+declare function GetResourceByFindIndex(this: void, index: number): string | undefined;
 
 /**
  * Returns a character's display name, or nil until the appearance is available.
@@ -251,6 +313,34 @@ declare function GetConvarInt(this: void, name: string, defaultValue: number): n
  * @param key - KVP key (1..=128 bytes, no NUL).
  */
 declare function GetResourceKvpString(this: void, key: string): string | undefined;
+
+/**
+ * Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpString(this: void, resource: string, key: string): string | undefined;
+
+/**
+ * Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpInt(this: void, resource: string, key: string): number;
+
+/**
+ * Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param key - KVP key (1..=128 bytes, no NUL).
+ */
+declare function GetExternalKvpFloat(this: void, resource: string, key: string): number;
+
+/**
+ * Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.
+ * @param resource - Name of the resource that owns the value.
+ * @param prefix - Only keys that start with this.
+ */
+declare function StartFindExternalKvp(this: void, resource: string, prefix?: string): number;
 
 /**
  * Reads a persistent integer KVP value owned strictly by the calling resource (returns 0 if unset).
@@ -375,6 +465,22 @@ declare function GetVehicleState(this: void, netId: number): Record<string, any>
  * @param playerId - The player; the local player when left out.
  */
 declare function GetPlayerSeatbelt(this: void, playerId?: number): boolean;
+
+/**
+ * Starts a named span for `profiler record` (console or F8); end it with ProfilerExitScope. Costs nothing while no recording runs.
+ * @param name - What the span measures, shown in the saved trace.
+ */
+declare function ProfilerEnterScope(this: void, name: string): void;
+
+/**
+ * Ends the span the last ProfilerEnterScope started.
+ */
+declare function ProfilerExitScope(this: void): void;
+
+/**
+ * True while `profiler record` runs, so a script can add detail only then.
+ */
+declare function ProfilerIsRecording(this: void): boolean;
 
 /**
  * Distance between two points; with `useZ == false` (or nil) height is ignored.

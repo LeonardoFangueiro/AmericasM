@@ -354,6 +354,13 @@ internal sealed class Resource
         static readonly AssemblyLoadContext Runtime =
             GetLoadContext(typeof(Resource).Assembly) ?? Default;
 
+        static readonly Lazy<Assembly?> CitizenFxApi = new(() =>
+        {
+            var dir = Path.GetDirectoryName(typeof(Resource).Assembly.Location);
+            var file = string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "CitizenFX.Core.Server.dll");
+            return file != null && File.Exists(file) ? Runtime.LoadFromAssemblyPath(file) : null;
+        });
+
         static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
@@ -454,6 +461,11 @@ internal sealed class Resource
             if (assemblyName.Name == typeof(Resource).Assembly.GetName().Name)
             {
                 return Runtime.LoadFromAssemblyName(assemblyName);
+            }
+            // FiveM's server C# API ships beside the runtime and is shared by every resource.
+            if (assemblyName.Name is "CitizenFX.Core.Server" or "CitizenFX.Core")
+            {
+                return CitizenFxApi.Value;
             }
             if (!IsSafeAssemblyName(assemblyName.Name))
             {

@@ -50,6 +50,20 @@ pub const WM_APP_SYNC_TITLE: u32 = 0x8044;
 /// Attach the NUI browser on the window's thread (a server loading page waits for it).
 pub const WM_APP_ATTACH_NUI: u32 = 0x8045;
 /// A `WM_APP_ATTACH_NUI` is posted and not handled yet.
+/// A client script turned the text chat off (`SetTextChatEnabled(false)`): the chat key does
+/// not open it. Reset when the session ends.
+static SCRIPT_CHAT_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// `SetTextChatEnabled(enabled)` from a client script.
+pub fn set_script_chat_enabled(enabled: bool) {
+    SCRIPT_CHAT_DISABLED.store(!enabled, Ordering::Relaxed);
+}
+
+/// Whether the chat key may open the chat (no script turned it off).
+pub fn script_chat_enabled() -> bool {
+    !SCRIPT_CHAT_DISABLED.load(Ordering::Relaxed)
+}
+
 static NUI_ATTACH_POSTED: AtomicBool = AtomicBool::new(false);
 
 pub const VK_BACK: u32 = 0x08;
@@ -771,7 +785,7 @@ where
                 let chat_vk = BOUND_VK_CHAT.load(Ordering::Relaxed);
                 let scoreboard_vk = BOUND_VK_SCOREBOARD.load(Ordering::Relaxed);
                 let ptt_vk = BOUND_VK_VOICE_PTT.load(Ordering::Relaxed);
-                if vk == chat_vk {
+                if vk == chat_vk && script_chat_enabled() {
                     ui.chat_open = true;
                     ui.chat_input.clear();
                     ui.chat_select_all = false;
