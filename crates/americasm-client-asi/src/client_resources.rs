@@ -5651,21 +5651,63 @@ mod prefetch_tests {
         files: HashMap<String, Vec<u8>>,
         delay: Duration,
     ) -> (SocketAddr, Arc<AtomicU64>) {
+        let (addr, hits, _peak) = serve_assets_gated(files, delay, None);
+        (addr, hits)
+    }
+
+    /// What [`serve_assets_gated`] measures about the requests in flight at once.
+    struct Overlap {
+        /// Most requests the server has held open at the same moment.
+        peak: AtomicU64,
+    }
+
+    /// Like [`serve_assets`], and also records the most requests held open at once. With
+    /// `rendezvous = Some((n, give_up))` the server holds each request until `n` are open
+    /// together (then answers all of them, and every later request at once), or until `give_up`
+    /// has passed since the first one arrived. A client that really fetches `n` files in parallel
+    /// therefore reaches `peak == n` however slow or stalled the machine is, with no timing
+    /// involved; a serial client cannot, and only costs one `give_up`.
+    fn serve_assets_gated(
+        files: HashMap<String, Vec<u8>>,
+        delay: Duration,
+        rendezvous: Option<(u64, Duration)>,
+    ) -> (SocketAddr, Arc<AtomicU64>, Arc<Overlap>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let hits = Arc::new(AtomicU64::new(0));
+        let overlap = Arc::new(Overlap {
+            peak: AtomicU64::new(0),
+        });
+        let open = Arc::new(AtomicU64::new(0));
+        let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let files = Arc::new(files);
         let seen = hits.clone();
+        let tracked = overlap.clone();
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let (files, seen) = (files.clone(), seen.clone());
+                let (open, released, tracked) = (open.clone(), released.clone(), tracked.clone());
                 thread::spawn(move || {
                     let mut req = [0u8; 1024];
                     let n = stream.read(&mut req).unwrap_or(0);
                     let line = String::from_utf8_lossy(&req[..n]);
                     let path = line.split_whitespace().nth(1).unwrap_or("");
                     seen.fetch_add(1, Ordering::Relaxed);
+                    let now_open = open.fetch_add(1, Ordering::SeqCst) + 1;
+                    tracked.peak.fetch_max(now_open, Ordering::SeqCst);
+                    if let Some((want, give_up)) = rendezvous {
+                        let deadline = Instant::now() + give_up;
+                        while !released.load(Ordering::SeqCst) {
+                            if open.load(Ordering::SeqCst) >= want {
+                                released.store(true, Ordering::SeqCst);
+                            } else if Instant::now() >= deadline {
+                                break;
+                            } else {
+                                thread::sleep(Duration::from_millis(1));
+                            }
+                        }
+                    }
                     thread::sleep(delay);
                     let hex = path.strip_prefix("/asset/").unwrap_or("");
                     let resp = match files.get(hex) {
@@ -5681,10 +5723,11 @@ mod prefetch_tests {
                         None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
                     };
                     let _ = stream.write_all(&resp);
+                    open.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         });
-        (addr, hits)
+        (addr, hits, overlap)
     }
 
     fn manifest(count: usize) -> (AuthenticatedManifestMap, HashMap<String, Vec<u8>>) {
@@ -5702,12 +5745,21 @@ mod prefetch_tests {
         (BTreeMap::from([("res".to_owned(), files)]), served)
     }
 
+    /// The prefetch fetches [`PREFETCH_WORKERS`] files at once. The server holds every request
+    /// until that many are open together, so the test passes only if the client really opened
+    /// them in parallel, and it does so on a loaded or stalled machine too: it measures how many
+    /// requests overlapped, never how long anything took. A serial client leaves the peak at 1.
     #[test]
     fn prefetch_stores_every_missing_file_in_parallel() {
         let (auth, served) = manifest(16);
-        // Long enough that scheduling noise on a loaded machine stays small next to it.
-        let delay = Duration::from_millis(200);
-        let (addr, hits) = serve_assets(served, delay);
+        // A hang guard, not a speed bound: a parallel client is released as soon as its
+        // workers have all connected, however long that takes within this window.
+        let give_up = Duration::from_secs(5);
+        let (addr, hits, overlap) = serve_assets_gated(
+            served,
+            Duration::ZERO,
+            Some((PREFETCH_WORKERS as u64, give_up)),
+        );
         let root = unique_dir("parallel");
         let mut cache =
             ResourceCacheStore::open(root.join("c"), vfs_budget_bytes(ServerProfile::default()))
@@ -5715,14 +5767,15 @@ mod prefetch_tests {
         let mut priv_cache =
             ResourceCacheStore::open(root.join("p"), vfs_budget_bytes(ServerProfile::default()))
                 .unwrap();
-        let started = Instant::now();
         let stored = prefetch_missing_assets(addr, &auth, &mut cache, &mut priv_cache);
-        let took = started.elapsed();
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(stored, 16);
         assert_eq!(hits.load(Ordering::Relaxed), 16);
-        // One file at a time would take 16 x 200 ms = 3.2 s.
-        assert!(took < delay * 10, "prefetch took {took:?}");
+        let peak = overlap.peak.load(Ordering::SeqCst);
+        assert!(
+            peak >= PREFETCH_WORKERS as u64,
+            "at most {peak} downloads were open at once, expected {PREFETCH_WORKERS}"
+        );
         assert!(missing_assets(&auth, &cache, &priv_cache).is_empty());
     }
 
