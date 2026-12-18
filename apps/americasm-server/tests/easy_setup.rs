@@ -100,21 +100,49 @@ fn first_run_generates_default_server_cfg_prints_join_info_and_keeps_running() {
         .spawn()
         .unwrap();
 
-    // Give the server time to generate server.cfg, start resources, and bind.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !dir.join("server.cfg").exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    std::thread::sleep(Duration::from_millis(1200));
+    // Read the child's output while it runs, so the test can wait for the server to say that
+    // its resources are loaded instead of guessing how long a debug build on a busy machine
+    // needs. (Both pipes are drained on threads: a full pipe would stall the child.)
+    let (loaded_tx, loaded_rx) = std::sync::mpsc::channel::<()>();
+    let child_stdout = child.stdout.take().unwrap();
+    let stdout_reader = std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut text = String::new();
+        let mut loaded_sent = false;
+        for line in std::io::BufReader::new(child_stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if !loaded_sent && line.contains("Resources Loaded") {
+                loaded_sent = true;
+                let _ = loaded_tx.send(());
+            }
+            text.push_str(&line);
+            text.push('\n');
+        }
+        text
+    });
+    let mut child_stderr = child.stderr.take().unwrap();
+    let stderr_reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut text = String::new();
+        let _ = child_stderr.read_to_string(&mut text);
+        text
+    });
+
+    // The server prints its boot banner (with the resource count) once it has started its
+    // resources. If it never does, go on after the cap: the assertions below then fail with the
+    // output that was printed.
+    let _ = loaded_rx.recv_timeout(Duration::from_secs(120));
     if let Some(mut stdin) = child.stdin.take() {
         let _ = writeln!(stdin, "quit");
     }
-    let output = child.wait_with_output().unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let status = child.wait().unwrap();
+    let stdout = stdout_reader.join().unwrap();
+    let stderr = stderr_reader.join().unwrap();
 
     assert!(
-        output.status.success(),
+        status.success(),
         "first run should start cleanly and exit 0 on quit.\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
     );
 
