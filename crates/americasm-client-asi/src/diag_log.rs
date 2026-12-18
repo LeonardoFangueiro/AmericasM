@@ -579,6 +579,18 @@ pub const WRITER_BATCH: usize = 512;
 /// Lines dropped because the queue was full, not yet reported in the log.
 static DROPPED_LINES: AtomicU64 = AtomicU64::new(0);
 
+/// Lines [`log`] wrote to the files itself, on the caller's thread, because the writer thread
+/// was not there to take them. Stays 0 while the writer runs.
+static CALLER_THREAD_WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// How many lines [`log`] has written on its caller's thread so far (see
+/// [`CALLER_THREAD_WRITES`]). For tests: a caller that hands its lines to the writer thread
+/// leaves this at 0, whatever the speed of the disk or the machine.
+#[doc(hidden)]
+pub fn caller_thread_writes() -> u64 {
+    CALLER_THREAD_WRITES.load(Ordering::Relaxed)
+}
+
 /// Writes one batch: the lines of each file in the order they were logged, with one call of
 /// `write` per file and stretch, and each flush answered after everything before it.
 pub fn write_batch(batch: Vec<WriterMsg>, write: &mut dyn FnMut(&Path, &[String])) {
@@ -681,6 +693,7 @@ pub fn log(category: &str, detail: &str) {
         st.sinks.clone()
     };
     let Some(tx) = writer() else {
+        CALLER_THREAD_WRITES.fetch_add(1, Ordering::Relaxed);
         for path in paths {
             let _ = append_line_rolling(&path, &line);
         }
@@ -692,6 +705,7 @@ pub fn log(category: &str, detail: &str) {
             DROPPED_LINES.fetch_add(1, Ordering::Relaxed);
         }
         Err(TrySendError::Disconnected(WriterMsg::Line { sinks, line })) => {
+            CALLER_THREAD_WRITES.fetch_add(1, Ordering::Relaxed);
             for path in sinks {
                 let _ = append_line_rolling(&path, &line);
             }
@@ -1049,7 +1063,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("logs").join(DIAGNOSTIC_LOG_FILENAME);
         if crate::sp_isolation::guard_mp_write_path(&path).is_err() {
-            // The write guard does not know this platform's temp folder.
+            // The write guard does not know this platform's temp folder. Say so, and on CI,
+            // where it must know it, fail instead of passing without having checked anything.
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "the write guard rejects the temp folder on CI: {}",
+                path.display()
+            );
+            eprintln!("SKIPPED: the write guard does not know this platform's temp folder");
             return;
         }
         let lines: Vec<String> = (0..5).map(|k| format!("line {k}")).collect();

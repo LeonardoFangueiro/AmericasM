@@ -3,9 +3,11 @@
 //! session is process-wide.
 
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use americasm::diag_log::{DIAGNOSTIC_LOG_FILENAME, flush, init_session, log};
+use americasm::diag_log::{
+    DIAGNOSTIC_LOG_FILENAME, caller_thread_writes, flush, init_session, log,
+};
 use americasm::sp_isolation::guard_mp_write_path;
 
 #[test]
@@ -14,7 +16,14 @@ fn logged_lines_reach_the_file_whole_and_in_order_off_the_callers_thread() {
     let _ = fs::remove_dir_all(&root);
     let path = root.join("logs").join(DIAGNOSTIC_LOG_FILENAME);
     if guard_mp_write_path(&path).is_err() {
-        // The write guard does not know this platform's temp folder.
+        // The write guard does not know this platform's temp folder. Say so, and on CI, where
+        // it must know it, fail instead of passing without having checked anything.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "the write guard rejects the temp folder on CI: {}",
+            path.display()
+        );
+        eprintln!("SKIPPED: the write guard does not know this platform's temp folder");
         return;
     }
     // SAFETY: this test binary has one test, so no other thread reads the environment now.
@@ -22,11 +31,9 @@ fn logged_lines_reach_the_file_whole_and_in_order_off_the_callers_thread() {
     init_session(None, false, "");
 
     const LINES: usize = 1000;
-    let started = Instant::now();
     for k in 0..LINES {
         log("writer_test", &format!("line={k}"));
     }
-    let logging_took = started.elapsed();
     assert!(flush(Duration::from_secs(30)), "the writer answers a flush");
 
     let text = fs::read_to_string(&path).expect("the log file exists after a flush");
@@ -43,10 +50,12 @@ fn logged_lines_reach_the_file_whole_and_in_order_off_the_callers_thread() {
     );
 
     // A thousand lines used to be a thousand open, write and close rounds on the caller's
-    // thread (about eight seconds in the game). Handing them over takes no time to speak of.
-    assert!(
-        logging_took < Duration::from_secs(2),
-        "logging 1000 lines took {logging_took:?}"
+    // thread (about eight seconds in the game). Now the caller only hands them over: none of
+    // the lines was written on this thread, whatever the disk or the machine is doing.
+    assert_eq!(
+        caller_thread_writes(),
+        0,
+        "`log` wrote lines itself instead of handing them to the writer thread"
     );
 
     // A flush with nothing waiting answers too.
