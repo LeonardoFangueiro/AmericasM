@@ -3,11 +3,14 @@
 
 The upstream tree is not fully rustfmt-clean, so `cargo fmt --check` would fail on every change.
 This checks only the lines a change adds or modifies (and whole new files), using the repository
-rustfmt.toml. Usage: fmt-changed.py <base> <head>
+rustfmt.toml. Usage: fmt-changed.py <base> <head> [<upstream>]
+With <upstream> (the upstream dev), lines the head shares with upstream are not ours: a sync
+merge brings upstream's own formatting and is not judged on it.
 """
 import os, re, subprocess, sys
 
 base, head = sys.argv[1], sys.argv[2]
+upstream = sys.argv[3] if len(sys.argv) > 3 else None
 
 
 def git(*args):
@@ -26,6 +29,12 @@ for f in files:
     for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", git("diff", "-U0", "--no-renames", f"{base}...{head}", "--", f), re.M):
         start, count = int(m.group(1)), int(m.group(2) or 1)
         lines.update(range(start, start + max(count, 1)))
+    if upstream:
+        ours = set()
+        for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", git("diff", "-U0", "--no-renames", upstream, head, "--", f), re.M):
+            start, count = int(m.group(1)), int(m.group(2) or 1)
+            ours.update(range(start, start + max(count, 1)))
+        lines &= ours
     changed[f] = lines
 
 out = subprocess.run(["rustfmt", "--edition", "2024", "--check", *files], capture_output=True, text=True).stdout

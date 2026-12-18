@@ -20,7 +20,7 @@ import json, os, re, subprocess, sys
 
 COMPONENTS = {
     "core": {"linux": "proto aob resources scripting vfs typescript", "windows": "proto aob resources scripting vfs typescript"},
-    "scripting": {"linux": "script-lua script-cs script-js script-wasm", "windows": "script-lua script-cs script-js script-wasm script-node"},
+    "scripting": {"linux": "script-lua script-cs script-js script-wasm script-qjs", "windows": "script-lua script-cs script-js script-wasm script-qjs script-node"},
     "node": {"linux": "script-node"},
     "server": {"linux": "server webpanel", "windows": "server webpanel"},
     "tools": {"linux": "cli api-docgen diag pcap bench assetconv", "windows": "cli api-docgen diag pcap bench assetconv"},

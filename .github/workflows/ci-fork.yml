@@ -94,6 +94,16 @@ jobs:
         run: sh tools/gen-api.sh --check
       - name: No gradients in resources/ (Flat Industrial design)
         run: "! grep -rn 'gradient(' resources"
+      - name: Fork CI has every .NET build step the upstream ci.yml has
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          up = set(re.findall(r"dotnet build [^\n]+", open(".github/workflows/ci.yml").read()))
+          ours = set(re.findall(r"dotnet build [^\n]+", open(".github/workflows/fork-component.yml").read()))
+          missing = sorted(up - ours)
+          print("upstream:", len(up), "ours:", len(ours), "missing:", missing)
+          sys.exit(1 if missing else 0)
+          EOF
       - name: Planner covers every workspace crate
         run: python3 tools/ci/fork-components.py check
 
@@ -220,7 +230,8 @@ jobs:
           if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"
           elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then base="$BEFORE"
           else base="HEAD~1"; fi
-          python3 tools/ci/fmt-changed.py "$base" HEAD
+          up=""; git rev-parse -q --verify origin/dev >/dev/null && up=origin/dev
+          python3 tools/ci/fmt-changed.py "$base" HEAD $up
 
   msrv:
     needs: plan
