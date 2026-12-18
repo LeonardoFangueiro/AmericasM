@@ -9,6 +9,9 @@ on:
       - main
       - dev
       - dev/**
+      # Work branches: CI on the exact commit that will be fast-forwarded into dev
+      # (dev and main only accept commits with green checks, docs/GATE.md).
+      - team/**
   pull_request:
   workflow_dispatch:
 
