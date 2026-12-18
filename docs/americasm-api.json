@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 27,
-    "functions": 318,
+    "functions": 321,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -1165,6 +1165,80 @@
       "returns": "integer",
       "side": "shared",
       "summary": "How many values a resource's manifest has for a metadata key (0 when none)."
+    },
+    {
+      "aliases": [],
+      "category": "Resources",
+      "example": "for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end",
+      "name": "GetRegisteredCommands",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "table",
+          "variadic": false
+        }
+      ],
+      "returns": "table",
+      "side": "shared",
+      "summary": "Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows."
+    },
+    {
+      "aliases": [],
+      "category": "Resources",
+      "example": "print(table.concat(GetResourceCommands('my-res'), ', '))",
+      "name": "GetResourceCommands",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Resource name.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "string[]",
+          "variadic": false
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The command names one resource registered with `RegisterCommand` (empty list when none)."
+    },
+    {
+      "aliases": [],
+      "category": "StateBags",
+      "example": "for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end",
+      "name": "GetStateBagKeys",
+      "overloads": [],
+      "params": [
+        {
+          "description": "State bag name.",
+          "name": "bagName",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "string[]",
+          "variadic": false
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it."
     },
     {
       "aliases": [],

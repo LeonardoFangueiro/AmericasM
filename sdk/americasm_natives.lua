@@ -773,6 +773,20 @@ function GetResourceMetadata(resource, key, index) end
 ---@return integer
 function GetNumResourceMetadata(resource, key) end
 
+--- [shared] Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+---@return table
+function GetRegisteredCommands() end
+
+--- [shared] The command names one resource registered with `RegisterCommand` (empty list when none).
+---@param resource string Resource name.
+---@return string[]
+function GetResourceCommands(resource) end
+
+--- [shared] The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+---@param bagName string State bag name.
+---@return string[]
+function GetStateBagKeys(bagName) end
+
 --- [shared] How many resources are loaded on this side, the calling resource included.
 ---@return integer
 function GetNumResources() end

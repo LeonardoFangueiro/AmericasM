@@ -219,6 +219,7 @@ function Compat.GetConvar(key, defaultValue)
     if type(key) ~= "string" or key == "" then
         return defaultValue or ""
     end
+    Compat.NoteConvarRead(key)
     if type(GetConvar) == "function" then
         return GetConvar(key, defaultValue or "")
     end
@@ -240,6 +241,114 @@ function Compat.GetConvarInt(key, defaultValue)
         return GetConvarInt(key, fallback)
     end
     return fallback
+end
+
+--- `GetConvarFloat(name, default)`.
+function Compat.GetConvarFloat(key, defaultValue)
+    local fallback = tonumber(defaultValue) or 0.0
+    local raw = Compat.GetConvar(key, nil)
+    return tonumber(raw) or fallback
+end
+
+--- `GetStateBagValue(bagName, key)`: same as the native `GetStateBag`.
+function Compat.GetStateBagValue(bagName, key)
+    return readStateBag(bagName, key)
+end
+
+-- Convar change listeners. The host has no list of convars, so a listener sees a change in
+-- (a) a convar named exactly by its filter, checked every 500 ms, and (b) a convar matching a
+-- wildcard filter (`*` anywhere) that was read through the compat GetConvar/GetConvarInt/
+-- GetConvarFloat/GetConvarBool before. Console `set` commands show up the same way.
+local convarListeners = {}
+local convarNextHandle = 1
+local convarSeen = {}
+local convarPolling = false
+
+local function convarMatches(filter, name)
+    if not filter:find("*", 1, true) then
+        return filter == name
+    end
+    local pattern = "^" .. filter:gsub("[%^%$%(%)%%%.%[%]%+%-%?]", "%%%0"):gsub("%*", ".*") .. "$"
+    return name:find(pattern) ~= nil
+end
+
+local function convarPoll()
+    for _, l in pairs(convarListeners) do
+        local names = {}
+        if not l.filter:find("*", 1, true) then
+            names[1] = l.filter
+        else
+            for name in pairs(convarSeen) do
+                if convarMatches(l.filter, name) then
+                    names[#names + 1] = name
+                end
+            end
+        end
+        for _, name in ipairs(names) do
+            local now = Compat.GetConvar(name, "")
+            if l.last[name] ~= nil and l.last[name] ~= now then
+                pcall(l.handler, name, nil)
+            end
+            l.last[name] = now
+        end
+    end
+end
+
+--- Records a convar name the resource reads, so wildcard listeners can follow it.
+function Compat.NoteConvarRead(name)
+    if type(name) == "string" and convarSeen[name] == nil then
+        local count = 0
+        for _ in pairs(convarSeen) do count = count + 1 end
+        if count < 1024 then
+            convarSeen[name] = true
+        end
+    end
+end
+
+function Compat.AddConvarChangeListener(filter, handler)
+    if type(filter) ~= "string" or filter == "" or type(handler) ~= "function" then
+        return -1
+    end
+    local handle = convarNextHandle
+    convarNextHandle = convarNextHandle + 1
+    convarListeners[handle] = { filter = filter, handler = handler, last = {} }
+    if not convarPolling and type(CreateThread) == "function" and type(Wait) == "function" then
+        convarPolling = true
+        CreateThread(function()
+            while next(convarListeners) ~= nil do
+                convarPoll()
+                Wait(500)
+            end
+            convarPolling = false
+        end)
+    end
+    return handle
+end
+
+function Compat.RemoveConvarChangeListener(handle)
+    convarListeners[handle] = nil
+end
+
+Compat._extraSelfTests = Compat._extraSelfTests or {}
+Compat._extraSelfTests[#Compat._extraSelfTests + 1] = function(check)
+    check(Compat.GetConvarFloat("am_selftest_no_such_convar", 1.5) == 1.5, "GetConvarFloat falls back to the default")
+    check(convarMatches("am_*_x", "am_a_x") and not convarMatches("am_*_x", "am_a_y") and convarMatches("a.b", "a.b") and not convarMatches("a.b", "axb"), "convar filters match")
+    local h = Compat.AddConvarChangeListener("am_selftest_listener", function() end)
+    check(type(h) == "number" and h > 0, "convar listener gets a handle")
+    Compat.RemoveConvarChangeListener(h)
+    check(Compat.AddConvarChangeListener(5, function() end) == -1, "bad convar filter refused")
+    if type(SetConvar) == "function" then
+        local fired = {}
+        local h2 = Compat.AddConvarChangeListener("am_selftest_fire", function(name) fired[#fired + 1] = name end)
+        SetConvar("am_selftest_fire", "a")
+        convarPoll()
+        SetConvar("am_selftest_fire", "b")
+        convarPoll()
+        convarPoll()
+        Compat.RemoveConvarChangeListener(h2)
+        check(#fired == 1 and fired[1] == "am_selftest_fire", "convar listener fires once per change")
+    end
+    check(Compat.GetStateBagValue("global", "am_selftest_no_key") == nil, "missing state bag key reads nil")
 end
 
 function Compat.GetResourceKvpString(key)
@@ -1567,6 +1676,10 @@ function Compat.SelfTest()
     check(Compat.SanitizePlate(nil) == "", "SanitizePlate of nil is empty")
     check(Compat.PlateForNetId(0) == "", "PlateForNetId of an invalid net ID is empty")
 
+    for _, extra in ipairs(Compat._extraSelfTests or {}) do
+        extra(check)
+    end
+
     return { ok = #failures == 0, checks = checks, failures = failures }
 end
 
@@ -1677,6 +1790,10 @@ function Compat.InstallGlobals()
         { "GetConvar", Compat.GetConvar },
         { "GetConvarInt", Compat.GetConvarInt },
         { "GetConvarBool", Compat.GetConvarBool },
+        { "GetConvarFloat", Compat.GetConvarFloat },
+        { "GetStateBagValue", Compat.GetStateBagValue },
+        { "AddConvarChangeListener", Compat.AddConvarChangeListener },
+        { "RemoveConvarChangeListener", Compat.RemoveConvarChangeListener },
         { "GetGameName", function() return "gta6" end },
         { "GetResourceKvpString", Compat.GetResourceKvpString },
         { "GetResourceKvpInt", Compat.GetResourceKvpInt },

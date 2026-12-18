@@ -2948,6 +2948,26 @@ How many values a resource's manifest has for a metadata key (0 when none).
 for i = 0, GetNumResourceMetadata('my-res', 'dependency') - 1 do print(GetResourceMetadata('my-res', 'dependency', i)) end
 ```
 
+### `GetRegisteredCommands() -> table` (`shared`)
+
+Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.
+
+```lua
+for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end
+```
+
+### `GetResourceCommands(resource: string) -> string[]` (`shared`)
+
+The command names one resource registered with `RegisterCommand` (empty list when none).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `resource` | `string` | Resource name. |
+
+```lua
+print(table.concat(GetResourceCommands('my-res'), ', '))
+```
+
 ### `GetNumResources() -> integer` (`shared`)
 
 How many resources are loaded on this side, the calling resource included.
@@ -3232,6 +3252,18 @@ Makes a key of a player's State Bag private: replicated writes to it reach that 
 ```lua
 SetPlayerStatePrivate(source, 'job:salary')
 SetStateBag('player:' .. source, 'job:salary', 1200, true)
+```
+
+### `GetStateBagKeys(bagName: string) -> string[]` (`shared`)
+
+The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `bagName` | `string` | State bag name. |
+
+```lua
+for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end
 ```
 
 ### `AddStateBagChangeHandler(keyFilter: string?, bagFilter: string?, handler: fun(bagName: string, key: string, value: any, reserved: integer, replicated: boolean)) -> integer` (`shared`)
