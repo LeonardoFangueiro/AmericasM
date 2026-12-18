@@ -84,6 +84,35 @@ fn step_and_drain(
     collected
 }
 
+/// Upper bound for a wait on something that must arrive. A wait that succeeds returns the moment
+/// its condition holds; the bound only stops a broken build from hanging the test.
+const WAIT_CAP: Duration = Duration::from_secs(20);
+
+/// Steps the server (at `now_override`, else the real clock) and polls every client, collecting
+/// their events, until `done` holds for what was collected or `WAIT_CAP` passes. Use it instead of
+/// [`step_and_drain`] when the test waits for an event: it does not guess how long the round trip
+/// takes. Returns the collected events and whether `done` held.
+fn step_until(
+    server: &mut Server,
+    clients: &mut [&mut ClientTransport],
+    now_override: Option<Instant>,
+    mut done: impl FnMut(&[Vec<ClientEvent>]) -> bool,
+) -> (Vec<Vec<ClientEvent>>, bool) {
+    let mut collected: Vec<Vec<ClientEvent>> = vec![Vec::new(); clients.len()];
+    let deadline = Instant::now() + WAIT_CAP;
+    while Instant::now() < deadline {
+        server.step(now_override.unwrap_or_else(Instant::now));
+        for (idx, c) in clients.iter_mut().enumerate() {
+            collected[idx].extend(c.poll().events);
+        }
+        if done(&collected) {
+            return (collected, true);
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    (collected, false)
+}
+
 fn place_player(client: &mut ClientTransport, pid: PlayerId, pos: [f32; 3], weapon_hash: u32) {
     client
         .send_local_state(&PlayerState {
@@ -422,7 +451,9 @@ fn t022_late_joiner_receives_active_ground_drop_list_and_expired_drops_despawn()
         pcap_dir: tmp.join("netdumps"),
         backup_dir: tmp.join("backups"),
         disable_sp_economy: false,
-        weapon_drop_expiry_secs: 5,
+        // Long enough that no real delay in this test can expire the drops by itself; the
+        // expiry is driven by the server clock further down.
+        weapon_drop_expiry_secs: 60,
         builtin_character_creator: false,
         ..ServerConfig::default()
     })
@@ -442,7 +473,9 @@ fn t022_late_joiner_receives_active_ground_drop_list_and_expired_drops_despawn()
     alice
         .send_net_event(EVENT_WEAPON_DROP_REQUEST, &r1.encode())
         .unwrap();
-    let evs1 = step_and_drain(&mut server, &mut [&mut alice], Duration::from_millis(120), None);
+    let (evs1, _) = step_until(&mut server, &mut [&mut alice], None, |evs| {
+        !extract_spawns(&evs[0]).is_empty()
+    });
     let mut spawns = extract_spawns(&evs1[0]);
 
     place_player(&mut alice, alice_id, [50.0, 60.0, 12.0], 0x5DD5_E66D);
@@ -455,7 +488,9 @@ fn t022_late_joiner_receives_active_ground_drop_list_and_expired_drops_despawn()
     alice
         .send_net_event(EVENT_WEAPON_DROP_REQUEST, &r2.encode())
         .unwrap();
-    let evs2 = step_and_drain(&mut server, &mut [&mut alice], Duration::from_millis(120), None);
+    let (evs2, _) = step_until(&mut server, &mut [&mut alice], None, |evs| {
+        !extract_spawns(&evs[0]).is_empty()
+    });
     spawns.extend(extract_spawns(&evs2[0]));
     assert_eq!(spawns.len(), 2, "two drops must spawn");
 
@@ -463,23 +498,12 @@ fn t022_late_joiner_receives_active_ground_drop_list_and_expired_drops_despawn()
     let mut dave = ClientTransport::new();
     dave.set_identity(PlayerIdentity::generate().unwrap());
     dave.connect(&addr.to_string(), "Dave", 0x1001).unwrap();
-    let mut dave_events = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut connected_at = None;
-    while Instant::now() < deadline {
-        server.step(Instant::now());
-        let _ = alice.poll();
-        let out = dave.poll();
-        dave_events.extend(out.events);
-        if dave.status() == ConnectionStatus::Connected && connected_at.is_none() {
-            connected_at = Some(Instant::now());
-        }
-        if connected_at.is_some_and(|t| t.elapsed() >= Duration::from_millis(200)) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(2));
-    }
-    let synced = extract_sync_drops(&dave_events);
+    // The ground list reaches the joiner some steps after it is connected: wait for it.
+    let (dave_events, _) = step_until(&mut server, &mut [&mut alice, &mut dave], None, |evs| {
+        extract_sync_drops(&evs[1]).len() >= 2
+    });
+    let dave_events = &dave_events[1];
+    let synced = extract_sync_drops(dave_events);
     assert_eq!(
         synced.len(),
         2,
@@ -491,13 +515,13 @@ fn t022_late_joiner_receives_active_ground_drop_list_and_expired_drops_despawn()
     assert_eq!(synced[1].ammo, 90);
     assert!(synced[1].attachments.is_empty());
 
-    // Advance server clock past 5 s expiry -> both drops must despawn cleanly for Alice & Dave!
-    let future = Instant::now() + Duration::from_secs(6);
-    let exp_evs = step_and_drain(
+    // Advance server clock past the 60 s expiry -> both drops must despawn cleanly for Alice & Dave!
+    let future = Instant::now() + Duration::from_secs(70);
+    let (exp_evs, _) = step_until(
         &mut server,
         &mut [&mut alice, &mut dave],
-        Duration::from_millis(160),
         Some(future),
+        |evs| extract_removes(&evs[0]).len() >= 2 && extract_removes(&evs[1]).len() >= 2,
     );
     for (idx, who) in [(0, "Alice"), (1, "Dave")] {
         let rems = extract_removes(&exp_evs[idx]);
@@ -1663,12 +1687,12 @@ fn t022_pickup_that_cannot_be_saved_keeps_the_gun_on_the_ground_and_tells_the_pl
         &WeaponPickupRequest { drop_id }.encode(),
     )
     .expect("send pickup");
-    let evs = step_and_drain(
-        &mut server,
-        &mut [&mut alice, &mut bob],
-        Duration::from_millis(200),
-        None,
-    );
+    // Wait for the refusal itself: it travels the same ordered lane as a hand-over or a removal
+    // would, so once it is here those are not coming. A fixed window could end before any of
+    // them had a chance to arrive.
+    let (evs, _) = step_until(&mut server, &mut [&mut alice, &mut bob], None, |evs| {
+        !extract_pickup_denied(&evs[1]).is_empty()
+    });
     assert_eq!(
         count_give_weapon(&evs[1], DEFAULT_PISTOL_ITEM),
         0,
@@ -1697,24 +1721,14 @@ fn t022_pickup_that_cannot_be_saved_keeps_the_gun_on_the_ground_and_tells_the_pl
     carol
         .connect(&addr.to_string(), "Carol", 0x1001)
         .expect("connect");
-    let mut carol_events = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut connected_at = None;
-    while Instant::now() < deadline {
-        server.step(Instant::now());
-        let _ = alice.poll();
-        let _ = bob.poll();
-        carol_events.extend(carol.poll().events);
-        if carol.status() == ConnectionStatus::Connected && connected_at.is_none() {
-            connected_at = Some(Instant::now());
-        }
-        if connected_at.is_some_and(|t| t.elapsed() >= Duration::from_millis(200)) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(2));
-    }
+    let (carol_events, _) = step_until(
+        &mut server,
+        &mut [&mut alice, &mut bob, &mut carol],
+        None,
+        |evs| extract_sync_drops(&evs[2]).iter().any(|d| d.id == drop_id),
+    );
     assert!(
-        extract_sync_drops(&carol_events)
+        extract_sync_drops(&carol_events[2])
             .iter()
             .any(|d| d.id == drop_id),
         "a late joiner still sees the gun on the ground"
@@ -1727,12 +1741,9 @@ fn t022_pickup_that_cannot_be_saved_keeps_the_gun_on_the_ground_and_tells_the_pl
         &WeaponPickupRequest { drop_id }.encode(),
     )
     .expect("send pickup again");
-    let evs = step_and_drain(
-        &mut server,
-        &mut [&mut alice, &mut bob],
-        Duration::from_millis(200),
-        None,
-    );
+    let (evs, _) = step_until(&mut server, &mut [&mut alice, &mut bob], None, |evs| {
+        count_give_weapon(&evs[1], DEFAULT_PISTOL_ITEM) >= 1 && !extract_removes(&evs[0]).is_empty()
+    });
     assert_eq!(count_give_weapon(&evs[1], DEFAULT_PISTOL_ITEM), 1);
     let removes = extract_removes(&evs[0]);
     assert_eq!(removes.len(), 1);
