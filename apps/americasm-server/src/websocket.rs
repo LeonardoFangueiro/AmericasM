@@ -1361,12 +1361,18 @@ mod tests {
 
     #[test]
     fn connection_caps_apply_per_resource() {
+        // The resolver keeps the sockets "connecting" until the test opens the gate, so the slots
+        // stay taken however long the test thread is paused. The wait has a cap so a failing
+        // test cannot hang the run.
+        let gate = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let resolver_gate = std::sync::Arc::clone(&gate);
         let m = WebSocketManager::with_guard(
             vec!["backend.example.com".to_owned()],
             is_forbidden_webhook_ip,
-            // Slow resolver keeps the sockets "connecting" while we count them.
-            Box::new(|_, _| {
-                std::thread::sleep(Duration::from_millis(300));
+            Box::new(move |_, _| {
+                let (open, cv) = &*resolver_gate;
+                let guard = open.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = cv.wait_timeout_while(guard, Duration::from_secs(60), |open| !*open);
                 Err("no dns in test".to_owned())
             }),
         );
@@ -1376,6 +1382,9 @@ mod tests {
         let err = m.connect("rp", "wss://backend.example.com/", &[]).unwrap_err();
         assert!(err.contains("this resource"), "{err}");
         assert!(m.connect("other", "wss://backend.example.com/", &[]).is_ok());
+        // Let the resolvers fail so the connection threads end.
+        *gate.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        gate.1.notify_all();
         m.close_resource("rp");
         m.close_resource("other");
     }

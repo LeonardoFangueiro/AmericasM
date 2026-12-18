@@ -516,9 +516,15 @@ mod tests {
 
     #[test]
     fn inflight_cap_per_resource() {
+        // The resolver holds every request in flight until the test opens the gate, so the slots
+        // stay taken however long the test thread is paused (capped so a failure cannot hang).
+        let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let resolver_gate = Arc::clone(&gate);
         let f = HttpFetcher {
-            resolver: Arc::new(|_: &str, _| {
-                std::thread::sleep(Duration::from_millis(300));
+            resolver: Arc::new(move |_: &str, _| {
+                let (open, cv) = &*resolver_gate;
+                let guard = open.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = cv.wait_timeout_while(guard, Duration::from_secs(60), |open| !*open);
                 Err("no dns".to_owned())
             }),
             ..HttpFetcher::new(vec!["api.example.com".to_owned()], Vec::new())
@@ -528,5 +534,7 @@ mod tests {
         }
         assert!(f.request("rp", "https://api.example.com/", "GET", "", &[], Box::new(|_| {})).is_err());
         assert!(f.request("other", "https://api.example.com/", "GET", "", &[], Box::new(|_| {})).is_ok());
+        *gate.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        gate.1.notify_all();
     }
 }
