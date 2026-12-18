@@ -2770,8 +2770,11 @@ end)
     let t0 = Instant::now();
     server.step(Instant::now());
     let step_elapsed = t0.elapsed();
+    // A step that reads from a stalled socket waits out the whole read timeout (seconds, per
+    // socket); a healthy step with the sockets merely open takes milliseconds. 1 s keeps a
+    // wide margin to both, so a descheduled runner does not fail it and a blocking read does.
     assert!(
-        step_elapsed < Duration::from_millis(50),
+        step_elapsed < Duration::from_secs(1),
         "Server::step() blocked on Slowloris TCP clients ({:?})",
         step_elapsed
     );
@@ -3218,8 +3221,10 @@ fn fas_g_economy_loadout_enforcement_admin_suite_audit_and_rest_api() {
     }
     let t0 = Instant::now();
     server.step(Instant::now());
+    // Same reasoning as the asset server above: the admin API's read timeout is 2 s per
+    // socket, a blocked step would take several of them, a healthy one milliseconds.
     assert!(
-        t0.elapsed() < Duration::from_millis(50),
+        t0.elapsed() < Duration::from_secs(1),
         "AdminHttpServer blocked on Slowloris TCP clients"
     );
 
@@ -4112,6 +4117,17 @@ end)
 
     // Measure off-tick write enqueue latency (200 writes must NOT stall the 30 Hz tick thread!).
     let db_handle = server.db_handle().expect("SQLite WAL handle present");
+    // Hold SQLite's write lock from a second connection while the writes are queued, so the
+    // writer thread cannot commit anything. Queueing must not care: it never waits for the writer.
+    // An implementation that commits (or flushes) per enqueue waits here for the 5 s busy
+    // timeout instead, whatever the disk or the runner; a healthy one returns in microseconds.
+    let write_lock = rusqlite::Connection::open(&db_path).expect("second SQLite connection");
+    write_lock
+        .busy_timeout(Duration::from_secs(5))
+        .expect("busy timeout");
+    write_lock
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("take SQLite's write lock");
     let enqueue_start = Instant::now();
     for i in 0..200u64 {
         let synthetic_id = format!("cta:{i:032x}");
@@ -4126,13 +4142,27 @@ end)
             },
         });
         db_handle.enqueue_upsert_economy(PlayerAccount::new(synthetic_id));
+        // Checked as it goes: a blocking implementation fails at its first write, not after
+        // waiting out the busy timeout 400 times.
+        assert!(
+            enqueue_start.elapsed() < Duration::from_secs(1),
+            "off-tick SQLite WAL enqueue {i} has taken {:?} while the writer cannot commit (must never stall 30 Hz tick!)",
+            enqueue_start.elapsed()
+        );
     }
     let enqueue_elapsed = enqueue_start.elapsed();
+    // Queueing 400 commands is microseconds of work; the guarded regression waits for SQLite
+    // (5 s at the first write here). 1 s is far from both, so a descheduled test thread passes
+    // and a per-write commit does not.
     assert!(
-        enqueue_elapsed < Duration::from_millis(50),
+        enqueue_elapsed < Duration::from_secs(1),
         "400 off-tick SQLite WAL enqueues took {:?} (must never stall 30 Hz tick!)",
         enqueue_elapsed
     );
+    write_lock
+        .execute_batch("ROLLBACK")
+        .expect("release SQLite's write lock");
+    drop(write_lock);
     server.flush_db().expect("SQLite WAL flush succeeded");
     assert_eq!(db_handle.dropped_writes(), 0);
 
