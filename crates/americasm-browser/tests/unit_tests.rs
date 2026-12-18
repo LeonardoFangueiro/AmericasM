@@ -429,23 +429,35 @@ fn masterlist_http_fetch_never_asks_for_chunked_bodies() {
 
 #[test]
 fn ping_deadline_is_not_extended_by_stray_datagrams() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     let server = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = server.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_drip = stop.clone();
+    // The peer answers the probe with a steady drip of junk from the right address, one
+    // datagram every 20 ms for up to 5 s. A deadline that restarts with each datagram never
+    // expires while the drip lasts (about 5 s); a total deadline ends at 300 ms however the
+    // datagrams are spread, so timing noise cannot turn one into the other.
     let srv = thread::spawn(move || {
         let mut buf = [0u8; 512];
         let (_, from) = server.recv_from(&mut buf).unwrap();
-        thread::sleep(Duration::from_millis(400));
-        let _ = server.send_to(b"junk", from);
+        let drip_until = Instant::now() + Duration::from_secs(5);
+        while !stop_drip.load(Ordering::Relaxed) && Instant::now() < drip_until {
+            let _ = server.send_to(b"junk", from);
+            thread::sleep(Duration::from_millis(20));
+        }
     });
     let started = Instant::now();
-    let res = ping_server_udp(&addr.to_string(), Duration::from_millis(500));
+    let res = ping_server_udp(&addr.to_string(), Duration::from_millis(300));
+    let took = started.elapsed();
+    stop.store(true, Ordering::Relaxed);
     srv.join().unwrap();
     assert!(matches!(res, Err(BrowserError::Timeout)), "{res:?}");
-    assert!(
-        started.elapsed() < Duration::from_millis(800),
-        "took {:?}",
-        started.elapsed()
-    );
+    // 10 times the deadline and well under the 5 s the drip lasts: only a deadline that the
+    // stray datagrams keep pushing back can reach it.
+    assert!(took < Duration::from_secs(3), "took {took:?}");
 }
 
 #[test]
