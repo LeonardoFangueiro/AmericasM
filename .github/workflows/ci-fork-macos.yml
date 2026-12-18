@@ -7,7 +7,7 @@ name: CI (fork, macOS)
 
 on:
   push:
-    branches: [main, dev, fork-dev, "wip/**"]
+    branches: [main, dev, fork-dev]
   pull_request:
   workflow_dispatch:
 
