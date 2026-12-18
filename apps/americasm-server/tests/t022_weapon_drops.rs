@@ -25,6 +25,8 @@ use americasm_proto::{
 };
 use americasm_server::{Server, ServerCommand, ServerConfig};
 
+mod common;
+
 fn unique_temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_t022_{}_{}_{}",
@@ -640,6 +642,7 @@ end)
         backup_dir: tmp.join("backups"),
         disable_sp_economy: true,
         builtin_character_creator: false,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind");
@@ -1242,6 +1245,7 @@ end, false)
         drop_weapon_on_death: true,
         enable_pvp: true,
         builtin_character_creator: false,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind");

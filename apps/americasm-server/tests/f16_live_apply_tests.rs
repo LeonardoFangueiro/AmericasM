@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use americasm_server::{Server, ServerConfig};
 
+mod common;
+
 fn unique_temp_dir(tag: &str) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -133,6 +135,7 @@ end)
         db_path: Some(root.join("server.sqlite")),
         resources_dir: root.join("resources"),
         ensured_resources: vec!["f16-live-test".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();

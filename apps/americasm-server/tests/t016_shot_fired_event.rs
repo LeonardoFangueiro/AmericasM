@@ -7,6 +7,8 @@ use americasm_proto::{
 };
 use americasm_server::{RateLimitPolicy, Server, ServerConfig};
 
+mod common;
+
 fn pump_until<F>(
     server: &mut Server,
     clients: &mut [&mut ClientTransport],
@@ -108,6 +110,7 @@ end)
         allow_loopback_admin: false,
         resources_dir: tmp_dir.join("resources"),
         ensured_resources: vec!["shot_listener".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -263,6 +266,7 @@ end)
             events_per_sec: 64.0,
             ..RateLimitPolicy::default()
         },
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.anticheat.enabled = false;
@@ -371,6 +375,7 @@ end)
         enable_anticheat: false,
         resources_dir: tmp_dir.join("resources"),
         ensured_resources: vec!["shot_listener".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.anticheat.enabled = false;

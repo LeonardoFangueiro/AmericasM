@@ -17,6 +17,8 @@ use americasm_proto::{
 };
 use americasm_server::{EVENT_SERVER_POLICY, Server, ServerConfig, admin_http_request};
 
+mod common;
+
 const TEST_PED_MODEL: u64 = 0x0000_0000_0000_1001;
 
 fn unique_temp_dir(tag: &str) -> PathBuf {
@@ -570,6 +572,7 @@ fn v2_4_resmon_live_logs_db_fallback_and_builtin_localhost_webpanel_setup() {
     {
         let disabled_srv = Server::bind(ServerConfig {
             bind: "127.0.0.1:0".to_owned(),
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         })
         .unwrap();
@@ -600,6 +603,7 @@ fn v2_4_resmon_live_logs_db_fallback_and_builtin_localhost_webpanel_setup() {
         admin_api_bind: "127.0.0.1:0".to_owned(),
         web_panel_bind: Some("127.0.0.1:0".to_owned()),
         config_path: Some(cfg_file.clone()),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind v24 server with built-in web panel");

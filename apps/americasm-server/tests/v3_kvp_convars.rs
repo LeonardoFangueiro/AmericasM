@@ -13,6 +13,8 @@ use americasm_proto::{BagTarget, BagValue};
 use americasm_scripting::{CONVAR_STATE_BAG_PREFIX, ConVarScope, KvpBridge, KvpValue};
 use americasm_server::{Server, ServerCommand, ServerConfig, ServerDb};
 
+mod common;
+
 fn make_temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_v3_kvp_cv_{tag}_{}_{}",
@@ -356,6 +358,7 @@ exports.register("stats", () => ({
             asset_http_bind: None,
             resources_dir: res_dir.clone(),
             db_path: Some(db_path.clone()),
+            lua_sandbox: common::roomy_lua(),
             ..Default::default()
         };
         let mut server = Server::bind(cfg).unwrap();
@@ -380,6 +383,7 @@ exports.register("stats", () => ({
             asset_http_bind: None,
             resources_dir: res_dir.clone(),
             db_path: Some(db_path.clone()),
+            lua_sandbox: common::roomy_lua(),
             ..Default::default()
         };
         let mut server = Server::bind(cfg).unwrap();

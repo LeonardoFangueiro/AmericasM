@@ -9,6 +9,8 @@ use americasm_script_lua::sandbox::LuaSandboxConfig;
 use americasm_scripting::{InMemoryHostApi, ScriptRuntime, ScriptSide, ScriptValue};
 use americasm_server::resource_mgr::{ResourceManager, sign_resource_bundle};
 
+mod common;
+
 fn root(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -61,7 +63,7 @@ const SHOP: &[(&str, &str)] = &[
 ];
 
 fn manager(dir: &Path) -> ResourceManager {
-    let mut mgr = ResourceManager::new(dir.join("resources"), LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(dir.join("resources"), common::roomy_lua());
     let (_, errors) = mgr.refresh();
     assert!(errors.is_empty(), "{errors:?}");
     mgr
@@ -168,6 +170,7 @@ fn signed_restart_queues_compilation_and_keeps_the_old_vm_until_commit() {
         ensured_resources: vec!["shop".into()],
         require_signed_resources: true,
         resource_signing_pubkeys: vec![encode_ed25519_pubkey_hex(&signer.verifying_key_bytes())],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .unwrap();

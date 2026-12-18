@@ -25,6 +25,8 @@ use americasm_server::{
     RateLimitPolicy, Server, ServerCommand, ServerConfig, admin_http_request,
 };
 
+mod common;
+
 const NUM_CLIENTS: usize = 24;
 const PED_MODEL_BASE: u64 = 0x0000_0000_0000_1001;
 const SPOOF_MODEL: u64 = 0xdead_beef_cafe_babe;
@@ -190,6 +192,7 @@ fn soak_24_clients_chaos_and_stability() {
         admin_api_bind: "127.0.0.1:0".to_owned(),
         enable_anticheat: true,
         rate_limit: loopback_soak_rate_policy(),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind soak server");
@@ -1321,6 +1324,7 @@ fn soak_64_clients_high_cap_and_reconnect_wave() {
         resources_dir: res_root.clone(),
         ensured_resources: vec!["cta-soak-mod".to_owned()],
         rate_limit,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind 64p server");
@@ -1553,6 +1557,7 @@ end)
             packets_per_sec: 1024.0,
             ..RateLimitPolicy::default()
         },
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind routing bucket server");

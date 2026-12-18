@@ -31,6 +31,8 @@ use americasm_server::{
     admin_http_request, encode_lmp3_caps_payload, parse_lmp3_caps_payload,
 };
 
+mod common;
+
 fn unique_temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_v3_wire_{}_{}_{}",
@@ -228,6 +230,7 @@ end)
         ensured_resources: vec!["scope_watch".to_owned()],
         pcap_dir: tmp.join("netdumps"),
         backup_dir: tmp.join("backups"),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
 
@@ -573,6 +576,7 @@ end)
         masterlist_region: "US".to_owned(),
         masterlist_language: "en".to_owned(),
         masterlist_tags: vec!["roleplay".to_owned(), "v3".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server = Server::bind(strict_cfg).expect("bind strict server");
@@ -697,6 +701,7 @@ end)
         bind: "127.0.0.1:0".to_owned(),
         resources_dir: res_dir,
         script_player_ips: true,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server = Server::bind(cfg).expect("bind server with script_player_ips=true");

@@ -22,6 +22,8 @@ use americasm_server::{
     is_authorized_admin,
 };
 
+mod common;
+
 /// Helper: pumps the server and a slice of clients in lockstep until `predicate` holds or timeout.
 fn pump_until<F>(
     server: &mut Server,
@@ -2696,6 +2698,7 @@ end)
         resources_dir: res_root.clone(),
         ensured_resources: vec!["americasm-freeroam-template".to_owned()],
         asset_http_bind: Some("127.0.0.1:0".to_owned()),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .expect("bind server with resources + asset_http");
@@ -4012,6 +4015,7 @@ end)
         bans_path: Some(legacy_bans_path.clone()),
         resources_dir: resources_dir.clone(),
         ensured_resources: vec!["mod_b".to_owned(), "mod_a".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -4145,6 +4149,7 @@ end)
         bind: "127.0.0.1:0".to_owned(),
         db_path: Some(db_path.clone()),
         resources_dir: resources_dir.clone(),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server2 = Server::bind(cfg2).unwrap();
@@ -4356,6 +4361,7 @@ end)
         allow_loopback_admin: false,
         resources_dir: res_dir,
         ensured_resources: vec!["ac_hooks".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -4608,6 +4614,7 @@ end)
         connecting_timeout_ms: 1_000,
         resources_dir: res_dir,
         ensured_resources: vec!["queue_mod".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -4896,6 +4903,7 @@ end)
         webhook_allowed_hosts: vec!["hooks.example.com".to_owned()],
         resources_dir: res_dir,
         ensured_resources: vec!["wh_mod".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -4983,6 +4991,7 @@ end)
         db_path: Some(db_path.clone()),
         resources_dir: res_dir.clone(),
         ensured_resources: vec!["econ_native_mod".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -5034,6 +5043,7 @@ end)
         bind: "127.0.0.1:0".to_owned(),
         db_path: Some(db_path),
         resources_dir: res_dir,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     })
     .unwrap();
@@ -5610,6 +5620,7 @@ end)
     cfg.tick_rate_hz = 50;
     cfg.enable_anticheat = true;
     cfg.resources_dir = res_dir;
+    cfg.lua_sandbox = common::roomy_lua();
     cfg.sanitize();
     let mut server = Server::bind(cfg).unwrap();
     let addr = server.local_addr().to_string();
@@ -6414,6 +6425,7 @@ end, true)
             db_path: Some(db_path.clone()),
             enable_anticheat: false,
             allow_loopback_admin: false,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind server 1");
@@ -6606,6 +6618,7 @@ end, true)
             db_path: Some(db_path.clone()),
             enable_anticheat: false,
             allow_loopback_admin: false,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind server 2");
@@ -6735,6 +6748,7 @@ end, false)
             disable_sp_economy: true,
             enable_anticheat: false,
             allow_loopback_admin: true,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind server 1");
@@ -6977,6 +6991,7 @@ end, false)
             ensured_resources: Vec::new(),
             db_path: Some(db_path.clone()),
             enable_anticheat: false,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind server 2");
@@ -7172,6 +7187,7 @@ GlobalState.b5_prop_id = SpawnWorldProp(0x0000beef, 52.0, 60.0, 7.0, 0.0, {
             ensured_resources: vec!["v23-props".to_owned()],
             db_path: Some(db_path.clone()),
             enable_anticheat: false,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind v23 server 1");
@@ -7237,6 +7253,7 @@ GlobalState.b5_prop_id = SpawnWorldProp(0x0000beef, 52.0, 60.0, 7.0, 0.0, {
             ensured_resources: Vec::new(),
             db_path: Some(db_path.clone()),
             enable_anticheat: false,
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         let mut server = Server::bind(cfg).expect("bind v23 server 2");
@@ -7426,6 +7443,7 @@ GlobalState.b4_ped = SpawnServerPed(0x0000bbbb, 12.0, 20.0, 5.0, 0.0, {
         ensured_resources: vec!["v24-peds".to_owned()],
         onesync_population_mode: OneSyncPopulationMode::Full,
         enable_anticheat: false,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server = Server::bind(cfg).expect("bind v24 server");
@@ -7712,6 +7730,7 @@ end, false)
         resources_dir: res_root,
         ensured_resources: vec!["audit-lock".to_owned()],
         enable_anticheat: false,
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server = Server::bind(cfg).expect("bind server");
@@ -7987,6 +8006,7 @@ end, false)
         tick_rate_hz: 50,
         resources_dir: res_root,
         ensured_resources: vec!["audit-bigevt".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let mut server = Server::bind(cfg).expect("bind server");
@@ -8175,6 +8195,7 @@ SetStateBag("global", "test:veh_net_id", nid, true)
         connecting_timeout_ms: 800,
         resources_dir: res_dir,
         ensured_resources: vec!["js_gate".to_owned(), "lua_veh".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
@@ -9275,6 +9296,7 @@ end)
         allow_loopback_admin: false,
         resources_dir: res_dir,
         ensured_resources: vec!["boom_rules".to_owned()],
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();

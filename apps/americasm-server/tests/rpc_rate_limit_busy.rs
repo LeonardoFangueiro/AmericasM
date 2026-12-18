@@ -17,6 +17,8 @@ use americasm_scripting::{
 };
 use americasm_server::{Server, ServerConfig};
 
+mod common;
+
 fn unique_temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_t015_{}_{}_{}",
@@ -86,6 +88,8 @@ end)
         enable_anticheat: false,
         allow_loopback_admin: false,
         // Keep RateLimitPolicy::default() untouched (event_burst=24, events_per_sec=12).
+        // The watchdog is not under test here.
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     let server = Server::bind(cfg).expect("bind server");

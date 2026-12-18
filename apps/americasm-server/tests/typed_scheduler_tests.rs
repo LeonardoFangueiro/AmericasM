@@ -21,6 +21,8 @@ use americasm_scripting::{
 };
 use americasm_server::{PersistentTaskService, ResourceManager, SharedPersistentTaskService};
 
+mod common;
+
 fn unique_temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_typed_sched_{tag}_{}_{}",
@@ -88,7 +90,7 @@ fn f12_example_typed_events_resource_bindings_match_generator_and_run_end_to_end
     let root = unique_temp_dir("f12_example");
     copy_dir_recursive(&example_src, &root.join("example-typed-events"));
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 1, "errors: {errs:?}");
     mgr.start("example-typed-events")
@@ -332,7 +334,7 @@ exports("last", function() return seen end)
     )
     .unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 2, "errs: {errs:?}");
     mgr.start("js-typed-shop").expect("start js typed");
@@ -529,7 +531,7 @@ args = [ { name = "amount", type = "int", required = true } ]
     .unwrap();
     fs::write(res_b.join("main.lua"), "print('b')\n").unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let _ = mgr.refresh();
     mgr.start("res-a").expect("start res-a");
     let _ = mgr.drain_flush();
@@ -701,7 +703,7 @@ exports("audit", function() {
     )
     .unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 2, "errs: {errs:?}");
     mgr.start("lua-market").expect("start lua-market");
@@ -832,7 +834,7 @@ exports("getRuns", function() {
     )
     .unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 2, "errs: {errs:?}");
     mgr.start("econ-jobs").unwrap();
@@ -1189,7 +1191,7 @@ end)
     )
     .unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let _ = mgr.refresh();
     mgr.start("lightweight-timers").unwrap();
     for _ in 0..4 {
@@ -1252,7 +1254,7 @@ exports("hits", function() return victim_hits end)
     .unwrap();
     fs::write(evil.join("main.lua"), "print('evil loaded')\n").unwrap();
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 2, "errs: {errs:?}");
     mgr.start("victim-res").unwrap();
@@ -1523,7 +1525,7 @@ exports("inspectJs", function() {
         let (svc, _) = SharedPersistentTaskService::open(&db_path, 10_000).unwrap();
         svc.set_clock_override(Some(10_000));
 
-        let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+        let mut mgr = ResourceManager::new(&root, common::roomy_lua());
         mgr.set_persistent_task_bridge(Some(svc.as_bridge()));
         let (count, errs) = mgr.refresh();
         assert_eq!(count, 2, "errs: {errs:?}");
@@ -1579,7 +1581,7 @@ exports("inspectJs", function() {
         assert_eq!(rep2.loaded_jobs, 4);
         assert_eq!(rep2.missed_run_once_queued, 2);
 
-        let mut mgr2 = ResourceManager::new(&root, LuaSandboxConfig::default());
+        let mut mgr2 = ResourceManager::new(&root, common::roomy_lua());
         mgr2.set_persistent_task_bridge(Some(svc2.as_bridge()));
         let _ = mgr2.refresh();
         mgr2.start("lua-sched").unwrap();
@@ -1655,7 +1657,7 @@ exports("inspectJs", function() {
             "both unacked Lua and JS tasks must be re-queued on restart recovery"
         );
 
-        let mut mgr3 = ResourceManager::new(&root, LuaSandboxConfig::default());
+        let mut mgr3 = ResourceManager::new(&root, common::roomy_lua());
         mgr3.set_persistent_task_bridge(Some(svc3.as_bridge()));
         let _ = mgr3.refresh();
         mgr3.start("lua-sched").unwrap();
@@ -1821,7 +1823,7 @@ exports("runJob", function(_) return true end)
     let (svc, _) = SharedPersistentTaskService::open(&db_path, 1_000).unwrap();
     svc.set_clock_override(Some(1_000));
 
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     mgr.set_persistent_task_bridge(Some(svc.as_bridge()));
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 3, "errs: {errs:?}");
@@ -1985,7 +1987,7 @@ end)
     .unwrap();
 
     // 1. Server-side Lua RegisterTypedNetEvent + TriggerTypedClientEvent + strict mode + local isolation.
-    let mut mgr = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut mgr = ResourceManager::new(&root, common::roomy_lua());
     let (count, errs) = mgr.refresh();
     assert_eq!(count, 1, "errs: {errs:?}");
     mgr.start("lua-typed").unwrap();

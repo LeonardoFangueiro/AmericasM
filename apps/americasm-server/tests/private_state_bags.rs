@@ -9,6 +9,8 @@ use americasm_proto::{
 };
 use americasm_server::{EVENT_LMP3_HELLO, Server, ServerConfig, encode_lmp3_caps_payload};
 
+mod common;
+
 const LUA: &str = r#"
 local steps = {
     -- Private before its first write: the same tick is enough.
@@ -87,6 +89,7 @@ impl World {
             enable_anticheat: false,
             resources_dir: root.join("resources"),
             ensured_resources: vec!["jobs".to_owned()],
+            lua_sandbox: common::roomy_lua(),
             ..ServerConfig::default()
         };
         cfg.sanitize();

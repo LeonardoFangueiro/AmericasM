@@ -18,6 +18,8 @@ use americasm_script_wasm::builder::{WasmModuleBuilder, push_i32_leb, push_u32_l
 use americasm_scripting::{ScriptError, ScriptValue};
 use americasm_server::ResourceManager;
 
+mod common;
+
 fn temp_resources_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "americasm_v3_multilang_{tag}_{}_{}",
@@ -440,7 +442,7 @@ fn js_caller_of_lua_export_is_not_seen_as_host() {
     )
     .unwrap();
 
-    let mut rm = ResourceManager::new(&root, LuaSandboxConfig::default());
+    let mut rm = ResourceManager::new(&root, common::roomy_lua());
     let (discovered, errs) = rm.refresh();
     assert_eq!(discovered, 2, "manifest errors: {errs:?}");
     rm.start("lua_gate").unwrap();

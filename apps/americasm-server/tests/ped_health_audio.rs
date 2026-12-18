@@ -12,6 +12,8 @@ use americasm_proto::{
 use americasm_scripting::encode_script_args;
 use americasm_server::{SERVER_PED_META_BAG_KEY, Server, ServerConfig};
 
+mod common;
+
 const PISTOL: u32 = 0x1b06_d571;
 
 fn scaled(timeout: Duration) -> Duration {
@@ -99,6 +101,7 @@ fn start_server(root: &Path, resources: &[&str]) -> Server {
         enable_anticheat: false,
         resources_dir: root.join("resources"),
         ensured_resources: resources.iter().map(|r| (*r).to_owned()).collect(),
+        lua_sandbox: common::roomy_lua(),
         ..ServerConfig::default()
     };
     cfg.sanitize();
