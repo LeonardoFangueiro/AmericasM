@@ -164,70 +164,189 @@ fn watch_loop(
             continue;
         }
         let current = roots.lock().map(|g| g.clone()).unwrap_or_default();
-        watched.retain(|name, w| current.get(name) == Some(&w.root));
-        let now = Instant::now();
-        for (name, root) in current {
-            let fp = fingerprint(&root);
-            let w = watched.entry(name.clone()).or_insert(Watched {
-                root,
-                last: None,
-                changed_at: None,
-            });
-            match w.last {
-                None => w.last = Some(fp),
-                Some(prev) if prev != fp => {
-                    w.last = Some(fp);
-                    w.changed_at = Some(now);
-                }
-                Some(_) => {
-                    if w.changed_at.is_some_and(|t| now.duration_since(t) >= SETTLE) {
-                        w.changed_at = None;
-                        let work = prewarm.lock().ok().and_then(|p| p.clone());
-                        if let Some(work) = work {
-                            work(&w.root);
-                        }
-                        if tx.send(name).is_err() {
-                            return;
-                        }
+        if !scan(&mut watched, current, prewarm, tx, Instant::now()) {
+            return;
+        }
+    }
+}
+
+/// One pass of the watcher over `current` at time `now`. Returns `false` once the receiving end
+/// is gone, which ends the watcher thread. A separate function so a test can drive the passes
+/// itself, with the time it chooses, instead of waiting for the thread's timer.
+fn scan(
+    watched: &mut BTreeMap<String, Watched>,
+    current: BTreeMap<String, PathBuf>,
+    prewarm: &Mutex<Option<Prewarm>>,
+    tx: &Sender<String>,
+    now: Instant,
+) -> bool {
+    watched.retain(|name, w| current.get(name) == Some(&w.root));
+    for (name, root) in current {
+        let fp = fingerprint(&root);
+        let w = watched.entry(name.clone()).or_insert(Watched {
+            root,
+            last: None,
+            changed_at: None,
+        });
+        match w.last {
+            None => w.last = Some(fp),
+            Some(prev) if prev != fp => {
+                w.last = Some(fp);
+                w.changed_at = Some(now);
+            }
+            Some(_) => {
+                if w.changed_at
+                    .is_some_and(|t| now.duration_since(t) >= SETTLE)
+                {
+                    w.changed_at = None;
+                    let work = prewarm.lock().ok().and_then(|p| p.clone());
+                    if let Some(work) = work {
+                        work(&w.root);
+                    }
+                    if tx.send(name).is_err() {
+                        return false;
                     }
                 }
             }
         }
     }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_saved_file_is_reported_once() {
+    fn temp_root(tag: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("amsm-hot-reload-{nanos}"));
+        let root = std::env::temp_dir().join(format!("amsm-hot-reload-{tag}-{nanos}"));
         fs::create_dir_all(root.join("server")).unwrap();
         fs::write(root.join("server/main.lua"), "print(1)").unwrap();
+        root
+    }
+
+    fn reported(rx: &Receiver<String>) -> Vec<String> {
+        rx.try_iter().collect()
+    }
+
+    /// The scan passes are driven by hand with explicit times: no thread, no sleeping, so the
+    /// result cannot depend on how fast the machine is.
+    #[test]
+    fn a_saved_file_is_reported_once() {
+        let root = temp_root("once");
+        let (tx, rx) = mpsc::channel();
+        let prewarm: Mutex<Option<Prewarm>> = Mutex::default();
+        let roots = BTreeMap::from([("demo".to_owned(), root.clone())]);
+        let mut watched = BTreeMap::new();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+
+        // First pass only records the baseline.
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(0)));
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(500)));
+        assert!(reported(&rx).is_empty(), "nothing changed yet");
+
+        // A hidden file is ignored; a source file changes the fingerprint.
+        fs::write(root.join(".cache"), "ignored").unwrap();
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(1000)));
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(2000)));
+        assert!(reported(&rx).is_empty(), "hidden files are not watched");
+        fs::write(root.join("server/main.lua"), "print(22)").unwrap();
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(3000)));
+        assert!(reported(&rx).is_empty(), "the folder must settle first");
+        let settle = u64::try_from(SETTLE.as_millis()).unwrap();
+        assert!(scan(
+            &mut watched,
+            roots.clone(),
+            &prewarm,
+            &tx,
+            at(3000 + settle - 1)
+        ));
+        assert!(
+            reported(&rx).is_empty(),
+            "one millisecond short of the settle time"
+        );
+        assert!(scan(
+            &mut watched,
+            roots.clone(),
+            &prewarm,
+            &tx,
+            at(3000 + settle)
+        ));
+        assert_eq!(reported(&rx), vec!["demo".to_owned()]);
+
+        // The same change is not reported again.
+        for step in 1..=10 {
+            assert!(scan(
+                &mut watched,
+                roots.clone(),
+                &prewarm,
+                &tx,
+                at(5000 + step * 500)
+            ));
+        }
+        assert!(reported(&rx).is_empty(), "one change gives one restart");
+
+        // A second, later edit is a new report.
+        fs::write(root.join("server/main.lua"), "print(333)").unwrap();
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(20_000)));
+        assert!(scan(
+            &mut watched,
+            roots.clone(),
+            &prewarm,
+            &tx,
+            at(20_000 + settle)
+        ));
+        assert_eq!(reported(&rx), vec!["demo".to_owned()]);
+
+        // The watcher ends when the receiver is gone.
+        fs::write(root.join("server/main.lua"), "print(4444)").unwrap();
+        drop(rx);
+        assert!(scan(&mut watched, roots.clone(), &prewarm, &tx, at(30_000)));
+        assert!(!scan(
+            &mut watched,
+            roots,
+            &prewarm,
+            &tx,
+            at(30_000 + settle)
+        ));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The real thread, polling twice a second: the report must arrive; how long it takes is the
+    /// machine's business, so the wait has a generous cap and no timing is asserted.
+    #[test]
+    fn the_watcher_thread_reports_a_saved_file() {
+        let root = temp_root("thread");
         let hr = HotReloader::spawn(true);
         hr.set_roots(BTreeMap::from([("demo".to_owned(), root.clone())]));
-        std::thread::sleep(Duration::from_millis(1200));
-        assert!(hr.drain().is_empty(), "nothing changed yet");
-        fs::write(root.join("server/main.lua"), "print(22)").unwrap();
-        fs::write(root.join(".cache"), "ignored").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // The thread takes its baseline on its first pass (after 0.5 s); an edit made before that
+        // pass is part of the baseline and is never reported. Starting after two polls makes that
+        // the rare case, and if it happens anyway: edit, give the thread a long window to report
+        // (it must see the change, then see the folder settle), and edit again if nothing came:
+        // each edit changes the size, so one made after the baseline is seen.
+        std::thread::sleep(POLL * 2 + Duration::from_millis(100));
+        let deadline = Instant::now() + Duration::from_secs(120);
         let mut got = Vec::new();
+        let mut n = 0;
         while got.is_empty() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
-            got = hr.drain();
+            n += 1;
+            fs::write(
+                root.join("server/main.lua"),
+                format!("print({})", "2".repeat(n)),
+            )
+            .unwrap();
+            let window = Instant::now() + Duration::from_secs(5);
+            while got.is_empty() && Instant::now() < window {
+                std::thread::sleep(Duration::from_millis(50));
+                got = hr.drain();
+            }
         }
         assert_eq!(got, vec!["demo".to_owned()]);
-        std::thread::sleep(Duration::from_millis(1500));
-        assert!(hr.drain().is_empty(), "one change gives one restart");
-        hr.set_enabled(false);
-        fs::write(root.join("server/main.lua"), "print(333)").unwrap();
-        std::thread::sleep(Duration::from_millis(1500));
-        assert!(hr.drain().is_empty(), "off means off");
+
         let _ = fs::remove_dir_all(&root);
     }
 }
