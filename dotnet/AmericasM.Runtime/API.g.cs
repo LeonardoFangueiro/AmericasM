@@ -71,6 +71,21 @@ public static class ServerNatives
     /// <summary>Returns the canonical name of the currently executing resource VM.</summary>
     public static string? GetCurrentResourceName() => Natives.Call<string>("GetCurrentResourceName");
 
+    /// <summary>Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static double GetExternalKvpFloat(string resource, string key) => Natives.Call<double>("GetExternalKvpFloat", resource, key)!;
+
+    /// <summary>Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static long GetExternalKvpInt(string resource, string key) => Natives.Call<long>("GetExternalKvpInt", resource, key)!;
+
+    /// <summary>Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil).</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
+    public static string? GetExternalKvpString(string resource, string key) => Natives.Call<string>("GetExternalKvpString", resource, key);
+
     /// <summary>Monotonic milliseconds (integer) since the scripting layer started; use differences for timeouts.</summary>
     public static long GetGameTimer() => Natives.Call<long>("GetGameTimer")!;
 
@@ -145,9 +160,16 @@ public static class ServerNatives
     /// <summary>Returns the number of currently connected players in the session.</summary>
     public static long GetPlayersCount() => Natives.Call<long>("GetPlayersCount")!;
 
+    /// <summary>Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows.</summary>
+    public static object? GetRegisteredCommands() => Natives.Call<object>("GetRegisteredCommands");
+
     /// <summary>The name of the loaded resource at `index` (from 0, sorted by name), or nil past the end.</summary>
     /// <param name="index">Position from 0 to `GetNumResources() - 1`.</param>
     public static string? GetResourceByFindIndex(long index) => Natives.Call<string>("GetResourceByFindIndex", index);
+
+    /// <summary>The command names one resource registered with `RegisterCommand` (empty list when none).</summary>
+    /// <param name="resource">Resource name.</param>
+    public static object? GetResourceCommands(string resource) => Natives.Call<object>("GetResourceCommands", resource);
 
     /// <summary>Reads a persistent floating-point KVP value owned strictly by the calling resource (returns 0.0 if unset).</summary>
     /// <param name="key">KVP key (1..=128 bytes, no NUL).</param>
@@ -178,6 +200,10 @@ public static class ServerNatives
     /// <param name="bagName">Target bag ('global', 'player:1', or 'entity:42').</param>
     /// <param name="key">State Bag key name.</param>
     public static object? GetStateBag(string bagName, string key) => Natives.Call<object>("GetStateBag", bagName, key);
+
+    /// <summary>The keys a state bag holds right now, sorted. `bagName` is `global`, `player:&lt;id&gt;` or `entity:&lt;netId&gt;`, as `GetStateBag` takes it.</summary>
+    /// <param name="bagName">State bag name.</param>
+    public static object? GetStateBagKeys(string bagName) => Natives.Call<object>("GetStateBagKeys", bagName);
 
     /// <summary>Reads one of the server's [story] switches by name, or nil for an unknown name.</summary>
     /// <param name="name">Switch name, for example 'disable_native_weapon_wheel'.</param>
@@ -403,6 +429,11 @@ public static class ServerNatives
     /// <summary>Sets the weather for every player: CLEAR, EXTRASUNNY, CLOUDS, OVERCAST, RAIN, THUNDER, FOGGY, ... (the server's preset list; another name is ignored).</summary>
     /// <param name="weather">Weather preset name (any case).</param>
     public static bool SetWorldWeather(string weather) => Natives.Call<bool>("SetWorldWeather", weather)!;
+
+    /// <summary>Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`.</summary>
+    /// <param name="resource">Name of the resource that owns the value.</param>
+    /// <param name="prefix">Only keys that start with this.</param>
+    public static long StartFindExternalKvp(string resource, string? prefix = null) => Natives.Call<long>("StartFindExternalKvp", resource, prefix)!;
 
     /// <summary>Starts a per-resource KVP prefix scan and returns a handle (&gt;= 1). Capped at 32 active handles per resource.</summary>
     /// <param name="prefix">Key prefix filter (empty string matches all keys in the calling resource).</param>

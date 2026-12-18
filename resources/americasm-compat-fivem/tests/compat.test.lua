@@ -126,3 +126,107 @@ Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedF
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "thrown"), 2, "thrown is flag 2")
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "rifle"), 4, "guns are flag 4")
 Test.assertEq(Test.callClientExport("americasm-compat-fivem", "WeaponGroupArmedFlags", "gadget"), 0, "gadgets do not arm the ped")
+
+-- Entity finders (P-cli batch 1): walk the known peds, close the walk; none known -> (-1, 0).
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", name, ...) end
+    Test.assertEq(call("GetCurrentGameName"), "gta5", "GetCurrentGameName")
+    local peds = call("FindWalk", "Ped")
+    Test.assert(peds.handle ~= -1 and #peds.entities >= 2, "Find*Ped walks every known ped")
+    Test.assertEq(peds.open, 0, "EndFindPed closes the walk")
+    local objs = call("FindWalk", "Object")
+    Test.assertEq(objs.handle, -1, "FindFirstObject with no known objects")
+    Test.assertEq(#objs.entities, 0, "no objects listed")
+end
+
+-- Voice channels and the talking override.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local me = call("LocalServerId")
+    local known = call("GetPlayerFromServerId", me) ~= -1
+    Test.assertEq(call("MumbleDoesChannelExist", me), known, "a known player's id is a channel")
+    Test.assertEq(call("MumbleDoesChannelExist", 999), false, "an unknown id is no channel")
+    Test.assertEq(call("MumbleDoesChannelExist", -1), false, "-1 is no channel")
+    call("MumbleSetVoiceChannel", 555)
+    Test.assertEq(call("MumbleDoesChannelExist", 555), true, "our own channel exists")
+    call("MumbleClearVoiceChannel")
+    Test.assertEq(call("MumbleDoesChannelExist", 555), false, "cleared channel is gone")
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), false, "player 7 is quiet")
+    call("SetPlayerTalkingOverride", 7, true)
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), true, "the override makes player 7 talk")
+    call("SetPlayerTalkingOverride", 7, false)
+    Test.assertEq(call("MumbleIsPlayerTalking", 7), false, "override off")
+end
+
+-- NUI callback types and raw NUI callbacks.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local t = call("NuiCallbackProbe", "type", "openMenu", { a = 1 })
+    Test.assertEq(t.registered, true, "RegisterNuiCallbackType registers a NUI callback")
+    local r = call("NuiCallbackProbe", "raw", "rawThing", { x = 5 })
+    Test.assertEq(r.registered, true, "RegisterRawNuiCallback registers a NUI callback")
+    Test.assertEq(r.requests, 1, "the raw handler got one request")
+    Test.assertEq(r.answer.method, "POST", "raw request method")
+    Test.assertEq(r.answer.path, "/rawThing", "raw request path")
+    Test.assertEq(r.answer.echo, '{"x":5}', "raw request body is the posted JSON text")
+    Test.assertEq(r.after.status, 404, "after UnregisterRawNuiCallback the page gets 404")
+end
+
+-- Packed server events (`TriggerServerEventInternal`). Payloads go as hex: binary strings do
+-- not cross exports.
+do
+    local function call(name, ...) return Test.callClientExport("americasm-compat-fivem", "CallCompat", name, ...) end
+    local function unpackHex(hex)
+        return Test.callClientExport("americasm-compat-fivem", "CallCompat", "UnpackHexPayload", hex)
+    end
+    -- MessagePack [1, "hi", true, nil, -3, 2.5, {a=7}]
+    local args = unpackHex("9701a26869c3c0fdcb400400000000000081a16107")
+    Test.assertEq(args.n, 7, "seven arguments")
+    Test.assertEq(args.a1, 1, "positive fixint")
+    Test.assertEq(args.a2, "hi", "fixstr")
+    Test.assertEq(args.a3, true, "true")
+    Test.assertEq(args.a5, -3, "negative fixint")
+    Test.assertEq(args.a6, 2.5, "float64")
+    Test.assertEq(args.a7.a, 7, "fixmap")
+    Test.assertEq(unpackHex("9201"), nil, "a truncated payload is refused")
+    Test.assertEq(unpackHex("c1"), nil, "an unknown type is refused")
+    -- {[2^40] = 1}: a map key far past the payload is not an argument list.
+    Test.assertEq(unpackHex("81cf000001000000000001"), nil, "a huge index is refused")
+    Test.assertEq(unpackHex("91d7010000000000000000"), nil, "ext types (packed vectors) are refused")
+    Test.assertEq(call("SendHexPayload", "x:y", "c1"), false, "bad payload sends nothing")
+    Test.assertEq(call("SendHexPayload", "x:y", "9105"), true, "a packed event is sent")
+end
+
+-- FiveM getters on the game's natives (stamina, fuel, speed), with fake natives.
+do
+    local r = Test.callClientExport("americasm-compat-fivem", "CallCompat", "NativeGettersProbe")
+    Test.assertEq(r.stamina, 40.0, "GetPlayerStamina reads the ped's stamina")
+    Test.assertEq(r.max, 100.0, "GetPlayerMaxStamina reads the ped's maximum")
+    Test.assertEq(r.set, true, "SetPlayerStamina sets it")
+    Test.assertEq(r.firstDelta, 30.0, "by adding the difference")
+    Test.assertEq(r.after, 70.0, "stamina is now 70")
+    Test.assertEq(r.over, 100.0, "a value above the maximum stops at the maximum")
+    Test.assertEq(r.bad, false, "a non-number sets nothing")
+    Test.assertEq(r.calls, 2, "two changes reached the game")
+    Test.assertEq(r.usesFuel, true, "a car with a tank uses fuel")
+    Test.assertEq(r.bikeFuel, false, "a vehicle without a tank does not")
+    Test.assertEq(r.gauge, 0.25, "the fuel gauge is the tank's fraction")
+    Test.assertEq(r.noTank, 0.0, "no tank reads empty")
+    Test.assertEq(r.speed, 12.5, "the speedometer reads the speed")
+    Test.assertEq(r.train, 12.5, "GetTrainSpeed reads the train's speed")
+    Test.assertEq(r.enhanced, false, "this is not GTA V Enhanced")
+end
+
+-- Picking an entity under a screen point or the cursor, with a fake camera and probe.
+do
+    local r = Test.callClientExport("americasm-compat-fivem", "CallCompat", "EntitySelectProbe")
+    Test.assertEq(r.centre, 88, "the car under the screen centre is picked")
+    Test.assertEq(r.corner, 0, "nothing under the corner")
+    Test.assertEq(r.outside, 0, "a point off the screen picks nothing")
+    Test.assertEq(r.cursor, 88, "the cursor at the centre picks the car")
+    Test.assertEq(r.toY, 1000.0, "the probe reaches 1000 m")
+    Test.assertEq(r.flags, 2, "the script's hit flags go to the probe")
+    Test.assertEq(r.defaultFlags, -1, "no flags hit everything")
+    Test.assertEq(r.ignore, 5, "the player's own character is ignored")
+    Test.assertEq(r.probes, 3, "a point off the screen casts nothing")
+end

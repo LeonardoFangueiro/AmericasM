@@ -11,8 +11,8 @@ nui = true
 
 [scripts]
 shared = ["shared/compat.lua", "shared/api_state.lua"]
-server = ["server/compat.lua", "server/install.lua"]
-client = ["client/compat.lua", "client/natives_named.lua", "client/install.lua"]
+server = ["server/compat.lua", "server/colshapes.lua", "server/install.lua"]
+client = ["client/compat.lua", "client/natives_named.lua", "client/cfx_extra.lua", "client/install.lua"]
 
 [nui]
 layer = "hud"
@@ -53,4 +53,16 @@ client = [
     { name = "DrawnMarkerCount", params = [], returns = "integer", description = "Number of markers DrawMarker is currently showing for this resource." },
     { name = "SafeExport", params = ["resourceName: string", "exportName: string", "...: any"], returns = "boolean, any", description = "Invokes another resource's client export inside pcall and returns (ok, resultOrError)." },
     { name = "SelfTest", params = [], returns = "table", description = "Runs the json/vector/promise/helper self-checks and returns { ok, checks, failures }." },
+    { name = "FindFirstPed", params = [], returns = "integer, integer", description = "Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none." },
+    { name = "FindNextPed", params = ["finder: integer"], returns = "boolean, integer", description = "Next ped of the walk, or (false, 0) at the end." },
+    { name = "EndFindPed", params = ["finder: integer"], returns = "nil", description = "Closes a ped walk." },
+    { name = "FindFirstVehicle", params = [], returns = "integer, integer", description = "Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0)." },
+    { name = "FindNextVehicle", params = ["finder: integer"], returns = "boolean, integer", description = "Next vehicle of the walk, or (false, 0) at the end." },
+    { name = "EndFindVehicle", params = ["finder: integer"], returns = "nil", description = "Closes a vehicle walk." },
+    { name = "FindFirstObject", params = [], returns = "integer, integer", description = "Starts a walk over known objects; none are known to client scripts yet, so (-1, 0)." },
+    { name = "EndFindObject", params = ["finder: integer"], returns = "nil", description = "Closes an object walk." },
+    { name = "FindWalk", params = ["kind: string"], returns = "table", description = "Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests)." },
+    { name = "OpenFinderCount", params = [], returns = "integer", description = "Number of entity walks still open (for tests)." },
+    { name = "GetCurrentGameName", params = [], returns = "string", description = "Always \"gta5\"." },
+    { name = "CallCompat", params = ["name: string", "...: any"], returns = "any", description = "Calls the client compat function `name` (for tests)." },
 ]

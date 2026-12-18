@@ -309,6 +309,9 @@ pub struct CapabilitiesManifest {
     pub ace_mutate: bool,
     pub audio: bool,
     pub ped_damage: bool,
+    /// Other resources may read this resource's KVP (`GetExternalKvp*`), read-only. Never part
+    /// of `all_enabled`: KVP stays private to its resource unless the manifest says so.
+    pub kvp_shared: bool,
 }
 
 impl CapabilitiesManifest {
@@ -324,6 +327,7 @@ impl CapabilitiesManifest {
             ace_mutate: true,
             audio: true,
             ped_damage: true,
+            kvp_shared: false,
         }
     }
 
@@ -1094,6 +1098,9 @@ pub fn parse_resource_toml(text: &str) -> Result<ResourceManifest, ResourceError
             ("capabilities", "ped_damage") => {
                 manifest.capabilities.ped_damage = parse_toml_bool(val)?;
             }
+            ("capabilities", "kvp_shared") => {
+                manifest.capabilities.kvp_shared = parse_toml_bool(val)?;
+            }
             ("imports", "shared") => manifest.imports.shared = parse_toml_string_array(val)?,
             ("imports", "server") => manifest.imports.server = parse_toml_string_array(val)?,
             ("imports", "client") => manifest.imports.client = parse_toml_string_array(val)?,
@@ -1576,6 +1583,17 @@ fn parse_toml_hud_widget_array(val: &str) -> Result<Vec<HudWidgetManifest>, Reso
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kvp_shared_is_off_by_default_and_opt_in() {
+        let base = "[resource]\napi_version = 2\nname = \"kv\"\nversion = \"1.0.0\"\n";
+        let m = parse_resource_toml(base).expect("valid manifest");
+        assert!(!m.capabilities.kvp_shared);
+        assert!(!CapabilitiesManifest::all_enabled().kvp_shared);
+        let m = parse_resource_toml(&format!("{base}[capabilities]\nkvp_shared = true\n"))
+            .expect("valid manifest");
+        assert!(m.capabilities.kvp_shared);
+    }
 
     #[test]
     fn loadscreen_defaults_to_none_and_auto_shutdown() {

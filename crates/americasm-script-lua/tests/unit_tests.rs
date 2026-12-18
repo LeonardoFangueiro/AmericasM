@@ -5024,6 +5024,56 @@ fn watchdog_meters_every_thread_after_coroutines_are_created() {
 }
 
 #[test]
+fn lua_external_kvp_reads_only_from_resources_that_opted_in() {
+    let host = InMemoryHostApi::new();
+    let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
+    let src = r#"
+SetResourceKvp("k", "v")
+SetResourceKvpInt("n", 7)
+SetResourceKvpFloat("f", 1.5)
+"#;
+    let (d_open, mut open_b) = make_resource("xkvp_open", "kvp-open", src);
+    open_b.manifest.capabilities.kvp_shared = true;
+    let (d_priv, priv_b) = make_resource("xkvp_priv", "kvp-priv", src);
+    let (d_r, reader) = make_resource(
+        "xkvp_reader",
+        "kvp-reader",
+        r#"
+GlobalState.x_open = GetExternalKvpString("kvp-open", "k")
+GlobalState.x_open_int = GetExternalKvpInt("kvp-open", "n")
+GlobalState.x_open_float = GetExternalKvpFloat("kvp-open", "f")
+GlobalState.x_priv_nil = (GetExternalKvpString("kvp-priv", "k") == nil)
+GlobalState.x_priv_int = GetExternalKvpInt("kvp-priv", "n")
+local h = StartFindExternalKvp("kvp-open", "")
+local keys = {}
+while true do local k = FindKvp(h); if k == nil then break end; keys[#keys + 1] = k end
+EndFindKvp(h)
+GlobalState.x_open_keys = #keys
+local hp = StartFindExternalKvp("kvp-priv", "")
+GlobalState.x_priv_keys = (FindKvp(hp) == nil)
+EndFindKvp(hp)
+SetResourceKvp("mine", "1")
+GlobalState.x_still_isolated = (GetResourceKvpString("k") == nil)
+"#,
+    );
+    rt.load_resource(&open_b, &host).unwrap();
+    rt.load_resource(&priv_b, &host).unwrap();
+    rt.load_resource(&reader, &host).unwrap();
+    let g = |k: &str| host.get_state_bag(BagTarget::Global, k);
+    assert_eq!(g("x_open"), Some(BagValue::Str("v".to_owned())));
+    assert_eq!(g("x_open_int"), Some(BagValue::Int(7)));
+    assert_eq!(g("x_open_float"), Some(BagValue::Float(1.5)));
+    assert_eq!(g("x_priv_nil"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_priv_int"), Some(BagValue::Int(0)));
+    assert_eq!(g("x_open_keys"), Some(BagValue::Int(3)));
+    assert_eq!(g("x_priv_keys"), Some(BagValue::Bool(true)));
+    assert_eq!(g("x_still_isolated"), Some(BagValue::Bool(true)));
+    for d in [d_open, d_priv, d_r] {
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
 fn lua_v3_kvp_isolation_find_handle_cap_and_server_info_convar() {
     let host = InMemoryHostApi::new();
     let mut rt = LuaScriptRuntime::new(ScriptSide::Server, roomy_config());
@@ -8367,12 +8417,21 @@ fn client_gearbox_functions_take_net_ids_and_handles_and_check_values() {
         fn read(&self, v: [u64; 2]) -> Option<GearboxState> {
             (v == CAR).then(|| GearboxState {
                 gear: 2,
+                next_gear: 3,
                 high_gear: 5,
                 ratios: vec![-3.5, 3.3, 2.1, 1.4, 1.0, 0.8],
             })
         }
         fn set_gear(&self, v: [u64; 2], gear: u32) -> bool {
             self.0.lock().unwrap().push(format!("gear {gear}"));
+            v == CAR
+        }
+        fn set_current_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("current {gear}"));
+            v == CAR
+        }
+        fn set_next_gear(&self, v: [u64; 2], gear: u32) -> bool {
+            self.0.lock().unwrap().push(format!("next {gear}"));
             v == CAR
         }
         fn set_high_gear(&self, v: [u64; 2], gear: u32) -> bool {
@@ -8413,6 +8472,9 @@ exports("probe", function()
         negative = SetVehicleGear(88, -1), setHigh = SetVehicleHighGear(h, 4),
         setRatio = SetVehicleGearRatio(88, 1, 4), zero = SetVehicleGearRatio(88, 1, 0),
         huge = SetVehicleGearRatio(88, 1, 1000), other = SetVehicleGear(99, 1),
+        nextGear = GetVehicleNextGear(88), dash = GetVehicleDashboardCurrentGear(h),
+        setCurrent = SetVehicleCurrentGear(88, 4), setNext = SetVehicleNextGear(h, 5),
+        nextFraction = SetVehicleNextGear(88, 0.5), noNext = GetVehicleNextGear(99) == nil,
     }
 end)
 "#,
@@ -8447,9 +8509,11 @@ end)
     assert!(flag("setGear") && flag("setHigh") && flag("setRatio"));
     assert!(!flag("fraction") && !flag("negative") && !flag("zero") && !flag("huge"));
     assert!(!flag("other"), "a car the client does not know");
+    assert_eq!((num("nextGear"), num("dash")), (3.0, 2.0));
+    assert!(flag("setCurrent") && flag("setNext") && !flag("nextFraction") && flag("noNext"));
     assert_eq!(
         *fake.0.lock().unwrap(),
-        ["gear 3", "high 4", "ratio 1 4"],
+        ["gear 3", "high 4", "ratio 1 4", "current 4", "next 5"],
         "only checked values reach the game"
     );
     let _ = fs::remove_dir_all(dir);

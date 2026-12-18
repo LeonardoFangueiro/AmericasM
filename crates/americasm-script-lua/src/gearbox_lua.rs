@@ -22,6 +22,8 @@ pub const MAX_GEAR_RATIO: f64 = 100.0;
 pub struct GearboxState {
     /// The gear the car is in (0 is reverse).
     pub gear: u32,
+    /// The gear the car is shifting to (the same as `gear` when it is not shifting).
+    pub next_gear: u32,
     /// The highest gear the car shifts up to.
     pub high_gear: u32,
     /// One ratio per gear, reverse first.
@@ -36,6 +38,10 @@ pub trait VehicleGearboxHost: Send + Sync {
     fn read(&self, vehicle: [u64; 2]) -> Option<GearboxState>;
     /// Puts the car in `gear`.
     fn set_gear(&self, vehicle: [u64; 2], gear: u32) -> bool;
+    /// Sets only the gear the car is in, leaving the gear it is shifting to.
+    fn set_current_gear(&self, vehicle: [u64; 2], gear: u32) -> bool;
+    /// Sets only the gear the car is shifting to.
+    fn set_next_gear(&self, vehicle: [u64; 2], gear: u32) -> bool;
     /// Makes `gear` the highest gear the car shifts up to.
     fn set_high_gear(&self, vehicle: [u64; 2], gear: u32) -> bool;
     /// Sets the ratio of one gear.
@@ -104,6 +110,47 @@ impl LuaScriptRuntime {
                     Ok(resolve(&bridge, &raw)
                         .and_then(|(v, host)| host.read(v))
                         .map(|s| i64::from(s.gear)))
+                })?,
+            )?;
+        }
+        {
+            let bridge = self.bridge.clone();
+            globals.set(
+                "GetVehicleNextGear",
+                lua.create_function(move |_, raw: Value| {
+                    Ok(resolve(&bridge, &raw)
+                        .and_then(|(v, host)| host.read(v))
+                        .map(|s| i64::from(s.next_gear)))
+                })?,
+            )?;
+        }
+        {
+            // The dashboard shows the gear the car is in; FiveM gives it as a float.
+            let bridge = self.bridge.clone();
+            globals.set(
+                "GetVehicleDashboardCurrentGear",
+                lua.create_function(move |_, raw: Value| {
+                    Ok(resolve(&bridge, &raw)
+                        .and_then(|(v, host)| host.read(v))
+                        .map(|s| f64::from(s.gear)))
+                })?,
+            )?;
+        }
+        for (name, next) in [("SetVehicleCurrentGear", false), ("SetVehicleNextGear", true)] {
+            let bridge = self.bridge.clone();
+            globals.set(
+                name,
+                lua.create_function(move |_, (raw, gear): (Value, Value)| {
+                    let Some(gear) = gear_arg(&gear) else {
+                        return Ok(false);
+                    };
+                    Ok(resolve(&bridge, &raw).is_some_and(|(v, host)| {
+                        if next {
+                            host.set_next_gear(v, gear)
+                        } else {
+                            host.set_current_gear(v, gear)
+                        }
+                    }))
                 })?,
             )?;
         }

@@ -1485,10 +1485,42 @@ end
 
 function Compat.MumbleIsPlayerTalking(player)
     local id = serverIdOf(player)
+    if id ~= nil and M.talkOverride ~= nil and M.talkOverride[id] then
+        return true
+    end
     if id == nil or id == Compat.LocalServerId() then
         return M.localTalking
     end
     return M.talking[id] == true
+end
+
+--- `SetPlayerTalkingOverride(player, state)`: while on, the player reads as talking
+--- (`NetworkIsPlayerTalking`, `MumbleIsPlayerTalking`) whether they speak or not.
+function Compat.SetPlayerTalkingOverride(player, state)
+    local id = serverIdOf(player)
+    if id == nil then
+        return
+    end
+    M.talkOverride = M.talkOverride or {}
+    M.talkOverride[id] = (state == true or state == 1) or nil
+end
+
+--- `MumbleClearVoiceChannel()`: back to no channel of our own.
+function Compat.MumbleClearVoiceChannel()
+    M.channel = -1
+end
+
+--- `MumbleDoesChannelExist(channel)`: channels are our own (once set) and every known player's
+--- server id, as `MumbleGetVoiceChannelFromServerId` reports them.
+function Compat.MumbleDoesChannelExist(channel)
+    local c = math.tointeger(tonumber(channel))
+    if c == nil or c < 0 then
+        return false
+    end
+    if c == M.channel then
+        return true
+    end
+    return Compat.GetPlayerFromServerId(c) ~= -1
 end
 
 -- What a player hears for one speaker: their override volume, and the radio filter when the
@@ -1628,6 +1660,9 @@ Compat._registerSideInstaller(function(installIfMissing)
         { "MumbleSetTalkerProximity", Compat.MumbleSetTalkerProximity },
         { "MumbleGetTalkerProximity", Compat.MumbleGetTalkerProximity },
         { "MumbleSetVoiceChannel", Compat.MumbleSetVoiceChannel },
+        { "MumbleClearVoiceChannel", Compat.MumbleClearVoiceChannel },
+        { "MumbleDoesChannelExist", Compat.MumbleDoesChannelExist },
+        { "SetPlayerTalkingOverride", Compat.SetPlayerTalkingOverride },
         { "MumbleGetVoiceChannelFromServerId", Compat.MumbleGetVoiceChannelFromServerId },
         { "MumbleAddVoiceChannelListen", noop },
         { "MumbleRemoveVoiceChannelListen", noop },

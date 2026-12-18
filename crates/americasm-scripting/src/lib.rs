@@ -1386,6 +1386,12 @@ pub trait ScriptHostApi: Send + Sync {
         Ok(())
     }
 
+    /// `SetNuiZindex(z)`: the stacking order of `resource`'s page among the resource pages
+    /// (gated by `ResourceCapability::Nui`).
+    fn set_nui_zindex(&self, _resource: &str, _z_index: u32) -> Result<(), ScriptError> {
+        Ok(())
+    }
+
     /// Returns the active resource name if bound by the host (per-VM runtimes bind directly).
     fn get_current_resource_name(&self) -> Option<String> {
         None

@@ -1327,6 +1327,10 @@ pub fn convert_fxmanifest(
     manifest.nui.loadscreen_manual_shutdown = fx
         .last_value(&["loadscreen_manual_shutdown"])
         .is_some_and(|v| v.eq_ignore_ascii_case("yes") || v == "true");
+    // Opt-in: other resources may read this resource's KVP (read-only).
+    manifest.capabilities.kvp_shared = fx
+        .last_value(&["kvp_shared"])
+        .is_some_and(|v| v.eq_ignore_ascii_case("yes") || v == "true");
     if let Some(v) = fx.last_value(&["nui_callback_strict_mode"]) {
         let v = v.trim();
         manifest.nui.callback_strict_mode = Some(
@@ -1497,6 +1501,7 @@ pub fn convert_fxmanifest(
         "ui_page",
         "loadscreen",
         "loadscreen_manual_shutdown",
+        "kvp_shared",
         "loadscreen_cursor",
         "nui_callback_strict_mode",
         "data_file",
@@ -1637,6 +1642,7 @@ pub fn render_resource_toml(
         ("ace_mutate", c.ace_mutate),
         ("audio", c.audio),
         ("ped_damage", c.ped_damage),
+        ("kvp_shared", c.kvp_shared),
     ] {
         out.push_str(&format!("{key} = {on}\n"));
     }

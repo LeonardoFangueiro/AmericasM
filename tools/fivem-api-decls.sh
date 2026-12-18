@@ -4,6 +4,7 @@
 # Only derived data is kept (names, sides, game tags), no declaration text and no FiveM code.
 # The declarations are read from a pinned commit of the public declaration folder into a temp dir.
 #   tools/fivem-api-decls.sh            refresh the name list, keep the stored baseline
+# The hand-written "no_system" and "stubs" maps (name -> reason) of the existing fixture are kept as they are.
 # The baseline (fivem-api-baseline.txt: names that must stay present) is raised by the parity test with
 #   UPDATE_PARITY=1 cargo test -p americasm-cli --test parity_tests
 set -eu
@@ -26,10 +27,26 @@ find . -name '*.md' | sort | while read -r f; do
     /^---$/ {d++; if (d==2) {print n, a, (g==""?"all":g); exit} next}
     /^apiset:/ {a=$2} /^game:/ {g=$2}' "$f"
 done | sort -u > "$tmp/names.txt"
+# keep a top-level map of the old fixture verbatim (default: an empty one)
+keep_map() {
+  key=$1
+  block=""
+  if [ -f "$fixture" ]; then
+    block=$(awk -v k="  \"$key\":" 'index($0,k)==1 { print; if ($0 !~ /[\[{]$/) exit; f=1; next }
+      f { print; if ($0 ~ /^  [\]}],?$/) exit }' "$fixture")
+  fi
+  if [ -n "$block" ]; then
+    # the last line of a block must end with a comma (more keys follow)
+    printf '%s\n' "$block" | sed '$ s/,*$/,/'
+  else
+    printf '  "%s": {},\n' "$key"
+  fi
+}
 {
   printf '{\n  "about": "Names of the FiveM CFX natives (derived list, no declaration text). Refresh with tools/fivem-api-decls.sh.",\n'
   printf '  "decl_commit": "%s",\n' "$COMMIT"
-  printf '  "no_system": {},\n'
+  keep_map no_system
+  keep_map stubs
   printf '  "names": [\n'
   awk '{printf "%s    [\"%s\",\"%s\",\"%s\"]", (NR>1?",\n":""), $1,$2,$3} END{print ""}' "$tmp/names.txt"
   printf '  ]\n}\n'

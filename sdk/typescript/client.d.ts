@@ -678,6 +678,63 @@ declare function SendLoadingScreenMessage(this: void, message: Record<string, an
 declare function ShutdownLoadingScreenNui(this: void): void;
 
 /**
+ * Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world.
+ * @param manual - True to wait for ShutdownLoadingScreenNui.
+ */
+declare function SetManualShutdownLoadingScreenNui(this: void, manual: boolean): void;
+
+/**
+ * Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work.
+ */
+declare function IsNuiFocusKeepingInput(this: void): boolean;
+
+/**
+ * Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded.
+ * @param zIndex - Stacking order, 0..899.
+ */
+declare function SetNuiZindex(this: void, zIndex: number): void;
+
+/**
+ * The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet.
+ */
+declare function GetNuiCursorPosition(this: void): LuaMultiReturn<[number, number]>;
+
+/**
+ * The server this client is connected to, as `host:port`, or nil when not connected.
+ */
+declare function GetCurrentServerEndpoint(this: void): string | undefined;
+
+/**
+ * Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends.
+ * @param enabled - False to keep the chat closed.
+ */
+declare function SetTextChatEnabled(this: void, enabled: boolean): boolean;
+
+/**
+ * How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends.
+ * @param distance - Meters.
+ */
+declare function SetMpGamerTagsVisibleDistance(this: void, distance: number): void;
+
+/**
+ * The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera.
+ * @param screenX - 0..1 from the left.
+ * @param screenY - 0..1 from the top.
+ */
+declare function GetWorldCoordFromScreenCoord(this: void, screenX: number, screenY: number): LuaMultiReturn<[vector3, vector3]>;
+
+/**
+ * Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`).
+ */
+declare function MumbleIsActive(this: void): boolean;
+
+/**
+ * `false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends.
+ * @param active - False to turn voice off.
+ */
+declare function MumbleSetActive(this: void, active: boolean): void;
+
+/**
  * Acquires or releases the exclusive WebView2 NUI focus lease and OS cursor visibility (auto-released if the resource stops, restarts, or quarantines; unblockable Shift+Esc always releases).
  * @param hasFocus - True to route keyboard input to NUI.
  * @param hasCursor - True to display the cursor and route mouse clicks to NUI.
@@ -756,6 +813,131 @@ declare function GetVehicleGearRatio(this: void, vehicle: number | Record<string
  * @param ratio - The new ratio.
  */
 declare function SetVehicleGearRatio(this: void, vehicle: number | Record<string, any>, gear: number, ratio: number): boolean;
+
+/**
+ * The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNextGear(this: void, vehicle: number | Record<string, any>): number | undefined;
+
+/**
+ * The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleDashboardCurrentGear(this: void, vehicle: number | Record<string, any>): number | undefined;
+
+/**
+ * Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear - 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleCurrentGear(this: void, vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param gear - 0 is reverse, 1 the first forward gear.
+ */
+declare function SetVehicleNextGear(this: void, vehicle: number | Record<string, any>, gear: number): boolean;
+
+/**
+ * The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it).
+ */
+declare function GetPedDensityMultiplier(this: void): number;
+
+/**
+ * The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise).
+ */
+declare function GetScenarioPedDensityMultiplier(this: void): number;
+
+/**
+ * The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together.
+ */
+declare function GetVehicleDensityMultiplier(this: void): number;
+
+/**
+ * The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetRandomVehicleDensityMultiplier(this: void): number;
+
+/**
+ * The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise).
+ */
+declare function GetParkedVehicleDensityMultiplier(this: void): number;
+
+/**
+ * How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise).
+ */
+declare function GetAmbientVehicleRangeMultiplier(this: void): number;
+
+/**
+ * The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read).
+ */
+declare function GetTimecycleModifierStrength(this: void): number;
+
+/**
+ * The game's own vehicle type number for a vehicle (0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTypeRaw(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * How many wheels the game gives a vehicle (0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleNumberOfWheels(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelHealth(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A wheel's steering angle now, in radians (0 for wheels that do not steer).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelSteeringAngle(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A tyre's radius in meters, as the game's wheel uses it.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelTireColliderSize(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ * @param wheelIndex - 0-based, in the game's wheel order.
+ */
+declare function GetVehicleWheelFlags(this: void, vehicle: number | Record<string, any>, wheelIndex: number): number;
+
+/**
+ * Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleIndicatorLights(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleTopSpeedModifier(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read).
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function GetVehicleCheatPowerIncrease(this: void, vehicle: number | Record<string, any>): number;
+
+/**
+ * Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding.
+ * @param vehicle - Network ID, or the handle from GetVehicleNativeHandle.
+ */
+declare function IsVehicleAlarmSet(this: void, vehicle: number | Record<string, any>): boolean;
 
 /**
  * Removes a declarative 3D ground marker previously registered by this resource.
@@ -857,6 +1039,60 @@ declare function IsDisabledControlJustPressed(this: void, group: number, control
  * @param control - Control index 0..360.
  */
 declare function IsDisabledControlJustReleased(this: void, group: number, control: number): boolean;
+
+/**
+ * Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyDown(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyUp(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key went down since the last script tick (once per press).
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyPressed(this: void, vk: number): boolean;
+
+/**
+ * Whether a keyboard key was let go since the last script tick.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsRawKeyReleased(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyDown(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyUp(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyPressed(this: void, vk: number): boolean;
+
+/**
+ * Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function IsDisabledRawKeyReleased(this: void, vk: number): boolean;
+
+/**
+ * Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key.
+ * @param vk - Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).
+ */
+declare function DisableRawKeyThisFrame(this: void, vk: number): boolean;
 
 /**
  * Control value: 0 or 1 for buttons; -1..1 on keys for the movement axes (30/31 MOVE_LR/UD, 59, 146, 149, 195, 196, 218, 219, 8, 9). Mouse look and stick axes read 0. 0 while disabled; `GetDisabledControlNormal` reads disabled controls too.

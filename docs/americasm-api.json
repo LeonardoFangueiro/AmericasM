@@ -1,7 +1,7 @@
 {
   "counts": {
     "events": 29,
-    "functions": 278,
+    "functions": 325,
     "natives": 2124,
     "resources": 46,
     "types": 21
@@ -1305,6 +1305,80 @@
       "returns": "integer",
       "side": "shared",
       "summary": "How many values a resource's manifest has for a metadata key (0 when none)."
+    },
+    {
+      "aliases": [],
+      "category": "Resources",
+      "example": "for _, c in ipairs(GetRegisteredCommands()) do print(c.resource, c.name) end",
+      "name": "GetRegisteredCommands",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "table",
+          "variadic": false
+        }
+      ],
+      "returns": "table",
+      "side": "shared",
+      "summary": "Every command loaded resources registered with `RegisterCommand`, as `{ resource = ..., name = ... }` rows."
+    },
+    {
+      "aliases": [],
+      "category": "Resources",
+      "example": "print(table.concat(GetResourceCommands('my-res'), ', '))",
+      "name": "GetResourceCommands",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Resource name.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "string[]",
+          "variadic": false
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The command names one resource registered with `RegisterCommand` (empty list when none)."
+    },
+    {
+      "aliases": [],
+      "category": "StateBags",
+      "example": "for _, key in ipairs(GetStateBagKeys('global')) do print(key, GetStateBag('global', key)) end",
+      "name": "GetStateBagKeys",
+      "overloads": [],
+      "params": [
+        {
+          "description": "State bag name.",
+          "name": "bagName",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "string[]",
+          "variadic": false
+        }
+      ],
+      "returns": "string[]",
+      "side": "shared",
+      "summary": "The keys a state bag holds right now, sorted. `bagName` is `global`, `player:<id>` or `entity:<netId>`, as `GetStateBag` takes it."
     },
     {
       "aliases": [],
@@ -2829,6 +2903,138 @@
       "returns": "string|nil",
       "side": "shared",
       "summary": "Reads a persistent string KVP value owned strictly by the calling resource, or nil if unset."
+    },
+    {
+      "aliases": [],
+      "category": "KVP",
+      "example": "local theme = GetExternalKvpString('other-res', 'ui:theme')",
+      "name": "GetExternalKvpString",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "string",
+          "variadic": false
+        }
+      ],
+      "returns": "string|nil",
+      "side": "shared",
+      "summary": "Reads a string KVP value of another resource, read-only. Works only when that resource sets `kvp_shared = true` under `[capabilities]` (fxmanifest: `kvp_shared 'yes'`); otherwise it looks unset (nil)."
+    },
+    {
+      "aliases": [],
+      "category": "KVP",
+      "example": "local n = GetExternalKvpInt('other-res', 'score')",
+      "name": "GetExternalKvpInt",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "Reads an integer KVP value of another resource, read-only; 0 if unset or the resource has not set `kvp_shared`."
+    },
+    {
+      "aliases": [],
+      "category": "KVP",
+      "example": "local r = GetExternalKvpFloat('other-res', 'ratio')",
+      "name": "GetExternalKvpFloat",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "description": "KVP key (1..=128 bytes, no NUL).",
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "shared",
+      "summary": "Reads a float KVP value of another resource, read-only; 0.0 if unset or the resource has not set `kvp_shared`."
+    },
+    {
+      "aliases": [],
+      "category": "KVP",
+      "example": "local h = StartFindExternalKvp('other-res', 'user:')",
+      "name": "StartFindExternalKvp",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Name of the resource that owns the value.",
+          "name": "resource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "description": "Only keys that start with this.",
+          "name": "prefix",
+          "optional": true,
+          "type": "string?"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "shared",
+      "summary": "Starts a key search over another resource's KVP (read-only), then walk it with FindKvp and EndFindKvp. Empty unless that resource sets `kvp_shared`."
     },
     {
       "aliases": [],
@@ -5076,6 +5282,236 @@
     {
       "aliases": [],
       "category": "NUI",
+      "example": "SetManualShutdownLoadingScreenNui(true)",
+      "name": "SetManualShutdownLoadingScreenNui",
+      "overloads": [],
+      "params": [
+        {
+          "description": "True to wait for ShutdownLoadingScreenNui.",
+          "name": "manual",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "Whether the loading page waits for `ShutdownLoadingScreenNui` once the player is in the world (as `loadscreen_manual_shutdown` in the manifest). It still closes after two minutes in the world."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "if IsNuiFocused() and not IsNuiFocusKeepingInput() then print('menu owns the input') end",
+      "name": "IsNuiFocusKeepingInput",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a resource that holds NUI focus last called `SetNuiFocusKeepInput(true)`, so game controls still work."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "SetNuiZindex(350)",
+      "name": "SetNuiZindex",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Stacking order, 0..899.",
+          "name": "zIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "Moves this resource's page in the stacking order of resource pages (higher is in front; the HUD layer is 100, chat 200, menus 300, at most 899 so the loading screen stays on top). The page is not reloaded."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
+      "example": "local x, y = GetNuiCursorPosition()",
+      "name": "GetNuiCursorPosition",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "Pixels from the left.",
+          "name": "x",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        },
+        {
+          "description": "Pixels from the top.",
+          "name": "y",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer, integer",
+      "side": "client",
+      "summary": "The mouse cursor in the game window, in pixels from the top left (NUI pages cover the window). 0, 0 when the game window is not known yet."
+    },
+    {
+      "aliases": [],
+      "category": "Network",
+      "example": "print(GetCurrentServerEndpoint())",
+      "name": "GetCurrentServerEndpoint",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "string",
+          "variadic": false
+        }
+      ],
+      "returns": "string|nil",
+      "side": "client",
+      "summary": "The server this client is connected to, as `host:port`, or nil when not connected."
+    },
+    {
+      "aliases": [],
+      "category": "Chat",
+      "example": "SetTextChatEnabled(false)",
+      "name": "SetTextChatEnabled",
+      "overloads": [],
+      "params": [
+        {
+          "description": "False to keep the chat closed.",
+          "name": "enabled",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Turns the chat key on or off for this player (false: the chat does not open). Back on when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "HUD",
+      "example": "SetMpGamerTagsVisibleDistance(50.0)",
+      "name": "SetMpGamerTagsVisibleDistance",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Meters.",
+          "name": "distance",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "How far other players' overhead names show, in meters (0 to 250; default 25). Back to the default when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "Screen",
+      "example": "local from, dir = GetWorldCoordFromScreenCoord(0.5, 0.5)",
+      "name": "GetWorldCoordFromScreenCoord",
+      "overloads": [],
+      "params": [
+        {
+          "description": "0..1 from the left.",
+          "name": "screenX",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "description": "0..1 from the top.",
+          "name": "screenY",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "The camera position.",
+          "name": "worldVector",
+          "optional": false,
+          "type": "vector3",
+          "variadic": false
+        },
+        {
+          "description": "Unit direction through the screen point.",
+          "name": "normalVector",
+          "optional": false,
+          "type": "vector3",
+          "variadic": false
+        }
+      ],
+      "returns": "vector3, vector3",
+      "side": "client",
+      "summary": "The camera position and the unit direction of the line through a screen point (0..1, top left is 0,0), for ray casts from the cursor. Two zero vectors before the game has a camera."
+    },
+    {
+      "aliases": [],
+      "category": "Voice",
+      "example": "if not MumbleIsActive() then print('voice off') end",
+      "name": "MumbleIsActive",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether voice chat is on for this player (off when the player turned voice off, or a script called `MumbleSetActive(false)`)."
+    },
+    {
+      "aliases": [],
+      "category": "Voice",
+      "example": "MumbleSetActive(false)",
+      "name": "MumbleSetActive",
+      "overloads": [],
+      "params": [
+        {
+          "description": "False to turn voice off.",
+          "name": "active",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "returnValues": [],
+      "returns": "nil",
+      "side": "client",
+      "summary": "`false` turns voice capture and playback off for this player; `true` gives the player's own setting back (it never turns on voice the player turned off). Back to the player's setting when the session ends."
+    },
+    {
+      "aliases": [],
+      "category": "NUI",
       "example": "SetNuiFocus(true, true)",
       "name": "SetNuiFocus",
       "overloads": [],
@@ -5950,6 +6386,560 @@
       "returns": "boolean",
       "side": "client",
       "summary": "Sets a gear's ratio: finite, not 0, at most 100 either way, and with the sign the gear has now. false otherwise. Works on the client's own copy of the car: other players do not see the change."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "local nextGear = GetVehicleNextGear(veh)",
+      "name": "GetVehicleNextGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer?",
+      "side": "client",
+      "summary": "The gear a car is shifting to (the same as its gear when it is not shifting), or nil for anything that is not a car with a woken gearbox."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "local shown = GetVehicleDashboardCurrentGear(veh)",
+      "name": "GetVehicleDashboardCurrentGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": true,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number?",
+      "side": "client",
+      "summary": "The gear the car's dashboard shows, the gear it is in (0 is reverse), as a number; nil like GetVehicleGear."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "SetVehicleCurrentGear(veh, 2)",
+      "name": "SetVehicleCurrentGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0 is reverse, 1 the first forward gear.",
+          "name": "gear",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Sets only the gear a car is in, leaving the gear it is shifting to (SetVehicleGear sets both). false for a gear the car does not have. Only on this client's copy of the car."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "SetVehicleNextGear(veh, 3)",
+      "name": "SetVehicleNextGear",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0 is reverse, 1 the first forward gear.",
+          "name": "gear",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Sets only the gear a car is shifting to; the gearbox then shifts there. false for a gear the car does not have. Only on this client's copy of the car."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetPedDensityMultiplier())",
+      "name": "GetPedDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The ped density multiplier this frame, as SetPedDensityMultiplierThisFrame left it (1.0 when nobody lowered it)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetScenarioPedDensityMultiplier())",
+      "name": "GetScenarioPedDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The scenario ped density multiplier this frame (the lowest any script set with SetScenarioPedDensityMultiplierThisFrame, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetVehicleDensityMultiplier())",
+      "name": "GetVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The traffic density this frame: the lower of the random and parked vehicle multipliers, which SetVehicleDensityMultiplierThisFrame lowers together."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetRandomVehicleDensityMultiplier())",
+      "name": "GetRandomVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The moving traffic density multiplier this frame (the lowest any script set, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetParkedVehicleDensityMultiplier())",
+      "name": "GetParkedVehicleDensityMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The parked vehicle density multiplier this frame (the lowest any script set, 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Population",
+      "example": "print(GetAmbientVehicleRangeMultiplier())",
+      "name": "GetAmbientVehicleRangeMultiplier",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "How far from the player ambient traffic spawns this frame, as a multiplier (SetAmbientVehicleRangeMultiplierThisFrame; 1.0 otherwise)."
+    },
+    {
+      "aliases": [],
+      "category": "Screen Effects",
+      "example": "print(GetTimecycleModifierStrength())",
+      "name": "GetTimecycleModifierStrength",
+      "overloads": [],
+      "params": [],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The strength of the current timecycle modifier, as SetTimecycleModifierStrength left it (0.0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleTypeRaw(veh))",
+      "name": "GetVehicleTypeRaw",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "client",
+      "summary": "The game's own vehicle type number for a vehicle (0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "for i = 0, GetVehicleNumberOfWheels(veh) - 1 do print(GetVehicleWheelHealth(veh, i)) end",
+      "name": "GetVehicleNumberOfWheels",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "client",
+      "summary": "How many wheels the game gives a vehicle (0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "if GetVehicleWheelHealth(veh, 0) < 1000.0 then print('front left is burst') end",
+      "name": "GetVehicleWheelHealth",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0-based, in the game's wheel order.",
+          "name": "wheelIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "A tyre's health: 1000 is whole, under 1000 the tyre is burst, 0 it is gone. 0.0 when the wheel cannot be read."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(math.deg(GetVehicleWheelSteeringAngle(veh, 0)))",
+      "name": "GetVehicleWheelSteeringAngle",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0-based, in the game's wheel order.",
+          "name": "wheelIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "A wheel's steering angle now, in radians (0 for wheels that do not steer)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleWheelTireColliderSize(veh, 0))",
+      "name": "GetVehicleWheelTireColliderSize",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0-based, in the game's wheel order.",
+          "name": "wheelIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "A tyre's radius in meters, as the game's wheel uses it."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "local steers = (GetVehicleWheelFlags(veh, 0) & 8) ~= 0",
+      "name": "GetVehicleWheelFlags",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        },
+        {
+          "description": "0-based, in the game's wheel order.",
+          "name": "wheelIndex",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "client",
+      "summary": "A wheel's flags as the game keeps them (8: the wheel steers, 2: it is on the mirrored side)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "if GetVehicleIndicatorLights(veh) == 3 then print('hazards on') end",
+      "name": "GetVehicleIndicatorLights",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "integer",
+          "variadic": false
+        }
+      ],
+      "returns": "integer",
+      "side": "client",
+      "summary": "Which turn indicators a vehicle shows: 0 none, 1 left, 2 right, 3 both (hazards)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleTopSpeedModifier(veh))",
+      "name": "GetVehicleTopSpeedModifier",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The top speed modifier ModifyVehicleTopSpeed last set on a vehicle (0.0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "print(GetVehicleCheatPowerIncrease(veh))",
+      "name": "GetVehicleCheatPowerIncrease",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "number",
+          "variadic": false
+        }
+      ],
+      "returns": "number",
+      "side": "client",
+      "summary": "The engine power boost SetVehicleCheatPowerIncrease last set on a vehicle (0.0 when it cannot be read)."
+    },
+    {
+      "aliases": [],
+      "category": "Vehicles",
+      "example": "if IsVehicleAlarmSet(veh) then print('armed') end",
+      "name": "IsVehicleAlarmSet",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Network ID, or the handle from GetVehicleNativeHandle.",
+          "name": "vehicle",
+          "optional": false,
+          "type": "integer|table"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a vehicle's alarm is armed (SetVehicleAlarm(veh, true)); IsVehicleAlarmActivated says whether it is sounding."
     },
     {
       "aliases": [],
@@ -7202,6 +8192,249 @@
       "returns": "boolean",
       "side": "client",
       "summary": "Same as `IsControlJustReleased`, also for disabled controls."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyDown(0x12) then print('Alt held') end",
+      "name": "IsRawKeyDown",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key (by Windows virtual key code) is down now or went down since the last tick. Reads false for a key hidden with `DisableRawKeyThisFrame`; `IsDisabledRawKeyDown` reads it anyway. Nothing is read while chat, the console or a focused NUI has the input."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyUp(0x10) then print('Shift not held') end",
+      "name": "IsRawKeyUp",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key is not down (the opposite of `IsRawKeyDown`). A key hidden with `DisableRawKeyThisFrame` reads up."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyPressed(0x71) then print('F2') end",
+      "name": "IsRawKeyPressed",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key went down since the last script tick (once per press)."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsRawKeyReleased(0x71) then print('F2 let go') end",
+      "name": "IsRawKeyReleased",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Whether a keyboard key was let go since the last script tick."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "DisableRawKeyThisFrame(0x47) if IsDisabledRawKeyDown(0x47) then print('G (hidden from others)') end",
+      "name": "IsDisabledRawKeyDown",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyDown`, but also reads keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyUp(0x47) then print('G not held') end",
+      "name": "IsDisabledRawKeyUp",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyUp`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyPressed(0x47) then print('G') end",
+      "name": "IsDisabledRawKeyPressed",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyPressed`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "if IsDisabledRawKeyReleased(0x47) then print('G let go') end",
+      "name": "IsDisabledRawKeyReleased",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Same as `IsRawKeyReleased`, also for keys hidden with `DisableRawKeyThisFrame`."
+    },
+    {
+      "aliases": [],
+      "category": "Controls",
+      "example": "CreateThread(function() while true do DisableRawKeyThisFrame(0x47) Wait(0) end end)",
+      "name": "DisableRawKeyThisFrame",
+      "overloads": [],
+      "params": [
+        {
+          "description": "Windows virtual key code, 1..254 (0x41 = A, 0x70 = F1).",
+          "name": "vk",
+          "optional": false,
+          "type": "integer"
+        }
+      ],
+      "returnValues": [
+        {
+          "description": "",
+          "name": "",
+          "optional": false,
+          "type": "boolean",
+          "variadic": false
+        }
+      ],
+      "returns": "boolean",
+      "side": "client",
+      "summary": "Hides a key from the `IsRawKey*` reads of every script until the next tick (call it every tick). The game still sees the key; use `DisableControlAction` to hide a control from the game. False for a number that is no virtual key."
     },
     {
       "aliases": [],
@@ -65164,6 +66397,271 @@
             }
           ],
           "returns": "table"
+        },
+        {
+          "description": "Starts a walk over the peds this client knows: (finder, first ped), or (-1, 0) when there are none.",
+          "name": "FindFirstPed",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            },
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Next ped of the walk, or (false, 0) at the end.",
+          "name": "FindNextPed",
+          "parameters": [
+            {
+              "name": "finder",
+              "optional": false,
+              "type": "integer"
+            }
+          ],
+          "params": [
+            "finder: integer"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "boolean",
+              "variadic": false
+            },
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "boolean, integer"
+        },
+        {
+          "description": "Closes a ped walk.",
+          "name": "EndFindPed",
+          "parameters": [
+            {
+              "name": "finder",
+              "optional": false,
+              "type": "integer"
+            }
+          ],
+          "params": [
+            "finder: integer"
+          ],
+          "returnValues": [],
+          "returns": "nil"
+        },
+        {
+          "description": "Starts a walk over the vehicles this client knows: (finder, first vehicle), or (-1, 0).",
+          "name": "FindFirstVehicle",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            },
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Next vehicle of the walk, or (false, 0) at the end.",
+          "name": "FindNextVehicle",
+          "parameters": [
+            {
+              "name": "finder",
+              "optional": false,
+              "type": "integer"
+            }
+          ],
+          "params": [
+            "finder: integer"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "boolean",
+              "variadic": false
+            },
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "boolean, integer"
+        },
+        {
+          "description": "Closes a vehicle walk.",
+          "name": "EndFindVehicle",
+          "parameters": [
+            {
+              "name": "finder",
+              "optional": false,
+              "type": "integer"
+            }
+          ],
+          "params": [
+            "finder: integer"
+          ],
+          "returnValues": [],
+          "returns": "nil"
+        },
+        {
+          "description": "Starts a walk over known objects; none are known to client scripts yet, so (-1, 0).",
+          "name": "FindFirstObject",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            },
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "integer, integer"
+        },
+        {
+          "description": "Closes an object walk.",
+          "name": "EndFindObject",
+          "parameters": [
+            {
+              "name": "finder",
+              "optional": false,
+              "type": "integer"
+            }
+          ],
+          "params": [
+            "finder: integer"
+          ],
+          "returnValues": [],
+          "returns": "nil"
+        },
+        {
+          "description": "Runs a whole Ped/Vehicle/Object/Pickup walk: { handle, entities, open } (for tests).",
+          "name": "FindWalk",
+          "parameters": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": "string"
+            }
+          ],
+          "params": [
+            "kind: string"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "table",
+              "variadic": false
+            }
+          ],
+          "returns": "table"
+        },
+        {
+          "description": "Number of entity walks still open (for tests).",
+          "name": "OpenFinderCount",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "integer",
+              "variadic": false
+            }
+          ],
+          "returns": "integer"
+        },
+        {
+          "description": "Always \"gta5\".",
+          "name": "GetCurrentGameName",
+          "parameters": [],
+          "params": [],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "string",
+              "variadic": false
+            }
+          ],
+          "returns": "string"
+        },
+        {
+          "description": "Calls the client compat function `name` (for tests).",
+          "name": "CallCompat",
+          "parameters": [
+            {
+              "name": "name",
+              "optional": false,
+              "type": "string"
+            },
+            {
+              "name": "...",
+              "optional": false,
+              "type": "any"
+            }
+          ],
+          "params": [
+            "name: string",
+            "...: any"
+          ],
+          "returnValues": [
+            {
+              "description": "",
+              "name": "",
+              "optional": false,
+              "type": "any",
+              "variadic": false
+            }
+          ],
+          "returns": "any"
         }
       ],
       "description": "Opt-in clean-room FiveM-style compatibility layer: json, vector3, promise, Citizen.Await, player/entity natives, OneSync-style entity shims, ExecuteCommand ACE/convars, and a NUI fetch() bridge. Converted fxmanifest.lua resources import it automatically.",

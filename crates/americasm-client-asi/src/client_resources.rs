@@ -464,6 +464,7 @@ impl ClientResourceManager {
         };
         let runtime = LuaScriptRuntime::new(ScriptSide::Client, sandbox);
         runtime.set_draw_host(Some(Arc::new(crate::script_draw::GameDrawHost::default())));
+        runtime.set_cfx_host(Some(Arc::new(crate::cfx_natives::GameCfx)));
         runtime.set_player_language(crate::system_language::read().as_deref());
         Self {
             runtime,
@@ -2607,6 +2608,7 @@ impl ClientResourceManager {
                     let _ = self.nui.send_nui_message_to(&ls.resource, &json);
                 }
                 americasm_scripting::LoadingScreenOp::Shutdown => ls.shutdown(),
+                americasm_scripting::LoadingScreenOp::SetManual(manual) => ls.set_manual(manual),
             }
         }
         for msg in self.host.drain_nui_messages() {
@@ -2634,6 +2636,9 @@ impl ClientResourceManager {
                 self.host.release_nui_focus(&upd.resource);
             }
             focus_changed = true;
+        }
+        for (resource, z) in self.host.drain_nui_zindex_updates() {
+            self.nui.set_frame_z_index(&resource, z);
         }
         for ki in self.host.drain_nui_keep_input_updates() {
             self.nui
