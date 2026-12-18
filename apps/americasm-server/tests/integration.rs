@@ -4015,6 +4015,11 @@ end)
         ..ServerConfig::default()
     };
     cfg.sanitize();
+    // This test checks DB import and isolation, not script speed. With the 2 ms default the
+    // watchdog stopped mod_b when its first SQLite writes ran slow on a busy CI runner (macOS,
+    // Linux), so `is_running("mod_b")` failed. A budget of 100 us reproduces it every time.
+    // Watchdog policy itself is docs/GATE.md R4 / base plan E5.
+    cfg.lua_sandbox.hard_budget_us = 250_000;
     let mut server = Server::bind(cfg).unwrap();
     let addr = server.local_addr();
 
