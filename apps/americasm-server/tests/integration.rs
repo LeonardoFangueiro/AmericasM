@@ -1513,7 +1513,18 @@ fn server_cfg_and_authenticated_rcon_plus_lan_discovery() {
     assert!(bot_out.contains("Spawned bot"));
 
     // 3. LAN UDP discovery finds our live server!
-    let found = discover_lan_servers(udp_addr, Duration::from_millis(400)).expect("lan discover");
+    // Each probe carries a fresh nonce and listens for 400 ms. The server answers from its own
+    // thread, so on a starved machine the answer to one probe can come after its window closed:
+    // probe again (up to 10 s in all) instead of treating one silent window as "not found".
+    // A server that never answers still fails: every probe comes back empty.
+    let discover_deadline = Instant::now() + Duration::from_secs(10);
+    let found = loop {
+        let found =
+            discover_lan_servers(udp_addr, Duration::from_millis(400)).expect("lan discover");
+        if !found.is_empty() || Instant::now() >= discover_deadline {
+            break found;
+        }
+    };
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].name, "Harbor City RCON");
     assert_eq!(found[0].profile, ServerProfile::Standard);
