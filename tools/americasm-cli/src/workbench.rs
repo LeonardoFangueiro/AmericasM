@@ -2447,8 +2447,10 @@ mod tests {
         let started = Instant::now();
         handle.shutdown();
         let elapsed = started.elapsed();
+        // Waking the poll thread takes microseconds; not waking it takes the full 60 s. 20 s sits
+        // far from both, so a stalled runner cannot fail this and the bug cannot pass it.
         assert!(
-            elapsed < Duration::from_secs(2),
+            elapsed < Duration::from_secs(20),
             "shutdown must wake sleeping poll thread immediately instead of waiting 60s (took {elapsed:?})"
         );
         let rebound = TcpListener::bind(addr).expect("port must be free immediately after shutdown");

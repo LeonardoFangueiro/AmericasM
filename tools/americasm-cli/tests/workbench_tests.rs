@@ -715,8 +715,10 @@ fn run_workbench_until_cancels_promptly_during_long_poll_interval() {
         .expect("workbench thread must not panic")
         .expect("run_workbench_until must exit cleanly on cancellation");
     let elapsed = cancel_started.elapsed();
+    // Waking the poll thread takes microseconds; not waking it takes the full 60 s. 20 s sits far
+    // from both, so a stalled runner cannot fail this and the bug cannot pass it.
     assert!(
-        elapsed < Duration::from_secs(2),
+        elapsed < Duration::from_secs(20),
         "cancellation during 60s poll must finish promptly, took {elapsed:?}"
     );
     assert_eq!(report.resource_name, "americasm-wb-cancel");
