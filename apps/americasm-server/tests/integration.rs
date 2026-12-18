@@ -1025,7 +1025,11 @@ fn rate_limiter_kicks_chat_flooder() {
 
 #[test]
 fn persistent_bans_json_blocks_reconnect_and_supports_unban() {
-    let bans_path = std::env::temp_dir().join("americasm-server-test-bans.json");
+    // Per-process name: a fixed one is shared with a crashed earlier run or a parallel test binary.
+    let bans_path = std::env::temp_dir().join(format!(
+        "americasm-server-test-bans-{}.json",
+        std::process::id()
+    ));
     let _ = std::fs::remove_file(&bans_path);
 
     let banned_id = PlayerIdentity::generate().unwrap();
