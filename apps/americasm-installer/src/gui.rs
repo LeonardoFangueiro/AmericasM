@@ -4958,11 +4958,16 @@ mod gui_setup_tests {
         std::fs::write(host_dir.join("bin").join("larp.exe"), b"MZ").unwrap();
         std::fs::write(host_dir.join("game-dir.txt"), format!("{}\n", game_dir.display())).unwrap();
 
-        // Create a 120 MB `game_scarlett_master.exe` matching a real game install folder.
+        // The game folder holds `game_scarlett_master.exe` (120 MB in a real install). Neither
+        // the UI thread nor the inspection may scan it, so it holds everything a host runtime
+        // holds: a scan would turn the folder into a host runtime, and what the folder is
+        // reported as shows it. Behaviour is checked, never how long a call took.
         let exe = game_dir.join(americasm_installer::game_dir::GAME_EXE_FILENAME);
-        let f = std::fs::File::create(&exe).unwrap();
-        f.set_len(120 * 1024 * 1024).unwrap();
-        drop(f);
+        let mut host_like = String::from("settings.iniLARP_DATA_DIRcache.logLARP_CACHE_DIR");
+        for i in 0..40 {
+            host_like.push_str(&format!("LARP_OPTION_{i}x"));
+        }
+        std::fs::write(&exe, host_like).unwrap();
 
         let (tx, rx) = mpsc::channel();
         let mut st = WizardWindowState {
@@ -4998,14 +5003,17 @@ mod gui_setup_tests {
             user_edited_path: false,
         };
 
-        // Scheduling validation on the UI thread must return immediately (< 5 ms) with zero disk scan.
-        let t0 = std::time::Instant::now();
+        // Scheduling validation on the UI thread only queues the job: the wizard still shows
+        // the state it had before (no folder inspected), the target is recorded, and nothing
+        // has looked at the disk. An inspection run on this thread would have replaced the
+        // validation with what it found in the folder.
+        let before_validation = st.wizard.validation.clone();
         st.schedule_folder_validation(game_dir.clone(), false);
-        let ui_elapsed = t0.elapsed();
-        assert!(
-            ui_elapsed < std::time::Duration::from_millis(5),
-            "schedule_folder_validation blocked UI thread for {ui_elapsed:?}"
+        assert_eq!(
+            st.wizard.validation, before_validation,
+            "scheduling must not inspect the folder on the UI thread"
         );
+        assert_eq!(st.wizard.target_dir, game_dir);
         assert!(st.validation_pending);
         let (gen1, queued_dir1) = rx.try_recv().expect("first validation job queued");
         assert_eq!(queued_dir1, game_dir);
@@ -5016,14 +5024,9 @@ mod gui_setup_tests {
         assert_eq!(queued_dir2, host_dir);
         assert_ne!(gen1, gen2);
 
-        // Run both inspections off-thread (proving `game_dir` with 120 MB exe is also instant).
-        let t_check = std::time::Instant::now();
+        // Run both inspections off-thread. The game folder is reported as game files, not as a
+        // host runtime, although its title executable looks like one to a scan.
         let stale_insp = inspect_folder_for_wizard(&queued_dir1);
-        let check_elapsed = t_check.elapsed();
-        assert!(
-            check_elapsed < std::time::Duration::from_millis(100),
-            "inspect_folder_for_wizard on 120 MB game dir took {check_elapsed:?}"
-        );
         assert!(
             matches!(stale_insp.validation, FolderValidation::NeedsAttention { ref summary } if summary.contains("game_scarlett_master.exe")),
             "expected helpful game-files guidance, got {:?}",

@@ -903,12 +903,19 @@ mod tests {
         fs::create_dir_all(&custom_dir).unwrap();
         fs::write(custom_dir.join("customfork.exe"), b"MZ").unwrap();
 
-        // 8. Raw game files folder with a 120 MB `game_scarlett_master.exe` MUST be skipped and stay fast.
+        // 8. Raw game files folder holding `game_scarlett_master.exe` MUST be skipped. Discovery
+        // goes by file names and never opens an executable, so the file need not be the real
+        // 120 MB for the check to mean the same. The folder also has the `mods\` folder that
+        // makes any program beside it a host runtime, so only the title executable being left
+        // out of the programs keeps it from being offered.
         let raw_game_dir = drive_c.join("Games").join("TitleFiles");
-        fs::create_dir_all(&raw_game_dir).unwrap();
-        let big = fs::File::create(raw_game_dir.join(crate::game_dir::GAME_EXE_FILENAME)).unwrap();
-        big.set_len(120 * 1024 * 1024).unwrap();
-        drop(big);
+        fs::create_dir_all(raw_game_dir.join("mods")).unwrap();
+        fs::write(raw_game_dir.join(crate::game_dir::GAME_EXE_FILENAME), b"MZ").unwrap();
+        // The same layout with any other program IS a host runtime folder: the control that
+        // shows the folder above is left out because of its executable, nothing else.
+        let modded_dir = drive_c.join("Games").join("SomeModdedBuild");
+        fs::create_dir_all(modded_dir.join("mods")).unwrap();
+        fs::write(modded_dir.join("somehost.exe"), b"MZ").unwrap();
 
         let env = AutoDetectEnv {
             exe_dir: None,
@@ -921,9 +928,7 @@ mod tests {
             extra_hints: Vec::new(),
         };
 
-        let started = std::time::Instant::now();
         let found = discover_install_candidates(&env);
-        let elapsed = started.elapsed();
         let _ = fs::remove_dir_all(&root);
 
         for expected in [
@@ -942,12 +947,12 @@ mod tests {
             );
         }
         assert!(
-            !found.contains(&raw_game_dir),
-            "raw game files folder (game_scarlett_master.exe) must never appear as a host runner"
+            found.contains(&modded_dir),
+            "a folder with `mods\\` and a program must be offered: {found:?}"
         );
         assert!(
-            elapsed < std::time::Duration::from_millis(250),
-            "discover_install_candidates across all runners + 120MB game exe took {elapsed:?}"
+            !found.contains(&raw_game_dir),
+            "raw game files folder (game_scarlett_master.exe) must never appear as a host runner"
         );
     }
 }

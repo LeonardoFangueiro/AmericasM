@@ -1835,7 +1835,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_host_skips_game_title_exe_and_stays_fast_on_large_binaries() {
+    fn detect_host_skips_game_title_exe_and_copes_with_large_binaries() {
         let dir = std::env::temp_dir().join(format!(
             "americasm_large_game_exe_test_{}",
             std::process::id()
@@ -1843,40 +1843,37 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        // Simulate a real 120 MB title executable (`game_scarlett_master.exe`) inside a game folder.
+        // The title executable (`game_scarlett_master.exe`, about 120 MB in a real install) is
+        // never scanned: nothing in it can make it a host runtime. Here it holds everything a
+        // host runtime holds, so detection opening and scanning it would report it as one. That
+        // is checked by what is returned, never by how long it took.
         let game_exe = dir.join(crate::game_dir::GAME_EXE_FILENAME);
-        let f = fs::File::create(&game_exe).unwrap();
-        f.set_len(120 * 1024 * 1024).unwrap();
-        drop(f);
-
-        let started = std::time::Instant::now();
+        fs::write(&game_exe, program("LARP", 40, true)).unwrap();
         let found = detect_host_in(&dir, None);
-        let elapsed = started.elapsed();
-
         assert!(
             found.is_none(),
             "game_scarlett_master.exe must never be misclassified as a host runtime; got {found:?}"
         );
-        assert!(
-            elapsed < std::time::Duration::from_millis(100),
-            "detect_host on a folder holding 120 MB game_scarlett_master.exe took {elapsed:?} (must be <100ms to never stall UI)"
+        // The same bytes under any other name ARE a host: the content above would have been
+        // found had the title executable been scanned.
+        let runtime = dir.join("custom-runtime.exe");
+        fs::write(&runtime, program("LARP", 40, true)).unwrap();
+        assert_eq!(
+            detect_host_in(&dir, None).map(|h| h.exe),
+            Some(runtime.clone()),
+            "the tripwire content is a detectable host, so skipping the title exe is what kept it out"
         );
+        fs::remove_file(&runtime).unwrap();
 
-        // Also verify SWAR `find` + single-pass fallback stay fast on a 16 MB unknown `.exe`.
+        // A large `.exe` holding nothing of a host is read through and reported as no host.
         let unknown_exe = dir.join("other_big_app.exe");
         let f2 = fs::File::create(&unknown_exe).unwrap();
         f2.set_len(16 * 1024 * 1024).unwrap();
         drop(f2);
-        let t_big = std::time::Instant::now();
         let found_unknown = detect_host_in(&dir, None);
-        let big_elapsed = t_big.elapsed();
         let _ = fs::remove_dir_all(&dir);
 
         assert!(found_unknown.is_none());
-        assert!(
-            big_elapsed < std::time::Duration::from_millis(750),
-            "detect_host on 16 MB unknown binary took {big_elapsed:?}"
-        );
 
         // Alignment boundary checks for SWAR `find` across all 0..16 byte offsets.
         for offset in 0..16 {
