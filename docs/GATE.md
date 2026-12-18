@@ -125,8 +125,9 @@ when the fix lands.
 | `f07_tests_every_core_screen_launcher_and_proton_fallback_renderer_with_instant_restore` | Windows | 4 | pixel compare after Streamer Mode; caret fix 2026-12-17, watch | gate |
 | `prefetch_stores_every_missing_file_in_parallel` | Windows | 1 | wall-clock limit on prefetch | gate |
 | `hover_scroll_and_typing_immediately_invalidate_fingerprint` | Windows | 1 | render fingerprint timing | gate |
-| `sqlite_wal_persistence_legacy_import_off_tick_latency_and_lua_isolation` | Linux | 1 | resource `mod_b` not running yet when checked | gate |
 
-Fixed on `dev` already: the TypeScript error path test (Windows short temp path), the installer
+Fixed: `sqlite_wal_persistence_legacy_import_off_tick_latency_and_lua_isolation` (the 2 ms
+watchdog stopped `mod_b` during slow first SQLite writes; the test now uses a runaway-size
+budget, as it tests isolation, not speed). Fixed on `dev` already: the TypeScript error path test (Windows short temp path), the installer
 version test (one version source), and the NUI workbench HTTP 400 (accepted sockets inherited
 non-blocking mode on macOS).
