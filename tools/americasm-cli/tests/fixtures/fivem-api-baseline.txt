@@ -160,6 +160,9 @@ NetworkGetEntityFromNetworkId
 NetworkGetEntityOwner
 NetworkGetNetworkIdFromEntity
 PrintStructuredTrace
+ProfilerEnterScope
+ProfilerExitScope
+ProfilerIsRecording
 RegisterCommand
 RegisterKeyMapping
 RegisterNuiCallback
