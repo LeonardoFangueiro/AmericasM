@@ -43,6 +43,14 @@ fn cli_bin() -> &'static str {
     env!("CARGO_BIN_EXE_americasm-cli")
 }
 
+// Budgets and fixture sizes are chosen so the verdict does not depend on how fast or how busy
+// the machine is. Measured in a debug build: an event-only resource costs 6 us per tick on an idle
+// machine and up to ~130 us while the CPU is shared with other busy processes. `PASS_BUDGET_MS`
+// is 1 ms (8x the worst of that). `BUSY_ITERATIONS` costs ~8 ms per tick (8x the budget), and
+// load only makes it slower, so it fails the gate on any machine.
+const PASS_BUDGET_MS: &str = "1.0";
+const BUSY_ITERATIONS: u32 = 100_000;
+
 #[test]
 fn busy_loop_fails_and_event_driven_passes_single_and_folder_json() {
     let root = unique_tmp_dir("busy_vs_event");
@@ -59,18 +67,20 @@ fn busy_loop_fails_and_event_driven_passes_single_and_folder_json() {
         &root,
         "fixture-busy",
         "",
-        "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, 20000 do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n",
+        &format!(
+            "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, {BUSY_ITERATIONS} do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n"
+        ),
         "",
     );
 
-    // 1. Single event-driven resource passes with --profile --budget-ms 0.02 --json (default 600 ticks).
+    // 1. Single event-driven resource passes with --profile --budget-ms 1.0 --json (default 600 ticks).
     let ok_out = Command::new(cli_bin())
         .args([
             "test",
             &event_dir.display().to_string(),
             "--profile",
             "--budget-ms",
-            "0.02",
+            PASS_BUDGET_MS,
             "--json",
         ])
         .output()
@@ -96,9 +106,9 @@ fn busy_loop_fails_and_event_driven_passes_single_and_folder_json() {
             "test",
             &busy_dir.display().to_string(),
             "--profile",
-            "100",
+            "20",
             "--budget-ms",
-            "0.02",
+            PASS_BUDGET_MS,
             "--json",
         ])
         .output()
@@ -112,7 +122,7 @@ fn busy_loop_fails_and_event_driven_passes_single_and_folder_json() {
     assert!(
         busy_stdout.contains("\"passed\":false")
             && busy_stdout.contains("\"resource\":\"fixture-busy\"")
-            && busy_stdout.contains("\"ticks\":100"),
+            && busy_stdout.contains("\"ticks\":20"),
         "unexpected JSON for busy-loop fixture:\n{busy_stdout}"
     );
 
@@ -122,9 +132,9 @@ fn busy_loop_fails_and_event_driven_passes_single_and_folder_json() {
             "test",
             &root.display().to_string(),
             "--profile",
-            "100",
+            "20",
             "--budget-ms",
-            "0.02",
+            PASS_BUDGET_MS,
             "--json",
         ])
         .output()
@@ -156,7 +166,7 @@ fn per_resource_profile_override_works_and_passes_validate() {
         &root,
         "fixture-override-pass",
         "\r\n[profile]\r\nidle_budget_ms = 25.0\r\nreason = \"intentional test override\"\r\n",
-        "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, 15000 do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n",
+        "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, 2000 do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n",
         "",
     );
 
@@ -199,7 +209,7 @@ fn per_resource_profile_override_works_and_passes_validate() {
         &root,
         "fixture-override-fail",
         "\r\n[profile]\r\nidle_budget_ms = 0.005\r\n",
-        "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, 15000 do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n",
+        "local acc = 0\r\nOnTick(function(_dt)\r\n  for i = 1, 2000 do\r\n    acc = (acc + i) % 997\r\n  end\r\nend)\r\n",
         "",
     );
     let tight_out = Command::new(cli_bin())
@@ -236,7 +246,10 @@ fn one_shot_startup_thread_does_not_falsely_fail_idle_gate() {
         &root,
         "fixture-oneshot",
         "",
-        "CreateThread(function()\r\n  local s = 0\r\n  for i = 1, 30000 do\r\n    s = (s + i) % 997\r\n  end\r\nend)\r\n",
+        // About 65 ms of startup work spread over eight ticks (a Wait(0) between 100k-iteration
+        // steps). The warmup ticks absorb it; if they did not, the 20 sampled ticks would average
+        // over 3 ms, three times the budget.
+        "CreateThread(function()\r\n  local s = 0\r\n  for step = 1, 8 do\r\n    for i = 1, 100000 do\r\n      s = (s + i) % 997\r\n    end\r\n    Wait(0)\r\n  end\r\nend)\r\n",
         "",
     );
 
@@ -245,9 +258,9 @@ fn one_shot_startup_thread_does_not_falsely_fail_idle_gate() {
             "test",
             &startup_dir.display().to_string(),
             "--profile",
-            "100",
+            "20",
             "--budget-ms",
-            "0.02",
+            PASS_BUDGET_MS,
             "--json",
         ])
         .output()
@@ -282,7 +295,7 @@ fn human_readable_table_prints_mean_p99_budget_and_status() {
             "test",
             "--profile",
             "--budget-ms",
-            "0.02",
+            PASS_BUDGET_MS,
             &root.display().to_string(),
         ])
         .output()
